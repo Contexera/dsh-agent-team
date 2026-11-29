@@ -409,11 +409,15 @@ describe('the anchors one run\'s ending carries', () => {
     await harness.teamFiber.dispose()
     await ctx.plugin(AgentTeam)
     ;(ctx.agentTeam['config'] as unknown as { worker: unknown }).worker = { get: () => workerRow().worker }
-    const resumedAgent = await vi.waitFor(() => {
-      const live = ctx.agents.get(member.sessionId)
-      if (live === undefined) throw new Error('Member restore is still pending')
-      return live
-    }) as Agent
+    const stop = new AbortController()
+    onTestFinished(() => stop.abort())
+    const { workspaceId } = harness
+    for await (const _ of ctx.agentTeam.changes({ scope: { kind: 'presence', workspaceId } }, stop.signal)) {
+      const status = ctx.agentTeam.membersForClient({ workspaceId }).find(item => item.member.memberId === member.memberId)
+      if (status?.availability === 'active') break
+    }
+    const resumedAgent = ctx.agents.get(member.sessionId)
+    if (resumedAgent === undefined) throw new Error('the restored Member Session has no live Agent')
     expect(executionOf(ctx.agentTeam, run.workerRef)).toEqual(original)
     // A receipt replay must not depend on a native record still being readable,
     // and must never turn an already submitted request into a continuation.
