@@ -33,7 +33,7 @@ Under `packages/agent-team/src/`, the main responsibilities are:
 | Module | Owns |
 | --- | --- |
 | `index.ts` | Host composition, lifecycle orchestration, and typed Remote adapters. |
-| `member-runtime.ts` | Member turn waits and skill mounts. |
+| `member-runtime.ts` | Member turn waits, skill mounts, and removed-Member cleanup. |
 | `private-assets.ts` | Manager and Member private directory provisioning, plus Member path normalization, migration, and deletion. |
 | `member-tool-policy.ts` | Member tool restrictions, turn grants, and capability warnings. |
 | `manager-session.ts` | Manager generation lifecycle and live resources. |
