@@ -238,6 +238,24 @@ describe('Team settings: profile extra tool grants', () => {
     expect(group.getByText(zh.extraToolsNoMatches)).not.toBeNull()
   })
 
+  it('keeps only the latest catalog response and lists each exact name once', async () => {
+    const older = Promise.withResolvers<RemoteResult<AgentTeamToolCatalogResult>>()
+    const newer = Promise.withResolvers<RemoteResult<AgentTeamToolCatalogResult>>()
+    const host = grantHost({ names: ['Alpha'] })
+    host.catalog.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    renderSection(host)
+    const group = await grantsGroup()
+    expect(await group.findByText(zh.extraToolsCatalogLoading)).not.toBeNull()
+    act(() => { host.controller.loadCatalog() })
+    expect(host.catalog).toHaveBeenCalledTimes(2)
+    newer.resolve({ ok: true, value: { names: ['Beta', 'Alpha', 'Alpha'] } })
+    expect(await group.findByRole('checkbox', { name: 'Beta' })).toBeTruthy()
+    expect(group.getAllByRole('checkbox', { name: 'Alpha' })).toHaveLength(1)
+    await act(async () => { older.resolve({ ok: true, value: { names: ['Stale'] } }) })
+    expect(group.queryByRole('checkbox', { name: 'Stale' })).toBeNull()
+    expect(group.getByRole('checkbox', { name: 'Beta' })).toBeTruthy()
+  })
+
   it('does not state a selected count until the saved list has been read', async () => {
     const host = grantHost({ names: ['Alpha'] })
     const pending = Promise.withResolvers<RemoteResult<SettingsDescribeValue>>()

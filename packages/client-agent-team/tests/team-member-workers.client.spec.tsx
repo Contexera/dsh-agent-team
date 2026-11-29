@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import { MemberWorkerRunsSection } from '../src/client/TeamMemberEditor.tsx'
+import { MemberWorkerRunsSection } from '../src/client/MemberWorkerRunsSection.tsx'
 import { zh } from '../src/client/locales.ts'
 import type { AgentTeamWorkerInspection, AgentTeamWorkerRunView, AgentTeamWorkerStopResult } from '@contexera/dsh-agent-team/types'
 
@@ -65,6 +65,36 @@ function renderSection(options: {
 }
 
 describe('the running Worker list in the edit-Agent dialog', () => {
+  it('retries a failed list read and shows the returned Worker', async () => {
+    const runs = vi.fn(async () => listed([running])).mockResolvedValueOnce(refused('Host unavailable'))
+    renderSection({ runs })
+    expect((await screen.findByRole('alert')).textContent).toContain('Host unavailable')
+    expect(screen.queryByRole('listitem')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: zh.retry }))
+    expect((await screen.findByRole('listitem')).textContent).toContain(running.task)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(runs).toHaveBeenCalledTimes(2)
+  })
+
+  it('locks other stop controls until the pending stop returns', async () => {
+    const other = { ...running, workerRef: 'worker:two' as AgentTeamWorkerRunView['workerRef'], task: 'check another schedule' }
+    const first = Promise.withResolvers<StopResult>()
+    const stop = vi.fn<() => Promise<StopResult>>(async () => refused('other refusal')).mockReturnValueOnce(first.promise)
+    renderSection({ runs: async () => listed([running, other]), stop })
+    const firstButton = await screen.findByRole<HTMLButtonElement>('button', { name: `停止 Worker：${running.task}` })
+    const otherButton = screen.getByRole<HTMLButtonElement>('button', { name: `停止 Worker：${other.task}` })
+    fireEvent.click(firstButton)
+    expect(firstButton.disabled).toBe(true)
+    expect(otherButton.disabled).toBe(true)
+    fireEvent.click(otherButton)
+    expect(stop).toHaveBeenCalledTimes(1)
+    first.resolve(refused('first refusal'))
+    await waitFor(() => { expect(otherButton.disabled).toBe(false) })
+    fireEvent.click(otherButton)
+    await screen.findByText('other refusal')
+    expect(stop).toHaveBeenLastCalledWith({ workspaceId, memberId, workerRef: other.workerRef })
+  })
+
   it('names the block with a heading one rank above the field labels around it', async () => {
     renderSection({ runs: async () => listed([]) })
     expect(await screen.findByRole('heading', { level: 3, name: 'Worker 执行记录' })).toBeTruthy()

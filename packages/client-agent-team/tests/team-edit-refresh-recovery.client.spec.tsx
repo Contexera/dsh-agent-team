@@ -211,6 +211,8 @@ describe('Agent and Project edit refresh recovery', () => {
       const alert = (await b.view.findByText(/Newer refresh unavailable/)).closest<HTMLElement>('[role="alert"]')!
       expect(alert.textContent).toContain('已保存，列表刷新失败')
       await act(async () => { older.resolve(staleView) })
+      expect(alert.isConnected).toBe(true)
+      expect(alert.textContent).toContain('Newer refresh unavailable')
       fireEvent.click(within(alert).getByRole('button', { name: '重试刷新' }))
     } else {
       newer.resolve(await readProjects({}))

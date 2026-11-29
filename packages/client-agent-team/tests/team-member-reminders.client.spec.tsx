@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { AgentTeamMemberId, AgentTeamMemberReminderView, AgentTeamReminderRef } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import { MemberRemindersSection } from '../src/client/TeamMemberEditor.tsx'
+import { MemberRemindersSection } from '../src/client/MemberRemindersSection.tsx'
 import { zh } from '../src/client/locales.ts'
 
 afterEach(cleanup)
