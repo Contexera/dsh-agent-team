@@ -695,6 +695,29 @@ describe('Team Inbox surfaces', () => {
     await waitForEntryUnread(card, 6)
   })
 
+  it('updates the sidebar unread total from a healthy Workspace without dropping a failed one', async () => {
+    useRefreshClock()
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
+    const card = await b.view.findByRole('button', { name: '收件箱' })
+    await b.changeSubscriptionsReady()
+    b.seedInbox([
+      inboxRow('w1', 'thread:w1', { unreadCount: 2 }),
+      inboxRow('w2', 'thread:w2', { unreadCount: 1 }),
+    ])
+    await waitForEntryUnread(card, 3)
+
+    const healthy = b.inbox.getMockImplementation()!
+    b.inbox.mockImplementation(async request => request.workspaceId === 'w1'
+      ? { ok: false, error: { message: 'w1 unavailable' } } as never
+      : healthy(request))
+    b.seedInbox([
+      inboxRow('w1', 'thread:w1', { unreadCount: 9 }),
+      inboxRow('w2', 'thread:w2', { unreadCount: 4 }),
+    ])
+    await waitForEntryUnread(card, 6)
+    expect(b.runtime.ctx.teamQueries.diagnostics()['inbox:w1:1']?.failed).toBeGreaterThanOrEqual(1)
+  })
+
   it('keeps a failed Workspace slice on the Inbox page instead of dropping it', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
     const card = await b.view.findByRole('button', { name: '收件箱' })

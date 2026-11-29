@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { IconAgentPresetOutlineRegular, IconChecklistOutlineRegular, IconChevronLeftOutlineMedium, IconChevronLeftOutlineRegular, IconListPenOutlineRegular, IconQueueOutlineRegular, IconSlidersTwoOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { AgentTeamAddMemberRequest, AgentTeamInbox } from '@contexera/dsh-agent-team/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { TeamSidebarProps } from './slots.ts'
 import { TeamWorkspaceSelector } from './TeamWorkspaceSelector.tsx'
 import { TeamAgentsPanel } from './TeamAgentsPanel.tsx'
 import { TeamProjectsPanel } from './TeamProjectsPanel.tsx'
-import css from './sidebar.module.css'
+import { TeamWorkspaceSidebarLayout, type SidebarSection } from './TeamWorkspaceSidebarLayout.tsx'
 
 /** A failed read keeps the last good total: it must never fold into zero and read as "no unread". Recovery overwrites the kept value. */
 function mergeInboxTotals(
@@ -18,19 +17,6 @@ function mergeInboxTotals(
     totals.set(workspaceId, result.ok ? result.value.totalUnreadCount : previous.get(workspaceId) ?? 0)
   }
   return totals
-}
-
-type SidebarSection = 'projects' | 'agents'
-
-/**
- * The quantity lives in the control's accessible name. The mark hangs off the icon so the wide card and the 36px rail
- * button put the same dot on the same corner.
- */
-function InboxMark({ unread }: { readonly unread: number }) {
-  return <span className={css.inboxMark}>
-    <IconQueueOutlineRegular size={16} />
-    {unread > 0 && <span className={css.inboxDot} data-team-inbox-dot aria-hidden="true" />}
-  </span>
 }
 
 export function TeamWorkspaceBrowser({ wide, expandSidebar, navigation, selectWorkspace, selectProject, selectInbox, selectBoard, selectManager, leaveTeam, t, useWorkspaces, loadMembers, loadInbox, subscribeChanges, subscribeReads, addMember, loadProjects, createProject, updateProject, archiveProject, addProjectOwner, removeProjectOwner, updateProjectOwner, humanIdentity, updateMember, recoverMember, archiveMember, joinWorkspace, leaveWorkspace, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, openMemberSession }: TeamSidebarProps) {
@@ -104,65 +90,16 @@ export function TeamWorkspaceBrowser({ wide, expandSidebar, navigation, selectWo
     queueMicrotask(() => { node?.querySelector<HTMLButtonElement>('button')?.focus() })
   }, [wide, pendingSection])
 
-  if (!wide) {
-    return <nav className={css.railWorkspace} aria-label={t('workspaceSections')}>
-      <Tooltip label={t('backToConversations')} side="right">
-        <button type="button" className={css.railButton} aria-label={t('backToConversations')} data-team-action="leave" onClick={leaveTeam}>
-          <IconChevronLeftOutlineRegular size={18} />
-        </button>
-      </Tooltip>
-      <Tooltip label={inboxLabel} side="right">
-        <button type="button" className={css.railButton} aria-label={inboxLabel} aria-current={inboxIsCurrent ? 'page' : undefined} onClick={() => { selectInbox(); expandSidebar() }}>
-          <InboxMark unread={inboxTotal} />
-        </button>
-      </Tooltip>
-      <Tooltip label={t('taskBoard')} side="right">
-        <button type="button" className={css.railButton} aria-label={t('taskBoard')} aria-current={boardIsCurrent ? 'page' : undefined} onClick={() => { selectBoard(); expandSidebar() }}>
-          <IconChecklistOutlineRegular size={16} />
-        </button>
-      </Tooltip>
-      <Tooltip label={t('teamManager')} side="right">
-        <button type="button" className={css.railButton} aria-label={t('teamManager')} aria-current={managerIsCurrent ? 'page' : undefined} data-team-action="manager" onClick={() => { selectManager() }}>
-          <IconSlidersTwoOutlineRegular size={16} />
-        </button>
-      </Tooltip>
-      <Tooltip label={t('projects')} side="right">
-        <button type="button" className={css.railButton} aria-label={t('projects')} onClick={() => { setPendingSection('projects'); expandSidebar() }}>
-          <IconListPenOutlineRegular size={16} />
-        </button>
-      </Tooltip>
-      <Tooltip label={t('agents')} side="right">
-        <button type="button" className={css.railButton} aria-label={t('agents')} onClick={() => { setPendingSection('agents'); expandSidebar() }}>
-          <IconAgentPresetOutlineRegular size={16} />
-        </button>
-      </Tooltip>
-    </nav>
-  }
-
-  return <section className={css.workspaceBrowser} aria-label={t('workspaces')}>
-    {/* Takes the New Session bar's slot, which the mode hides: directly under the shell's brand row in the same 38px slab. */}
-    <button type="button" className={css.leaveCard} aria-label={t('backToConversations')} data-team-action="leave" onClick={leaveTeam}>
-      <span className={css.leaveCardGroup}>
-        <IconChevronLeftOutlineMedium size={14} className={css.leaveCardGlyph} />
-        <span className={css.leaveCardLabel}>{t('backToConversations')}</span>
-      </span>
-    </button>
-    {/* The Inbox crosses Workspaces, so it stands above the selector rather than inside its scope. */}
-    <button type="button" className={css.inboxCard} aria-label={inboxLabel} aria-current={inboxIsCurrent ? 'page' : undefined} onClick={selectInbox}>
-      <InboxMark unread={inboxTotal} />
-      <span className={css.inboxCardLabel}>{t('inboxTitle')}</span>
-    </button>
-    {/* The Task board crosses Workspaces like the Inbox, so it stands beside it above the selector rather than inside its scope. */}
-    <button type="button" className={css.taskBoardCard} aria-label={t('taskBoard')} aria-current={boardIsCurrent ? 'page' : undefined} onClick={selectBoard}><span className={css.taskBoardGlyph}><IconChecklistOutlineRegular size={16} /></span><span className={css.inboxCardLabel}>{t('taskBoard')}</span></button>
-    <button type="button" className={css.taskBoardCard} aria-label={t('teamManager')} aria-current={managerIsCurrent ? 'page' : undefined} data-team-action="manager" onClick={() => { selectManager() }}><span className={css.taskBoardGlyph}><IconSlidersTwoOutlineRegular size={16} /></span><span className={css.inboxCardLabel}>{t('teamManager')}</span></button>
-    <TeamWorkspaceSelector workspaces={workspaces} selectedId={selectedId} current={overviewIsCurrent} onSelect={selectWorkspace} t={t} />
-    {selectedId !== undefined && <div className={css.workspaceSection}>
-      <div ref={projectsRef}>
-        <TeamProjectsPanel key={selectedId} workspaceId={selectedId} loadMembers={loadMembers} loadProjects={loadProjects} subscribeChanges={subscribeChanges} createProject={createProject} updateProject={updateProject} archiveProject={archiveProject} addProjectOwner={addProjectOwner} removeProjectOwner={removeProjectOwner} updateProjectOwner={updateProjectOwner} humanIdentity={humanIdentity} creatingAgents={creatingAgents.filter(request => request.workspaceId === selectedId)} {...(navigationState.memberSessionId !== undefined || managerIsCurrent || navigationState.projectRef === undefined ? {} : { selectedProjectRef: navigationState.projectRef })} selectProject={selectProject} t={t} />
-      </div>
-      <div ref={agentsRef}>
-        <TeamAgentsPanel key={selectedId} workspaceId={selectedId} loadMembers={loadMembers} subscribeChanges={subscribeChanges} addMember={addMember} updateMember={updateMember} recoverMember={recoverMember} archiveMember={archiveMember} joinWorkspace={joinWorkspace} leaveWorkspace={leaveWorkspace} loadModels={loadModels} loadMemberReminders={loadMemberReminders} cancelMemberReminder={cancelMemberReminder} loadWorkerRuns={loadWorkerRuns} stopWorker={stopWorker} inspectWorker={inspectWorker} {...(navigationState.memberSessionId === undefined ? {} : { memberSessionId: navigationState.memberSessionId })} openMemberSession={openMemberSession} onCreatingChange={(request, creating) => { setCreatingAgents(current => creating ? [...current.filter(item => item.requestId !== request.requestId), request] : current.filter(item => item.requestId !== request.requestId)) }} t={t} />
-      </div>
-    </div>}
-  </section>
+  return <TeamWorkspaceSidebarLayout
+    wide={wide} expandSidebar={expandSidebar} selectInbox={selectInbox} selectBoard={selectBoard} selectManager={selectManager} leaveTeam={leaveTeam} t={t}
+    inboxTotal={inboxTotal} inboxLabel={inboxLabel} inboxIsCurrent={inboxIsCurrent} boardIsCurrent={boardIsCurrent} managerIsCurrent={managerIsCurrent}
+    onExpandSection={section => { setPendingSection(section); expandSidebar() }}
+    workspaceSelector={<TeamWorkspaceSelector workspaces={workspaces} selectedId={selectedId} current={overviewIsCurrent} onSelect={selectWorkspace} t={t} />}
+    panels={selectedId === undefined ? undefined : {
+      projectsRef,
+      agentsRef,
+      projects: <TeamProjectsPanel key={selectedId} workspaceId={selectedId} loadMembers={loadMembers} loadProjects={loadProjects} subscribeChanges={subscribeChanges} createProject={createProject} updateProject={updateProject} archiveProject={archiveProject} addProjectOwner={addProjectOwner} removeProjectOwner={removeProjectOwner} updateProjectOwner={updateProjectOwner} humanIdentity={humanIdentity} creatingAgents={creatingAgents.filter(request => request.workspaceId === selectedId)} {...(navigationState.memberSessionId !== undefined || managerIsCurrent || navigationState.projectRef === undefined ? {} : { selectedProjectRef: navigationState.projectRef })} selectProject={selectProject} t={t} />,
+      agents: <TeamAgentsPanel key={selectedId} workspaceId={selectedId} loadMembers={loadMembers} subscribeChanges={subscribeChanges} addMember={addMember} updateMember={updateMember} recoverMember={recoverMember} archiveMember={archiveMember} joinWorkspace={joinWorkspace} leaveWorkspace={leaveWorkspace} loadModels={loadModels} loadMemberReminders={loadMemberReminders} cancelMemberReminder={cancelMemberReminder} loadWorkerRuns={loadWorkerRuns} stopWorker={stopWorker} inspectWorker={inspectWorker} {...(navigationState.memberSessionId === undefined ? {} : { memberSessionId: navigationState.memberSessionId })} openMemberSession={openMemberSession} onCreatingChange={(request, creating) => { setCreatingAgents(current => creating ? [...current.filter(item => item.requestId !== request.requestId), request] : current.filter(item => item.requestId !== request.requestId)) }} t={t} />,
+    }}
+  />
 }
