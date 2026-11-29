@@ -559,7 +559,7 @@ describe('Agent Team member tool policy', () => {
     expect(edited.status.capabilityWarnings).toBeUndefined()
   })
 
-  it('restores the same restricted surface across suspend, resume, and Host restart', async () => {
+  it('restores the same restricted surface across suspend, resume, and Host restart', async ({ onTestFinished }) => {
     useAdapter(new EmptyAdapter())
     const { ctx, workspaceId, teamFiber } = shared
     const other = await addMember(ctx, workspaceId, 't3-other')
@@ -582,11 +582,16 @@ describe('Agent Team member tool policy', () => {
     // reactivation rebuild the same restricted surface from durable intent.
     await teamFiber.dispose()
     await ctx.plugin(AgentTeam)
-    const restored = await vi.waitFor(() => {
-      const status = ctx.agentTeam.membersForClient({ workspaceId }).find(item => item.member.memberId === narrow.memberId)
-      if (status?.availability !== 'active') throw new Error('Member restore is still pending')
-      return status
-    })
+    // Host readiness does not include Session recovery. The presence stream
+    // yields a baseline and wakes again when activation finishes.
+    const stop = new AbortController()
+    onTestFinished(() => stop.abort())
+    const memberStatus = () => ctx.agentTeam.membersForClient({ workspaceId }).find(item => item.member.memberId === narrow.memberId)
+    let restored: ReturnType<typeof memberStatus>
+    for await (const _ of ctx.agentTeam.changes({ scope: { kind: 'presence', workspaceId } }, stop.signal)) {
+      restored = memberStatus()
+      if (restored?.availability === 'active') break
+    }
     expect(restored?.availability, JSON.stringify(restored)).toBe('active')
     expect(restored?.capabilityState).toBe('applied')
     expect(toolNames(ctx, liveAgent(ctx, narrow))).toEqual([...MEMBER_NARROWED_TOOL_NAMES, 'ordinary_tool'].sort())

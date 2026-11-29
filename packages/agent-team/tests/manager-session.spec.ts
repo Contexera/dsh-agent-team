@@ -165,12 +165,17 @@ describe('Team manager Session Host runtime', () => {
     if (opened.status !== 'ready') throw new Error('expected a ready manager Session')
     await first.teamFiber.dispose()
 
-    const second = await realHarness(undefined, 'jsonl', { root: first.root }, false, undefined, 'sqlite')
-    const agent = await vi.waitFor(() => {
-      const live = second.ctx.agents.get(opened.sessionId)
-      if (live === undefined) throw new Error('manager Session restore is still pending')
-      return live
+    const restored = Promise.withResolvers<Awaited<ReturnType<ManagerSessionRuntime['preRestore']>>>()
+    const preRestore = ManagerSessionRuntime.prototype.preRestore
+    const startup = vi.spyOn(ManagerSessionRuntime.prototype, 'preRestore').mockImplementationOnce(function (this: ManagerSessionRuntime) {
+      const result = preRestore.call(this)
+      restored.resolve(result)
+      return result
     })
+    onTestFinished(() => { startup.mockRestore() })
+    const second = await realHarness(undefined, 'jsonl', { root: first.root }, false, undefined, 'sqlite')
+    expect(await restored.promise).toEqual(opened)
+    const agent = second.ctx.agents.get(opened.sessionId)
     expect(agent).toBeDefined()
     expect(second.ctx.agentPresets.composedPreset(agent!.ctx)).toBe('team-manager')
     expect(agent!.session.ownEvents().filter(event => event.type === 'sandbox/mode')).toHaveLength(1)
