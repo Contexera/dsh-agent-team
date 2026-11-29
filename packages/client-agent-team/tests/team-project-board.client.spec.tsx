@@ -255,8 +255,9 @@ describe('Team Project board', () => {
     expect(b.view.queryByRole('button', { name: '展开全部已完成' })).toBeNull()
     // A change event refreshes the board with whatever the reader had asked for:
     // the expanded page must survive it, or the column silently collapses under them.
+    const beforeRefresh = b.loadTaskBoard.mock.calls.length
     b.publishProjectUpdate()
-    await waitFor(() => expect(b.loadTaskBoard.mock.calls.length).toBeGreaterThan(1))
+    await waitFor(() => expect(b.loadTaskBoard.mock.calls.length).toBeGreaterThan(beforeRefresh))
     await waitFor(() => expect(b.loadTaskBoard.mock.calls.at(-1)?.[0]).toMatchObject({ finishedLimit: 100 }))
     expect(b.view.getByText('已完成 1')).toBeTruthy()
   })

@@ -75,6 +75,10 @@ export interface ExtraToolGrantsState {
   readonly notice?: ExtraToolNotice | undefined
 }
 
+export function extraToolGrantsDraftLocked(state: ExtraToolGrantsState): boolean {
+  return state.listStatus !== 'ready' || !state.writable || state.saving || state.awaitingReview
+}
+
 export interface ExtraToolGrantsFace {
   getSnapshot(): ExtraToolGrantsState
   subscribe(listener: () => void): () => void
@@ -254,7 +258,7 @@ export class ExtraToolGrantsController implements ExtraToolGrantsFace {
 
   readonly toggle = (name: string): void => {
     const state = this.getSnapshot()
-    if (state.listStatus !== 'ready' || !state.writable || state.saving || state.awaitingReview) return
+    if (extraToolGrantsDraftLocked(state)) return
     const selected = new Set(state.draft)
     if (selected.has(name)) selected.delete(name)
     else selected.add(name)
@@ -267,7 +271,7 @@ export class ExtraToolGrantsController implements ExtraToolGrantsFace {
 
   readonly clear = (): void => {
     const state = this.getSnapshot()
-    if (state.listStatus !== 'ready' || !state.writable || state.saving || state.awaitingReview) return
+    if (extraToolGrantsDraftLocked(state)) return
     this.store.set(derived({ ...state, draft: Object.freeze([]), notice: undefined }))
   }
 

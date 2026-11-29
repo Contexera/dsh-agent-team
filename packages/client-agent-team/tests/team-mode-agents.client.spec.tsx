@@ -225,6 +225,24 @@ describe('Team agent surfaces', () => {
     expect(b.view.queryByRole('button', { name: '管理成员' })).toBeNull()
   })
 
+  it('keeps a failed create draft on reopen but uses a new request ID after editing it', async () => {
+    const b = await runtimeWithTeam()
+    fireEvent.click(b.view.getByRole('button', { name: '团队' }))
+    const trigger = await b.view.findByRole('button', { name: '新建项目' })
+    fireEvent.click(trigger)
+    fireEvent.change(b.view.getByLabelText('名称'), { target: { value: 'backend' } })
+    b.createProject.mockRejectedValueOnce(new Error('connection lost'))
+    fireEvent.click(b.view.getByRole('button', { name: '创建项目' }))
+    expect((await b.view.findByRole('alert')).textContent).toContain('connection lost')
+    fireEvent.click(b.view.getByRole('button', { name: '取消' }))
+    fireEvent.click(trigger)
+    expect((b.view.getByLabelText('名称') as HTMLInputElement).value).toBe('backend')
+    fireEvent.change(b.view.getByLabelText('名称'), { target: { value: 'platform' } })
+    fireEvent.click(b.view.getByRole('button', { name: '创建项目' }))
+    expect(await b.view.findByRole('button', { name: '# platform' })).toBeTruthy()
+    expect(b.createProject.mock.calls[1]![0].requestId).not.toBe(b.createProject.mock.calls[0]![0].requestId)
+  })
+
   it('renames Project display facts from the editor and refreshes the row', async () => {
     const b = await runtimeWithTeam({ initialProjects: true })
     fireEvent.click(b.view.getByRole('button', { name: '团队' }))

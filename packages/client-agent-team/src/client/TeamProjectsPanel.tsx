@@ -1,26 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type {
-  AgentTeamAddMemberRequest,
-  AgentTeamProject,
-  AgentTeamProjectRef,
-  AgentTeamClientMemberStatus,
-  AgentTeamCreateProjectRequest,
-  AgentTeamMemberId,
-  AgentTeamView,
-} from '@contexera/dsh-agent-team/types'
+import { useMemo, useRef, useState } from 'react'
+import type { AgentTeamAddMemberRequest, AgentTeamCreateProjectRequest, AgentTeamMemberId, AgentTeamProjectRef } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import { Button, IconArchiveOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular, Input, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconPlusOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
-import { TeamPresenceDot } from './TeamPresenceDot.tsx'
 import { SortableRow, useSidebarRowDrag } from './sidebar-drag.tsx'
 import { moveSidebarItem, useSidebarOrder } from './sidebar-order.ts'
 import { useSidebarSectionOpen, setSidebarSectionOpen } from './sidebar-sections.ts'
 import { mintRequestId } from './requests.ts'
-import { TeamProjectOwners } from './TeamProjectOwners.tsx'
-import { TeamRowMenu } from './TeamRowMenu.tsx'
+import { ProjectRow } from './TeamSidebarProjectRow.tsx'
+import { useProjectCatalog } from './use-project-catalog.ts'
 import { TeamSidebarSection } from './TeamSidebarSection.tsx'
-import { useEditDialogSave } from './team-dialog-save.ts'
-import createCss from './create.module.css'
+import { TeamProjectCreateDialog } from './TeamProjectCreateDialog.tsx'
 import css from './sidebar.module.css'
 
 const EMPTY_RESPONSIBILITIES: ReadonlyMap<AgentTeamMemberId, string> = new Map()
@@ -45,17 +35,13 @@ interface TeamProjectsPanelProps {
 
 export function TeamProjectsPanel(props: TeamProjectsPanelProps) {
   const { workspaceId, loadMembers, loadProjects, subscribeChanges, createProject, updateProject, creatingAgents, selectedProjectRef, selectProject, t } = props
-  const [view, setView] = useState<AgentTeamView>()
-  const [members, setMembers] = useState<readonly AgentTeamClientMemberStatus[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string>()
-  const [savedRefreshFailed, setSavedRefreshFailed] = useState(false)
+  const { view, members, loading, error, setError, savedRefreshFailed, setSavedRefreshFailed, refresh, refreshAfterCommit } =
+    useProjectCatalog({ workspaceId, loadMembers, loadProjects, subscribeChanges, creatingAgents })
   const [formOpen, setFormOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [mutating, setMutating] = useState(false)
   const [pendingCreate, setPendingCreate] = useState<AgentTeamCreateProjectRequest>()
-  const previousCreatingKey = useRef(creatingAgents.map(request => request.requestId).join(','))
   const triggerRef = useRef<HTMLButtonElement>(null)
   const projectRefs = useMemo(() => view?.projects.map(project => project.projectRef) ?? [], [view])
   const orderedProjectRefs = useSidebarOrder(workspaceId, 'projects', projectRefs)
@@ -68,85 +54,6 @@ export function TeamProjectsPanel(props: TeamProjectsPanelProps) {
   }
   const drag = useSidebarRowDrag({ refs: orderedProjectRefs, onCommit: applyMove })
   const sectionOpen = useSidebarSectionOpen(workspaceId, 'projects')
-
-  const loadedRef = useRef(false)
-  const mountedRef = useRef(false)
-  const editAwaitingRefresh = useRef(false)
-  // Three wake sources can overlap; only the newest issuance applies.
-  const refreshSequenceRef = useRef(0)
-  const refresh = useCallback(async () => {
-    const sequence = refreshSequenceRef.current + 1
-    refreshSequenceRef.current = sequence
-    if (!loadedRef.current) setLoading(true)
-    // Start each read inside allSettled so a synchronous Remote failure cannot hide the other leg's result.
-    const [projectRead, memberRead] = await Promise.allSettled([
-      Promise.resolve().then(() => loadProjects({ workspaceId, limit: 1 })),
-      Promise.resolve().then(() => loadMembers({ workspaceId })),
-    ])
-    // A panel the user already left changes nothing; the key-remounted successor owns the state.
-    if (!mountedRef.current || sequence !== refreshSequenceRef.current) return
-    const projectResult = projectRead.status === 'fulfilled' ? projectRead.value : undefined
-    const memberResult = memberRead.status === 'fulfilled' ? memberRead.value : undefined
-    // The roster and catalog legs have independent freshness; one leg's failure must not freeze the other's landed value.
-    if (projectResult?.ok === true) {
-      setView(projectResult.value)
-      loadedRef.current = true
-    }
-    if (memberResult?.ok === true) {
-      const visibleMembers = memberResult.value.filter(status => status.member.state !== 'inactive' && status.member.state !== 'archived')
-      setMembers(visibleMembers)
-    }
-    const failure = (read: PromiseSettledResult<unknown>, result: { readonly ok: boolean; readonly error?: { readonly message: string } } | undefined): string | undefined => {
-      if (read.status === 'rejected') return read.reason instanceof Error ? read.reason.message : String(read.reason)
-      return result?.ok === false ? result.error?.message : undefined
-    }
-    const projectError = failure(projectRead, projectResult)
-    const memberError = failure(memberRead, memberResult)
-    if (projectError !== undefined) setError(projectError)
-    else if (memberError !== undefined) setError(memberError)
-    else setError(undefined)
-    const failed = projectError !== undefined || memberError !== undefined
-    if (!failed) editAwaitingRefresh.current = false
-    setSavedRefreshFailed(failed && editAwaitingRefresh.current)
-    setLoading(false)
-  }, [loadProjects, loadMembers, workspaceId])
-  const refreshAfterCommit = useCallback(() => {
-    editAwaitingRefresh.current = true
-    return refresh()
-  }, [refresh])
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      refreshSequenceRef.current += 1
-    }
-  }, [])
-  useEffect(() => { void refresh() }, [refresh])
-  useEffect(() => subscribeChanges({ kind: 'workspace', workspaceId }, update => {
-    if (update.type === 'failed') {
-      setError(update.message)
-      setSavedRefreshFailed(editAwaitingRefresh.current)
-      return
-    }
-    void refresh()
-  }), [subscribeChanges, refresh, workspaceId])
-  const creatingKey = creatingAgents.map(request => request.requestId).join(',')
-  useEffect(() => {
-    if (previousCreatingKey.current === creatingKey) return
-    previousCreatingKey.current = creatingKey
-    void refresh()
-  }, [creatingKey, refresh])
-
-  const membership = useMemo(() => {
-    const byProject = new Map<AgentTeamProjectRef, Set<AgentTeamMemberId>>()
-    for (const item of view?.members ?? []) {
-      const ids = byProject.get(item.projectRef) ?? new Set<AgentTeamMemberId>()
-      ids.add(item.memberId)
-      byProject.set(item.projectRef, ids)
-    }
-    return byProject
-  }, [view])
 
   const ownership = useMemo(() => {
     const byProject = new Map<AgentTeamProjectRef, Set<AgentTeamMemberId>>()
@@ -211,20 +118,12 @@ export function TeamProjectsPanel(props: TeamProjectsPanelProps) {
 
   return (
     <div className={css.panel}>
-      <Modal
-        open={formOpen}
-        onClose={closeForm}
-        title={t('addProject')}
-        closeLabel={t('close')}
-        contentClassName={createCss.dialogContent!}
-        footer={<><Button variant="outline" disabled={mutating} onClick={closeForm}>{t('cancel')}</Button><Button type="submit" form="team-project-create-form" variant="primary" disabled={mutating || name.trim() === ''}>{mutating ? t('creatingProject') : t('createProject')}</Button></>}
-      >
-        <form id="team-project-create-form" className={createCss.form} onSubmit={event => { void submit(event) }}>
-          <label className={createCss.field}><span>{t('projectName')}</span><Input className={createCss.input!} value={name} disabled={mutating} autoFocus onChange={event => { setName(event.target.value); setPendingCreate(undefined) }} /></label>
-          <label className={createCss.field}><span>{t('projectDescription')}{t('optionalSuffix')}</span><Input className={createCss.input!} value={description} placeholder={t('agentDescriptionPlaceholder')} disabled={mutating} onChange={event => { setDescription(event.target.value); setPendingCreate(undefined) }} /></label>
-          {error !== undefined && <p className={createCss.error} role="alert">{error}</p>}
-        </form>
-      </Modal>
+      <TeamProjectCreateDialog
+        open={formOpen} name={name} description={description} mutating={mutating} error={error}
+        onClose={closeForm} onSubmit={submit} t={t}
+        onNameChange={value => { setName(value); setPendingCreate(undefined) }}
+        onDescriptionChange={value => { setDescription(value); setPendingCreate(undefined) }}
+      />
       <TeamSidebarSection
         title={t('projects')}
         help={{ label: t('projectHelpLabel'), body: t('projectHelp') }}
@@ -242,14 +141,11 @@ export function TeamProjectsPanel(props: TeamProjectsPanelProps) {
         {/* A standing error overrides the empty claim, so a failed load does not also read as "no projects yet". */}
         {!loading && error === undefined && view !== undefined && view.projects.length === 0 && <p className={css.emptyState}>{t('emptyProjects')}</p>}
         <div className={css.projectList}>
-          {orderedProjects.map(project => {
-            const joined = membership.get(project.projectRef) ?? new Set<AgentTeamMemberId>()
-            return (
+          {orderedProjects.map(project => (
               <SortableRow key={project.projectRef} drag={drag} orderKey={project.projectRef}>
                 <ProjectRow
                   project={project}
                   members={members}
-                  joinedIds={joined}
                   ownerIds={ownership.get(project.projectRef) ?? new Set<AgentTeamMemberId>()}
                   responsibilities={responsibilities.get(project.projectRef) ?? EMPTY_RESPONSIBILITIES}
                   addProjectOwner={props.addProjectOwner}
@@ -265,8 +161,7 @@ export function TeamProjectsPanel(props: TeamProjectsPanelProps) {
                   t={t}
                 />
               </SortableRow>
-            )
-          })}
+          ))}
         </div>
       </TeamSidebarSection>
       {!formOpen && error !== undefined && (
@@ -276,180 +171,5 @@ export function TeamProjectsPanel(props: TeamProjectsPanelProps) {
         </div>
       )}
     </div>
-  )
-}
-
-function ProjectRow({ project, members, joinedIds, ownerIds, responsibilities, addProjectOwner, removeProjectOwner, updateProjectOwner, humanIdentity, selected, updateProject, archiveProject, onCommitted, onEditCommitted, selectProject, t }: {
-  readonly project: AgentTeamProject
-  readonly members: readonly AgentTeamClientMemberStatus[]
-  readonly joinedIds: ReadonlySet<AgentTeamMemberId>
-  readonly ownerIds: ReadonlySet<AgentTeamMemberId>
-  readonly responsibilities: ReadonlyMap<AgentTeamMemberId, string>
-  readonly addProjectOwner: TeamSidebarProps['addProjectOwner']
-  readonly removeProjectOwner: TeamSidebarProps['removeProjectOwner']
-  readonly updateProjectOwner: TeamSidebarProps['updateProjectOwner']
-  readonly humanIdentity: TeamSidebarProps['humanIdentity']
-  readonly selected: boolean
-  readonly updateProject: TeamSidebarProps['updateProject']
-  readonly archiveProject: TeamSidebarProps['archiveProject']
-  readonly onCommitted: () => Promise<void> | void
-  readonly onEditCommitted: () => Promise<void> | void
-  readonly selectProject: TeamSidebarProps['selectProject']
-  readonly t: TeamSidebarProps['t']
-}) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [archiving, setArchiving] = useState(false)
-  const [rowAlert, setRowAlert] = useState<string>()
-  const selectRef = useRef<HTMLButtonElement>(null)
-  const archive = async (): Promise<void> => {
-    try {
-      const result = await archiveProject({
-        requestId: mintRequestId(),
-        workspaceId: project.workspaceId,
-        projectRef: project.projectRef,
-      })
-      await onCommitted()
-      if (!result.ok) {
-        setRowAlert(t('archiveProjectFailed', { message: result.error.message }))
-      }
-    } catch (cause) {
-      setRowAlert(t('archiveProjectFailed', { message: cause instanceof Error ? cause.message : String(cause) }))
-    }
-  }
-  return (
-    <>
-      <article className={css.projectRow} data-team-project-row={project.projectRef} data-menu-open={menuOpen || undefined} aria-current={selected ? 'page' : undefined}>
-        <button ref={selectRef} type="button" className={css.projectSelect} aria-label={`# ${project.name}`} onClick={() => { selectProject(project.projectRef) }}>
-          <strong className={css.projectName}># {project.name}</strong>
-        </button>
-        <span className={css.rowMenu}>
-          <TeamRowMenu
-            label={t('actionsProject', { name: project.name })}
-            items={[
-              { id: 'edit', label: t('editProject'), icon: <IconEditOutlineRegular /> },
-              { id: 'archive', label: t('archiveProject'), icon: <IconArchiveOutlineRegular size={16} />, danger: true },
-            ]}
-            onSelect={(id) => {
-              if (id === 'edit') {
-                selectRef.current?.focus({ preventScroll: true })
-                setEditing(true)
-              } else setArchiving(true)
-            }}
-            onOpenChange={setMenuOpen}
-          />
-        </span>
-      </article>
-      {rowAlert !== undefined && <div className={css.rowAlert} role="alert">{rowAlert}</div>}
-      {archiving && (
-        <Modal
-          open
-          onClose={() => { setArchiving(false) }}
-          title={t('archiveProjectTitle', { name: project.name })}
-          closeLabel={t('close')}
-          contentClassName={createCss.dialogContent!}
-          footer={<>
-            <Button variant="outline" onClick={() => { setArchiving(false) }}>{t('cancel')}</Button>
-            <Button variant="primary" onClick={() => { setArchiving(false); void archive() }}>{t('archiveProjectConfirm')}</Button>
-          </>}
-        >
-          <p className={createCss.error}>{t('archiveProjectNotice', { name: project.name })}</p>
-        </Modal>
-      )}
-      {editing && (
-        <ProjectEditorDialog
-          project={project}
-          members={members}
-          joinedIds={joinedIds}
-          ownerIds={ownerIds}
-          responsibilities={responsibilities}
-          addProjectOwner={addProjectOwner}
-          removeProjectOwner={removeProjectOwner}
-          updateProjectOwner={updateProjectOwner}
-          humanIdentity={humanIdentity}
-          updateProject={updateProject}
-          onCommitted={onEditCommitted}
-          onClose={() => { setEditing(false) }}
-          t={t}
-        />
-      )}
-    </>
-  )
-}
-
-/** Name and description commit through one durable update; membership keeps its own immediate add/remove flow. */
-function ProjectEditorDialog({ project, members, ownerIds, responsibilities, addProjectOwner, removeProjectOwner, updateProjectOwner, humanIdentity, updateProject, onCommitted, onClose, t }: {
-  readonly project: AgentTeamProject
-  readonly members: readonly AgentTeamClientMemberStatus[]
-  readonly joinedIds: ReadonlySet<AgentTeamMemberId>
-  readonly ownerIds: ReadonlySet<AgentTeamMemberId>
-  readonly responsibilities: ReadonlyMap<AgentTeamMemberId, string>
-  readonly addProjectOwner: TeamSidebarProps['addProjectOwner']
-  readonly removeProjectOwner: TeamSidebarProps['removeProjectOwner']
-  readonly updateProjectOwner: TeamSidebarProps['updateProjectOwner']
-  readonly humanIdentity: TeamSidebarProps['humanIdentity']
-  readonly updateProject: TeamSidebarProps['updateProject']
-  readonly onCommitted: () => Promise<void> | void
-  readonly onClose: () => void
-  readonly t: TeamSidebarProps['t']
-}) {
-  const [name, setName] = useState(project.name)
-  const [description, setDescription] = useState(project.description)
-  const { saving, error, save, invalidate } = useEditDialogSave({
-    save: updateProject,
-    onCommitted,
-    onClose,
-  })
-
-  const dirty = name.trim() !== project.name || description.trim() !== project.description
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const normalizedName = name.trim()
-    const normalizedDescription = description.trim()
-    if (saving || !dirty || normalizedName === '') return
-    await save(previous => previous !== undefined && previous.projectRef === project.projectRef
-      && previous.name === normalizedName && previous.description === normalizedDescription ? previous : {
-      requestId: mintRequestId(),
-      workspaceId: project.workspaceId,
-      projectRef: project.projectRef,
-      name: normalizedName,
-      description: normalizedDescription,
-    })
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={t('editProject')}
-      description={`# ${project.name}`}
-      closeLabel={t('close')}
-      contentClassName={createCss.dialogContent!}
-      footer={<><Button variant="outline" disabled={saving} onClick={onClose}>{t('cancel')}</Button><Button type="submit" form="team-project-edit-form" variant="primary" disabled={saving || !dirty || name.trim() === ''}>{saving ? t('editSaving') : t('editSave')}</Button></>}
-    >
-      <form id="team-project-edit-form" className={createCss.form} onSubmit={event => { void submit(event) }}>
-        <label className={createCss.field}>
-          <span>{t('projectName')}</span>
-          <Input className={createCss.input!} value={name} onChange={event => { setName(event.target.value); invalidate() }} disabled={saving} data-modal-autofocus />
-        </label>
-        <label className={createCss.field}>
-          <span>{t('projectDescription')}{t('optionalSuffix')}</span>
-          <Input className={createCss.input!} value={description} placeholder={t('agentDescriptionPlaceholder')} onChange={event => { setDescription(event.target.value); invalidate() }} disabled={saving} />
-        </label>
-        {error !== undefined && <p className={createCss.error} role="alert">{error}</p>}
-      </form>
-      <TeamProjectOwners
-        project={project}
-        members={members}
-        ownerIds={ownerIds}
-        responsibilities={responsibilities}
-        addProjectOwner={addProjectOwner}
-        removeProjectOwner={removeProjectOwner}
-        updateProjectOwner={updateProjectOwner}
-        humanIdentity={humanIdentity}
-        onCommitted={onCommitted}
-        t={t}
-      />
-    </Modal>
   )
 }
