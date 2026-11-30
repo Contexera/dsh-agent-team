@@ -3,7 +3,9 @@ import type { TeamConversationProps } from './slots.ts'
 import { TeamAvatarStack, namedAvatarOwners, type TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { TeamOwnerSeat } from './TeamOwnerSeat.tsx'
 import { TeamStateDot } from './TeamStateDot.tsx'
-import { accountableLabel, claimersBeyond, claimersLabel, formatAbsoluteTime, formatInboxTime, formatTaskStatus, plainGist, taskStatusDot } from './team-formatters.ts'
+import { accountableLabel, claimersBeyond, claimersLabel, formatTaskStatus, taskStatusDot } from './team-formatters.ts'
+import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
+import { plainGist } from './text-gist.ts'
 import streamCss from './main-stream.module.css'
 
 /**

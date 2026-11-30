@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { fireEvent, waitFor, within } from '@testing-library/react'
 import { usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { runtimeWithTeam } from './harness.tsx'
 import { flushRefreshes, useRefreshClock } from './bench/refresh-clock.ts'
 import { STORAGE_KEY } from '../src/client/navigation.ts'
@@ -747,5 +748,42 @@ describe('Team Inbox surfaces', () => {
     expect(alerts.some(node => node.textContent?.includes('inbox w2 down'))).toBe(true)
     await b.view.findByRole('button', { name: /w1 waiting/ })
     await b.view.findByRole('button', { name: /w2 waiting/ })
+  })
+
+  it('keeps the truncation notice when the capped Workspace fails and another refreshes uncapped', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
+    const card = await b.view.findByRole('button', { name: '收件箱' })
+    const notice = /未读 Thread 多于本页显示的上限/
+    const healthy = b.inbox.getMockImplementation()!
+    let cappedWorkspaceFailed = false
+    b.inbox.mockImplementation(async request => {
+      if (request.workspaceId === 'w1' && cappedWorkspaceFailed) {
+        return { ok: false, error: new RemoteError('gateway/internal', 'capped Workspace unavailable', {}) } as never
+      }
+      const response = await healthy(request)
+      return request.workspaceId === 'w1' ? response : { ...response, value: { ...response.value, hasMore: false } }
+    })
+
+    await b.changeSubscriptionsReady()
+    b.seedInbox([
+      inboxRow('w1', 'thread:w1', { previewText: 'Capped Workspace row' }),
+      inboxRow('w2', 'thread:w2', { previewText: 'Uncapped Workspace row' }),
+    ], { hasMore: true })
+    await waitForEntryUnread(card, 2)
+    fireEvent.click(card)
+    await b.view.findByText(notice)
+
+    cappedWorkspaceFailed = true
+    const updatedUncapped = inboxRow('w2', 'thread:w2', { previewText: 'Updated uncapped row' })
+    b.seedInbox([updatedUncapped])
+    expect((await b.view.findByRole('alert')).textContent).toContain('capped Workspace unavailable')
+    await b.view.findByRole('button', { name: /Updated uncapped row/ })
+    expect(b.view.getByRole('button', { name: /Capped Workspace row/ })).toBeTruthy()
+    expect(b.view.queryByText(notice)).not.toBeNull()
+
+    cappedWorkspaceFailed = false
+    b.seedInbox([inboxRow('w1', 'thread:w1', { previewText: 'Recovered uncapped row' }), updatedUncapped])
+    await b.view.findByRole('button', { name: /Recovered uncapped row/ })
+    expect(b.view.queryByText(notice)).toBeNull()
   })
 })

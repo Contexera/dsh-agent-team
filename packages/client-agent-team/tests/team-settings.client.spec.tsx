@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { AgentTeamHumanProfileResult } from '@contexera/dsh-agent-team/types'
 import { TeamHumanIdentity, type TeamHumanIdentityLoader } from '../src/client/human-identity.ts'
@@ -143,6 +143,21 @@ describe('Team settings page: identity', () => {
     fireEvent.change(picker, { target: { files: [new File(['x'], 'avatar.png', { type: 'image/png' })] } })
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('保存结果未确认') })
     expect(screen.getByRole('button', { name: zh.humanSettingsReread })).not.toBeNull()
+  })
+
+  it('keeps the rename draft when a fresh Host profile arrives', async () => {
+    const { identity, loadProfile } = identityWith()
+    const saveName = vi.fn(async () => undefined)
+    renderSection({ identity, saveName })
+    const field = await screen.findByLabelText<HTMLInputElement>('名字')
+    await waitFor(() => { expect(field.value).toBe('Ada') })
+    fireEvent.change(field, { target: { value: 'Ada Lovelace' } })
+    loadProfile.mockResolvedValueOnce({ ok: true, value: { ...PROFILE, name: 'New Host name', version: '0.1.14' } })
+    await act(async () => { await identity.refresh() })
+    expect(await screen.findByText('版本 0.1.14')).toBeTruthy()
+    expect(field.value).toBe('Ada Lovelace')
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => { expect(saveName).toHaveBeenCalledWith('Ada Lovelace') })
   })
 
   it('clears the draft once the Host accepts the rename', async () => {

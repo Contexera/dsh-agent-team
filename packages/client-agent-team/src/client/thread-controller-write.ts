@@ -1,6 +1,6 @@
 import { mergeSettledComposerUploads, mintRequestId, reconcileComposerUploads } from './requests.ts'
 import { mergeFacts } from './thread-facts.ts'
-import { mentionedMemberIds } from './team-formatters.ts'
+import { mentionedMemberIds } from './message-mentions.ts'
 import type { TeamThreadController, TeamThreadControllerOptions, CommittedTaskWrite } from './thread-controller.ts'
 import type { ThreadLifetime, ThreadFacts, ThreadComposer, ThreadViewport, ThreadFeedback } from './thread-controller-state.ts'
 import type { ThreadReads } from './thread-controller-read.ts'

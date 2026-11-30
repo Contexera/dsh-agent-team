@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { fireEvent, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, waitFor, within } from '@testing-library/react'
 import { usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { runtimeWithTeam } from './harness.tsx'
 import type { AgentTeamMemberId, AgentTeamProjectRef, AgentTeamSubscription, AgentTeamSubscriptionListEntry } from '@contexera/dsh-agent-team/types'
@@ -127,13 +127,6 @@ describe('Team Project board', () => {
     expect(feedTab.getAttribute('aria-selected')).toBe('true')
   })
 
-  /**
-   * A Project change re-reads the subscription list so the tab shows what is
-   * armed, but the rows already on screen stay: the first read's loading face
-   * is not a re-read's. The re-read below is held open on purpose, because the
-   * defect this catches was a flash of 「正在加载订阅…」 that a fast answer would
-   * have hidden.
-   */
   it('keeps loaded subscription rows while a Project change re-reads them', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1', initialProjects: true, subscriptions: [subscriptionEntry] })
     fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
@@ -141,7 +134,7 @@ describe('Team Project board', () => {
     expect(await b.view.findByText('main CI')).toBeTruthy()
     let release: () => void = () => {}
     b.loadSubscriptions.mockImplementationOnce(() => new Promise(resolve => {
-      release = () => { resolve({ ok: true, value: { entries: [subscriptionEntry] } }) }
+      release = () => { resolve({ ok: true, value: { entries: [{ ...subscriptionEntry, subscription: { ...storedSubscription, name: 'updated CI' } }] } }) }
     }))
     const before = b.loadSubscriptions.mock.calls.length
     b.publishProjectUpdate()
@@ -150,7 +143,30 @@ describe('Team Project board', () => {
     expect(b.view.queryByText('正在加载订阅…')).toBeNull()
     expect(b.view.getByText('main CI')).toBeTruthy()
     release()
-    await waitFor(() => expect(b.view.getByText('main CI')).toBeTruthy())
+    expect(await b.view.findByText('updated CI')).toBeTruthy()
+  })
+
+  it('ignores a subscription refresh that finishes after a newer one', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1', initialProjects: true, subscriptions: [subscriptionEntry] })
+    fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
+    fireEvent.click(b.view.getByRole('tab', { name: '订阅' }))
+    await b.view.findByText('main CI')
+
+    const previousReads = b.loadSubscriptions.mock.calls.length
+    const oldRead = Promise.withResolvers<Awaited<ReturnType<typeof b.loadSubscriptions>>>()
+    b.loadSubscriptions.mockReturnValueOnce(oldRead.promise)
+    b.publishProjectUpdate()
+    await waitFor(() => expect(b.loadSubscriptions).toHaveBeenCalledTimes(previousReads + 1))
+
+    b.loadSubscriptions.mockResolvedValueOnce({ ok: true, value: {
+      entries: [{ ...subscriptionEntry, subscription: { ...storedSubscription, name: 'newer CI' } }],
+    } })
+    b.publishProjectUpdate()
+    expect(await b.view.findByText('newer CI')).toBeTruthy()
+
+    await act(async () => { oldRead.resolve({ ok: true, value: { entries: [subscriptionEntry] } }) })
+    expect(b.view.queryByText('main CI')).toBeNull()
+    expect(b.view.getByText('newer CI')).toBeTruthy()
   })
 
   // The board is a Task view, not a second reading of the loaded Message window:

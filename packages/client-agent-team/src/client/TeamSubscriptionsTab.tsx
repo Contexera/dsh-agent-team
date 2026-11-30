@@ -12,7 +12,7 @@ import { Button, IconChevronDownOutlineRegular, Modal } from '@deepseek-ai/dsh-c
 import type { TeamConversationProps } from './slots.ts'
 import type { TeamKey } from './locales.ts'
 import { mintRequestId } from './requests.ts'
-import { formatAbsoluteTime, formatInboxTime } from './team-formatters.ts'
+import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
 import css from './subscriptions.module.css'
 import conversationCss from './conversation.module.css'
 

@@ -2,7 +2,8 @@ import type { AgentTeamMemberId, AgentTeamTaskBoardItem } from '@contexera/dsh-a
 import type { TeamConversationProps } from './slots.ts'
 import { namedAvatarOwners, TeamAvatarStack, type TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { TeamOwnerSeat } from './TeamOwnerSeat.tsx'
-import { claimersBeyond, claimersLabel, formatAbsoluteTime, formatInboxTime } from './team-formatters.ts'
+import { claimersBeyond, claimersLabel } from './team-formatters.ts'
+import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
 import css from './project.module.css'
 
 /**

@@ -1,5 +1,5 @@
 import type { AgentTeamMemberId, AgentTeamMessage, AgentTeamMessageRef, AgentTeamThreadFact, AgentTeamThreadReadFact } from '@contexera/dsh-agent-team/types'
-import { bodyMentionsHuman, mentionNameOf, mentionNamesOf, type MentionHandle } from './team-formatters.ts'
+import { bodyMentionsHuman, mentionNameOf, mentionNamesOf, type MentionHandle } from './message-mentions.ts'
 
 export type ThreadFactKey = string
 
