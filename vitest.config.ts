@@ -39,6 +39,8 @@ const integrationSpecs = [
   'packages/agent-team/tests/human-avatar-host.spec.ts',
   'packages/agent-team/tests/human-profile.spec.ts',
   'packages/agent-team/tests/legacy-session-transition.spec.ts',
+  // Real on-disk sqlite through a Loader row: the windows lane measured its two-boot replay at 5.3s against the unit budget.
+  'packages/agent-team/tests/loader-composition.spec.ts',
   'packages/agent-team/tests/main-read-context.spec.ts',
   'packages/agent-team/tests/manager-context-integration.spec.ts',
   'packages/agent-team/tests/manager-member-adjust.spec.ts',
