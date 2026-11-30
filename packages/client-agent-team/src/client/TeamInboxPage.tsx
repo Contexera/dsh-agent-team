@@ -4,7 +4,9 @@ import type { AgentTeamInboxItem, AgentTeamMainInboxItem, AgentTeamMemberId } fr
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamConversationProps } from './slots.ts'
-import { claimersLabel, formatAbsoluteTime, formatInboxTime, formatTaskStatus, plainGist, taskStatusDot } from './team-formatters.ts'
+import { claimersLabel, formatTaskStatus, taskStatusDot } from './team-formatters.ts'
+import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
+import { plainGist } from './text-gist.ts'
 import { namedAvatarOwners, TeamAvatarStack, type TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { TeamCountBadge } from './TeamCountBadge.tsx'
 import { TeamStateDot } from './TeamStateDot.tsx'
@@ -72,23 +74,23 @@ export function TeamInboxPage({ useWorkspaces, loadInbox, subscribeChanges, sele
   const [humanMemberId, setHumanMemberId] = useState<AgentTeamMemberId>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
-  // Keeping the Host's cap verdict stops a full page from reading as the whole queue; a failed read keeps the last verdict.
   const [truncated, setTruncated] = useState(false)
   const loadedRef = useRef(false)
-  // Last successful slice per Workspace: a failed read must not empty this action queue for it (the sidebar badge keeps last-good too).
-  const keptSlicesRef = useRef(new Map<string, { readonly items: readonly AgentTeamInboxItem[]; readonly main: readonly AgentTeamMainInboxItem[]; readonly recent: readonly AgentTeamInboxItem[] }>())
+  // A failed read leaves that Workspace's action queue unchanged; a retained partial slice must not look complete.
+  const keptSlicesRef = useRef(new Map<string, { readonly items: readonly AgentTeamInboxItem[]; readonly main: readonly AgentTeamMainInboxItem[]; readonly recent: readonly AgentTeamInboxItem[]; readonly hasMore: boolean }>())
 
   const refresh = useCallback(async () => {
     if (!loadedRef.current) setLoading(true)
     const results = await Promise.all(workspaces.map(async workspace => {
       const result = await loadInbox({ workspaceId: workspace.workspaceId, limit: 100 })
       if (result.ok) {
-        const { items, main, recent } = result.value
-        keptSlicesRef.current.set(workspace.workspaceId, { items, main, recent })
-        return { ok: true as const, workspaceId: workspace.workspaceId, workspaceTitle: workspace.title, items, main, recent, hasMore: result.value.hasMore, humanMemberId: result.value.humanMemberId }
+        const { items, main, recent, hasMore } = result.value
+        const slice = { items, main, recent, hasMore }
+        keptSlicesRef.current.set(workspace.workspaceId, slice)
+        return { ok: true as const, workspaceId: workspace.workspaceId, workspaceTitle: workspace.title, ...slice, humanMemberId: result.value.humanMemberId }
       }
       const kept = keptSlicesRef.current.get(workspace.workspaceId)
-      return { ok: false as const, workspaceId: workspace.workspaceId, workspaceTitle: workspace.title, items: kept?.items ?? [], main: kept?.main ?? [], recent: kept?.recent ?? [], message: result.error.message }
+      return { ok: false as const, workspaceId: workspace.workspaceId, workspaceTitle: workspace.title, items: kept?.items ?? [], main: kept?.main ?? [], recent: kept?.recent ?? [], hasMore: kept?.hasMore ?? false, message: result.error.message }
     }))
     const failure = results.find(result => !result.ok)
     setHumanMemberId(results.find(result => result.ok)?.humanMemberId)
@@ -104,9 +106,7 @@ export function TeamInboxPage({ useWorkspaces, loadInbox, subscribeChanges, sele
     setRecentRows(results.flatMap(result => asThreadRows(result.recent, result.workspaceId, result.workspaceTitle))
       .sort(compareByHostInboxOrder).slice(0, RECENT_ROWS_LIMIT))
     setError(failure?.ok === false ? failure.message : undefined)
-    // Only a successful read carries a verdict: a kept slice must not clear the
-    // footnote it was rendered with.
-    if (results.some(result => result.ok)) setTruncated(results.some(result => result.ok && result.hasMore))
+    setTruncated(results.some(result => result.hasMore))
     loadedRef.current = true
     setLoading(false)
   }, [loadInbox, workspaces])

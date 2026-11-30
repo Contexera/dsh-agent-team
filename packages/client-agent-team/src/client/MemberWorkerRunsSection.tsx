@@ -5,7 +5,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
 import type { TeamKey } from './locales.ts'
-import { formatMessageTime } from './team-formatters.ts'
+import { formatMessageTime } from './team-time.ts'
 import { workerEngineName } from './worker-copy.ts'
 import createCss from './create.module.css'
 import css from './sidebar.module.css'

@@ -6,7 +6,7 @@ import { zh } from '../src/client/locales.ts'
 import type { TeamConversationProps } from '../src/client/slots.ts'
 import { rememberResolvedThreadRef, type ResolvedThreadRef } from '../src/client/refs.ts'
 import { TeamMessage } from '../src/client/TeamMessage.tsx'
-import { formatAbsoluteTime, formatClockTime, formatMessageTime } from '../src/client/team-formatters.ts'
+import { formatAbsoluteTime, formatClockTime, formatMessageTime } from '../src/client/team-time.ts'
 
 const t = ((key: keyof typeof zh, params?: Record<string, string | number>) => {
   let value: string = zh[key]

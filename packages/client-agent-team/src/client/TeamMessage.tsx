@@ -9,7 +9,12 @@ import { cachedAttachmentDataUrl, formatByteSize, invalidateAttachmentDataUrl, l
 import { copyText } from './clipboard.ts'
 import { cachedResolvedTaskRef, resolveUnknownTaskRefs, useResolvedTaskRefVersion, type ResolvedTaskRef } from './refs.ts'
 import { cachedResolvedThreadRef, resolveUnknownThreadRefs, useResolvedThreadRefVersion, type ResolvedThreadRef } from './refs.ts'
-import { bodyMentionsHuman, formatAbsoluteTime, formatClockTime, formatMessageTime, identityInitial, isSingleBrandedRef, memberHue, plainGist, planMessageBody, shouldClampMessage, splitBrandedRefs, splitMentionNames, unshownMentionNames, type MentionHandle, type PlannedMessageBody } from './team-formatters.ts'
+import { bodyMentionsHuman, splitMentionNames, unshownMentionNames, type MentionHandle } from './message-mentions.ts'
+import { formatAbsoluteTime, formatClockTime, formatMessageTime } from './team-time.ts'
+import { identityInitial, memberHue } from './team-formatters.ts'
+import { isSingleBrandedRef, splitBrandedRefs } from './branded-refs.ts'
+import { plainGist } from './text-gist.ts'
+import { planMessageBody, shouldClampMessage, type PlannedMessageBody } from './message-body.ts'
 import { useAvatarImage } from './avatar-image.ts'
 import css from './conversation.module.css'
 
