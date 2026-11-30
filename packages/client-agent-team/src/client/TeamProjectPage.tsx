@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { AgentTeamClientMemberStatus, AgentTeamProjectRef, AgentTeamInbox, AgentTeamMemberId, AgentTeamView,
-  AgentTeamTaskRef, AgentTeamThreadRef, AgentTeamTaskBoard, AgentTeamSubscriptionListEntry,
-} from '@contexera/dsh-agent-team/types'
+import type { AgentTeamProjectRef, AgentTeamMemberId, AgentTeamTaskRef, AgentTeamThreadRef } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamConversationProps } from './slots.ts'
 import type { TeamDiscussionAnchor } from './navigation.ts'
@@ -17,6 +14,7 @@ import { TeamProjectBoard } from './TeamTaskBoardView.tsx'
 import { hostTaskRefLookup, jumpToTaskThread } from './refs.ts'
 import { hostThreadRefLookup, jumpToThread, resolvedThreadDestination } from './refs.ts'
 import { rosterProjectName, rosterMember } from './refs.ts'
+import { useTeamProjectReads } from './use-team-project-reads.ts'
 import projectCss from './project.module.css'
 import css from './conversation.module.css'
 
@@ -28,7 +26,6 @@ interface TeamProjectPageProps {
   readonly loadProjects: TeamConversationProps['loadProjects']
   readonly subscribeChanges: TeamConversationProps['subscribeChanges']
   readonly loadMembers: TeamConversationProps['loadMembers']
-  /** The Human's own unread per Thread: the Host's three-class judgement, never a Client guess. */
   readonly loadInbox: TeamConversationProps['loadInbox']
   readonly loadTaskBoard: TeamConversationProps['loadTaskBoard']
   readonly loadSubscriptions: TeamConversationProps['loadSubscriptions']
@@ -66,67 +63,16 @@ interface TeamProjectPageProps {
   readonly t: TeamConversationProps['t']
 }
 
-/** Fresh window is authoritative for every Message it covers; older loaded Messages are retained. */
-function mergeProjectView(current: AgentTeamView, fresh: AgentTeamView): AgentTeamView {
-  // An empty window's cursor is the request default, not a loaded boundary, so it must not cap the fresh one.
-  if (current.items.length === 0) return fresh
-  const freshRefs = new Set(fresh.items.map(item => item.message.messageRef))
-  const items = [...current.items.filter(item => !freshRefs.has(item.message.messageRef)), ...fresh.items]
-    .sort((left, right) => left.message.sequence - right.message.sequence)
-  return {
-    ...fresh,
-    items,
-    cursor: Math.min(fresh.cursor, current.cursor),
-    hasMore: fresh.hasMore || hasOlderBeyondFreshWindow(current, fresh),
-  }
-}
-
-function hasOlderBeyondFreshWindow(current: AgentTeamView, fresh: AgentTeamView): boolean {
-  return current.cursor < fresh.cursor
-}
-
-/** Zero unread is the absence of a badge. A failed read keeps the previous counts rather than rendering as "everything was consumed". */
-function applyInboxRead(
-  previous: ReadonlyMap<AgentTeamThreadRef, number>,
-  result: RemoteResult<AgentTeamInbox>,
-): ReadonlyMap<AgentTeamThreadRef, number> {
-  if (!result.ok) return previous
-  return new Map(result.value.items.filter(item => item.unreadCount > 0).map(item => [item.thread.threadRef, item.unreadCount]))
-}
-
 export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvatarUrl, loadProjects, loadTaskBoard, loadSubscriptions, loadSubscriptionLogs, pauseSubscription, resumeSubscription, deleteSubscription, subscribeChanges, loadMembers, loadInbox, drafts, putAttachment, getAttachment, openAttachment, loadAttachmentApplications, postMainMessage, startThread, readMainStream, mainStreamHistory, readThread, loadThreadHistory, threadObservations, reply, promoteThread, changeAttention, selectThread, selectDiscussion, closeDiscussion, selectProject, discussionRef, discussionAnchor, resolveTaskRefs, resolveThreadRefs, resolveMessageRefs, openMemberSession, t }: TeamProjectPageProps) {
-  const [view, setView] = useState<AgentTeamView>()
-  const [taskBoard, setTaskBoard] = useState<AgentTeamTaskBoard>()
-  const [members, setMembers] = useState<readonly AgentTeamClientMemberStatus[]>([])
-  const [unreadByThread, setUnreadByThread] = useState<ReadonlyMap<AgentTeamThreadRef, number>>(new Map())
-  const [loadError, setLoadError] = useState<string>()
-  const [loading, setLoading] = useState(true)
-  // The finished column starts at the Host's default page and grows on demand: the
-  // reader asked to see older resolved work, so ask the Host for a deeper slice.
-  // The mirror ref is what `refresh` reads, because the change subscription holds
-  // the closure from the first render and a state read there would collapse an
-  // expanded column back to the default page on the next change event.
-  const [finishedLimit, setFinishedLimit] = useState(FINISHED_PAGE)
-  const finishedLimitRef = useRef(FINISHED_PAGE)
-  const [expandingFinished, setExpandingFinished] = useState(false)
+  const {
+    view, members, unreadByThread, loadError, loading, refresh, handlePanelRead,
+    taskBoard, expandingFinished, expandFinished, finishedHasMore,
+    subscriptions, subscriptionsLoading, subscriptionsError, refreshSubscriptions,
+  } = useTeamProjectReads({ workspaceId, projectRef, loadProjects, loadTaskBoard, loadSubscriptions, subscribeChanges, loadMembers, loadInbox })
   const [tab, setTab] = useState<'main' | 'board' | 'subscriptions'>('main')
-  // The subscription tab's projection: read on mount for the tab's count, then
-  // re-read while the tab is open and after every write it commits.
-  const [subscriptions, setSubscriptions] = useState<readonly AgentTeamSubscriptionListEntry[]>()
-  const [subscriptionsLoading, setSubscriptionsLoading] = useState(true)
-  const [subscriptionsError, setSubscriptionsError] = useState<string>()
-  // The mirror ref is what the re-read reads: the change listener holds the
-  // closure from the first render, where the list was still undefined, so a
-  // state read there would blank a loaded list on every Project change.
-  const subscriptionsLoadedRef = useRef(false)
   // The surface owns the panel-width variable; a drag writes it there so this page never re-renders.
   const [panelSurface, setPanelSurface] = useState<HTMLElement | null>(null)
-  const mountedRef = useRef(false)
-  // True after the first load; later refreshes keep the rendered timeline.
-  const loadedRef = useRef(false)
-  const refreshSequenceRef = useRef(0)
   const tabIdPrefix = useId()
-  const subscriptionSequenceRef = useRef(0)
   const mainTabRef = useRef<HTMLButtonElement>(null)
   const boardTabRef = useRef<HTMLButtonElement>(null)
   const subscriptionsTabRef = useRef<HTMLButtonElement>(null)
@@ -205,14 +151,6 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
     const numbers = view?.taskNumbers ?? []
     return (taskRef: AgentTeamTaskRef): number | undefined => numbers.find(entry => entry.taskRef === taskRef)?.taskNumber
   }, [view])
-  const handlePanelRead = useCallback((read: AgentTeamThreadRef): void => {
-    setUnreadByThread(current => {
-      if (!current.has(read)) return current
-      const next = new Map(current)
-      next.delete(read)
-      return next
-    })
-  }, [])
   // Promotion has no panel to restore: the discussion became the Task, so `selectThread` must drop the panel state
   // explicitly instead of treating this as a same-Project Task cover.
   const handlePanelPromoted = useCallback((taskRef: AgentTeamTaskRef): void => {
@@ -239,34 +177,10 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
     focusSettledTaskCard(taskRef)
   }
   const handlePanelClose = useCallback((): void => { closeDiscussion() }, [closeDiscussion])
-  // The Host caps the finished column per Project; expanding asks for the whole set once,
-  // so the deeper slice is fetched on the click rather than on every board refresh.
-  const expandFinished = async (): Promise<void> => {
-    if (expandingFinished) return
-    setExpandingFinished(true)
-    try {
-      const result = await loadTaskBoard({ workspaceId, projectRef, finishedLimit: EXPANDED_FINISHED_LIMIT })
-      if (!mountedRef.current) return
-      if (!result.ok) { setLoadError(result.error.message); return }
-      finishedLimitRef.current = EXPANDED_FINISHED_LIMIT
-      setFinishedLimit(EXPANDED_FINISHED_LIMIT)
-      setTaskBoard(result.value)
-    } catch (cause) {
-      if (mountedRef.current) setLoadError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      if (mountedRef.current) setExpandingFinished(false)
-    }
-  }
   const humanMemberId = view?.humanMemberId
   const humanIdentity: TeamAvatarHuman | undefined = humanMemberId === undefined
     ? undefined
     : { memberId: humanMemberId, name: humanName, ...(humanAvatarUrl === undefined ? {} : { avatarUrl: humanAvatarUrl }) }
-
-  // Only the Host knows whether a full page was a cut or the end of the history,
-  // so the expand control reads its truncation signal rather than counting rows.
-  // At the deepest page the Host accepts there is nothing left to ask for, and
-  // the control retires even while older resolved work still exists.
-  const finishedHasMore = taskBoard?.finishedTruncated === true && finishedLimit < EXPANDED_FINISHED_LIMIT
 
   // The surface is laid out after this effect first runs, so the seat follows its box; a dragged choice is re-clamped, never re-derived.
   useEffect(() => {
@@ -285,117 +199,7 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
   const projectMemberIds = new Set(view?.members.filter(item => item.projectRef === projectRef).map(item => item.memberId) ?? [])
   const projectOwnerIds = new Set((view?.owners ?? []).filter(item => item.projectRef === projectRef).map(item => item.memberId))
 
-  // A re-read after a write keeps the rows on screen: only a first read has
-  // nothing to show, and blanking the list for every pause would make the page
-  // flicker on each committed write.
-  const refreshSubscriptions = async (clearError = false): Promise<void> => {
-    if (!mountedRef.current) return
-    const sequence = subscriptionSequenceRef.current + 1
-    subscriptionSequenceRef.current = sequence
-    if (!subscriptionsLoadedRef.current) setSubscriptionsLoading(true)
-    if (clearError) setSubscriptionsError(undefined)
-    try {
-      const result = await loadSubscriptions({ workspaceId, projectRef })
-      if (!mountedRef.current || sequence !== subscriptionSequenceRef.current) return
-      if (result.ok) {
-        setSubscriptions(result.value.entries)
-        setSubscriptionsError(undefined)
-        subscriptionsLoadedRef.current = true
-      } else {
-        setSubscriptionsError(result.error.message)
-      }
-    } catch (cause) {
-      if (mountedRef.current && sequence === subscriptionSequenceRef.current) {
-        setSubscriptionsError(cause instanceof Error ? cause.message : String(cause))
-      }
-    } finally {
-      if (mountedRef.current && sequence === subscriptionSequenceRef.current) setSubscriptionsLoading(false)
-    }
-  }
-
-  const refresh = async (clearError = false) => {
-    if (!mountedRef.current) return false
-    const sequence = refreshSequenceRef.current + 1
-    refreshSequenceRef.current = sequence
-    if (!loadedRef.current) setLoading(true)
-    if (clearError) setLoadError(undefined)
-    try {
-      const [loaded, loadedTaskBoard, loadedMembers, loadedInbox] = await Promise.all([
-        loadProjects({ workspaceId, projectRef, direction: 'before', topLevelOnly: true, includeActivities: false, limit: 20 }),
-        loadTaskBoard({ workspaceId, projectRef, finishedLimit: finishedLimitRef.current }),
-        loadMembers({ workspaceId }),
-        // The Host Inbox is the authority for unread; never re-derive it from message mentions.
-        loadInbox({ workspaceId, limit: 100 }),
-      ])
-      if (!mountedRef.current || sequence !== refreshSequenceRef.current) return false
-      if (loaded.ok) { setView(current => current === undefined ? loaded.value : mergeProjectView(current, loaded.value)); loadedRef.current = true } else setLoadError(loaded.error.message)
-      if (loadedTaskBoard.ok) setTaskBoard(loadedTaskBoard.value); else setLoadError(loadedTaskBoard.error.message)
-      if (loadedMembers.ok) setMembers(loadedMembers.value); else setLoadError(loadedMembers.error.message)
-      if (!loadedInbox.ok) setLoadError(loadedInbox.error.message)
-      setUnreadByThread(current => applyInboxRead(current, loadedInbox))
-      if (loaded.ok && loadedTaskBoard.ok && loadedMembers.ok && loadedInbox.ok) setLoadError(undefined)
-      return loaded.ok && loadedTaskBoard.ok && loadedMembers.ok && loadedInbox.ok
-    } catch (cause) {
-      if (mountedRef.current && sequence === refreshSequenceRef.current) setLoadError(cause instanceof Error ? cause.message : String(cause))
-      return false
-    } finally {
-      if (mountedRef.current && sequence === refreshSequenceRef.current) setLoading(false)
-    }
-  }
-
-  const refreshMembers = async () => {
-    if (!mountedRef.current) return
-    try {
-      const loaded = await loadMembers({ workspaceId })
-      if (!mountedRef.current) return
-      if (loaded.ok) setMembers(loaded.value); else setLoadError(loaded.error.message)
-    } catch (cause) {
-      if (mountedRef.current) setLoadError(cause instanceof Error ? cause.message : String(cause))
-    }
-  }
-
-  useEffect(() => {
-    mountedRef.current = true
-    loadedRef.current = false
-    finishedLimitRef.current = FINISHED_PAGE
-    setFinishedLimit(FINISHED_PAGE)
-    setView(undefined)
-    setTab('main')
-    setLoadError(undefined)
-    setLoading(true)
-    setSubscriptions(undefined)
-    setSubscriptionsError(undefined)
-    setSubscriptionsLoading(true)
-    subscriptionsLoadedRef.current = false
-    subscriptionSequenceRef.current = 0
-    void refresh()
-    void refreshSubscriptions()
-    const disposers = [
-      subscribeChanges({ kind: 'project', projectRef }, update => {
-        if (!mountedRef.current) return
-        if (update.type === 'failed') { setLoadError(update.message); return }
-        void refresh()
-        // The count is on the tab itself, so the list is re-read even while the
-        // feed stands in front: a stale number on a tab is a wrong claim.
-        void refreshSubscriptions()
-      }),
-      subscribeChanges({ kind: 'workspace', workspaceId }, update => {
-        if (!mountedRef.current) return
-        if (update.type === 'failed') { setLoadError(update.message); return }
-        void refreshMembers()
-      }),
-      subscribeChanges({ kind: 'presence', workspaceId }, update => {
-        if (!mountedRef.current) return
-        if (update.type === 'failed') { setLoadError(update.message); return }
-        void refreshMembers()
-      }),
-    ]
-    return () => {
-      mountedRef.current = false
-      refreshSequenceRef.current += 1
-      for (const dispose of disposers) dispose()
-    }
-  }, [workspaceId, projectRef])
+  useEffect(() => { setTab('main') }, [workspaceId, projectRef])
 
   useEffect(() => {
     if (tab === 'subscriptions') void refreshSubscriptions()
@@ -532,9 +336,3 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
     />}
   </main>
 }
-
-/** The finished column's first page, matching the Host's per-Project default so the two agree before any expansion. */
-const FINISHED_PAGE = 5
-
-/** The finished column's expanded page: the Host caps a request at 100, which covers a Project's history in practice. */
-const EXPANDED_FINISHED_LIMIT = 100
