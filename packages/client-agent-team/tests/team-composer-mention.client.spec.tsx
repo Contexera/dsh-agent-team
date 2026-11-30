@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { TeamDraftStore } from '../src/client/drafts.ts'
 import { zh } from '../src/client/locales.ts'
 import { TeamComposer } from '../src/client/TeamComposer.tsx'
-import { mentionedMemberIds } from '../src/client/team-formatters.ts'
+import { mentionedMemberIds } from '../src/client/message-mentions.ts'
 import { composerMemberStatus, memoryStorage, openMentionMenu, zhTranslator } from './bench/client-fixtures.tsx'
 
 const t = zhTranslator<Parameters<typeof TeamComposer>[0]['t']>()
