@@ -145,7 +145,7 @@ The Team Remote owns each profile write. A read that started before the write ca
 
 The Client injects `configForms` — a shipped service every settings consumer uses — and constructs the controller once per Client. If the service is absent the group is not rendered at all, and the controller is disposed with the rest of the navigation services.
 
-The extra-tools component in `TeamSettingsSection.tsx` uses the controller in `extra-tool-grants.ts`. `toolCatalog` discovers global and live Member-scoped registrations, never ordinary Agent scopes, and excludes activated Member preset tools and DSH's tree-local task board; it neither infers plugin origin nor represents a step-admission snapshot. The copy names the feature as an execution grant and states that it neither installs tools nor enables built-in DSH capabilities.
+The extra-tools component in `ExtraToolGrantsSettings.tsx`, mounted by `TeamSettingsSection.tsx`, uses the controller in `extra-tool-grants.ts`. `toolCatalog` discovers global and live Member-scoped registrations, never ordinary Agent scopes, and excludes activated Member preset tools and DSH's tree-local task board; it neither infers plugin origin nor represents a step-admission snapshot. The copy names the feature as an execution grant and states that it neither installs tools nor enables built-in DSH capabilities.
 
 The settings namespace supplies the accepted list and revision. The controller separates committed names, the draft, list and catalog loading/errors, and save outcome; `TeamHumanIdentity` independently owns identity state.
 
