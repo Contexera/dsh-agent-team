@@ -636,7 +636,7 @@ export async function installLocalBundle(): Promise<{ readonly home: string; rea
       recursive: true,
       filter: source => {
         const normalized = source.replaceAll('\\', '/')
-        return !normalized.includes('/node_modules') && !normalized.includes('/src') && !normalized.includes('/artifacts') && !normalized.includes('/.hoplite')
+        return !normalized.includes('/node_modules') && !normalized.includes('/src') && !normalized.includes('/artifacts')
           && !/\/\.git(\/|$)/.test(normalized)
       },
     })

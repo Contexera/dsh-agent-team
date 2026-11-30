@@ -31,4 +31,4 @@
 
 ## 如何评审
 
-日常工作在 Agent Team 的 Thread 中评审，改动和证据一起看。Agent Member 可能编写提交或评审意见，`hoplite` 机器人也可能自动提交 PR。版本采取[批量发布](docs/development/environments-and-install.zh.md#profile-模式与发布节奏)的方式。
+日常工作在 Agent Team 的 Thread 中评审，改动和证据一起看。Agent Member 可能编写提交或评审意见。版本采取[批量发布](docs/development/environments-and-install.zh.md#profile-模式与发布节奏)的方式。

@@ -75,6 +75,8 @@ types/*-requests.ts   公开的 request 与 result 形状，每个 Remote 表面
 
 **那六个面不会问的一个问题：崩溃后如何恢复。** 对这个 operation 驱动的每一个进程内效果——一次唤醒、一次销毁、一次激活、一个外部文件副作用——回答：如果进程在 commit 与效果之间死掉，由哪个 durable state 恢复它，恢复过程是否幂等？先重放 ledger，再恢复效果；重放本身不能代替这一步。[`host-authority.md`](../architecture/host-authority.md) 记录了 Host 的恢复路径。
 
+重放之外还需同步核对两件事：新增会在 Thread 或 Main stream 出现的 activity kind 时，一并核对客户端渲染器、工具 `activity-view` 白名单与格式化以及通知/唤醒接收方；幂等重放补做后续副作用时，以当前账本行为准而非历史请求快照，避免覆盖后续编辑。
+
 invariant companion 是"被覆盖"而不是"要扩展"。`invariant.ts` 在挂载时检查 ledger，并把一批提交合并为一次重放，在响应的 I/O 轮次之后执行，所以只要新 operation 能 replay，它的 durable record 就自动纳入覆盖。覆盖止于 durable table——上面那句问的进程内效果没有 invariant。只有当新 record 形状需要 projection validator 尚未断言的关系时才扩展它。
 
 这份清单依赖两条边界：

@@ -6,6 +6,8 @@ English | [中文](environments-and-install.zh.md)
 
 For Host tests, type checking, and builds, keep the Team repository next to `../deepseek-harness`. A new worktree also needs its own gitignored dependencies and build outputs, and resolves Harness from its own parent directory. For a documentation-only change, see [Start and checks](start-and-checks.md#verification-gradient) instead.
 
+Do not symlink the main checkout's whole `node_modules` into a new worktree: its workspace self-link points back to the main tree's `lib/`, which can fail Host tests with `Agent is not an active Team Member`. Place the worktree beside `deepseek-harness` and install, link, and build it independently.
+
 Use Node and Corepack that satisfy the certified Harness manifest. From a fresh environment:
 
 1. Clone Harness as the sibling `../deepseek-harness` at the latest certified tag (currently `dsh-v0.2.2-rc.2`). Enable the pnpm shim with `corepack enable pnpm`: Harness build scripts invoke bare `pnpm`. Corepack uses each repository's own `packageManager` pin; the two pins need not match.
@@ -15,13 +17,11 @@ Use Node and Corepack that satisfy the certified Harness manifest. From a fresh 
 5. Run `node scripts/sync-paths.mjs`. This regenerates TypeScript path facades, including the locale source wildcard. `npm run check:facades` compares without writing; it does not repair drift.
 6. To validate the full setup, run `npm run typecheck && npm test`. For an ordinary change, use the narrower checks in [Start and checks](start-and-checks.md#verification-gradient).
 
-In a disposable sandbox, [`sh scripts/hoplite-setup.sh`](../../scripts/hoplite-setup.sh) automates steps 1–5 and builds Web. It force-checks out the certified tag in an existing sibling and may remove build residue; do not run it over a Harness checkout with work you need to keep. [Hoplite settings](../../.hoplite/settings.json) expose step 6 separately as `check`.
-
 | Variable | When to set it |
 | --- | --- |
 | `DSH_HARNESS_DIR` | To select a different checkout, typically for [isolated certification](../dsh-release-compatibility.md). Leave unset for daily work. |
-| `NODE_OPTIONS` | Override the sandbox setup's default `--max-old-space-size=4096` if needed. |
-| `CHROME_PATH` | Set for browser runs when Chrome is not at `/usr/bin/google-chrome`. Sandbox setup can provision Playwright Chromium as a fallback. |
+| `NODE_OPTIONS` | Set `--max-old-space-size=4096` if Node runs out of heap during Harness or Team builds. |
+| `CHROME_PATH` | Set for browser runs when Chrome is not at `/usr/bin/google-chrome`. |
 | `DEEPSEEK_API_KEY` | Only for live `npm run preview`, not for `preview:ui` or `test:browser`. |
 
 **Diagnose setup failures before changing code.**

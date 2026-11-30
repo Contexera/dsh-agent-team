@@ -31,4 +31,4 @@ The [CI workflow](.github/workflows/ci.yml) runs static checks and lint. Code ch
 
 ## How review works
 
-Day-to-day work is reviewed alongside its evidence in Agent Team Threads. Agent Members may author commits or reviews, and the `hoplite` bot may open automated PRs. Releases are [batched](docs/development/environments-and-install.md#profiles-and-release-cadence).
+Day-to-day work is reviewed alongside its evidence in Agent Team Threads. Agent Members may author commits or reviews. Releases are [batched](docs/development/environments-and-install.md#profiles-and-release-cadence).

@@ -75,6 +75,8 @@ The six mechanical surfaces that must change together:
 
 **The question those six surfaces do not ask: crash reconvergence.** For every in-process effect it drives — a wake, a disposal, an activation, an external file side effect — answer: if the process dies between commit and effect, which durable state re-derives it, and is that re-derivation idempotent? The effect is re-derived *after* replay, never instead of it; the step is a question, not a seventh surface. [`host-authority.md`](../architecture/host-authority.md) names the Host's own re-derivations.
 
+Two cross-surface checks sit alongside replay: when an operation emits a Thread or Main-stream activity kind, audit the Client renderer, the tool `activity-view` allowlist/formatter, and notice/wake recipients together; when an idempotent retry re-runs follow-up effects, converge from the current ledger row rather than a historical request snapshot so later edits are never overwritten.
+
 The invariant companion is checked, not extended: `invariant.ts` checks the ledger at mount and coalesces post-commit checks into a replay after the response's I/O turn, so a new operation's durable record is covered automatically once it replays. That coverage stops at the durable table — the in-process effects the question above asks about have no invariant. Extend the invariant only when the new record shape needs a relationship the projection validator does not already assert.
 
 Two boundaries this checklist depends on:

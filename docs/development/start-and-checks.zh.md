@@ -36,6 +36,7 @@
   - manager 的 root 随包交付六份引导 skill（`team-management-guide`、`team-operations`、`team-event-loops`、`manager-domain-model`、`manager-memory`、`manager-session-evidence`），门禁容许它为空，因为内容不是构建依赖。
 - `npm run check:boundaries`：检查[包之间的依赖边界](generated-and-seams.zh.md)。`packages/*/src/` 下的文件不得用相对 specifier 跨越自己所在的 package 目录，去引用另一个 package。`import type` 豁免。运行时已被擦除。测试文件不在范围内：它们本就要把目录接起来。跨接缝的正确方式是用声明的 subpath，例如 `@contexera/dsh-agent-team/remote`。
 - `npm run check:versions`：把已认证版本一致性变成机械检查。CI tag、setup tag、开发指南、README、架构文档、兼容性基线、bug 报告占位符必须声明同一个 DSH 基线，双语都要。该基线必须是每个 `@deepseek-ai/dsh-*` peer 区间的下界。它只断言互相一致，从不写死版本号。在任何 release lane 上都不用改门。动过任何版本字符串后单独跑它。
+  - 散文里的计数事实（如工具数）与历史兼容记录不在本门禁覆盖内，改动相关数量或基线时须人工复核。
 - `npm run check:comments`：检查 `packages/*/src` 与 `scripts/`，排除 `vendor/`。注释不得引用发布包读者无法解析的 `.scratch/`、工作项编号或验收标准；裸的 `issue #<n>` 和已文档化的 Team 实体 `Task #<n>` 可以保留。
   - 源码及 `packages/*/tests` 的注释不得包含大写待办标记或被注释掉的代码语句。Lint 抑制须带 ` -- <reason>`；禁止 `@ts-ignore` 和 `@ts-nocheck`，`@ts-expect-error` 须附解释。
   - 仅对源码：独立单行注释去除停用词后若剩一至五个词，不得只是重复下一行的词，包括 camelCase 标识符和复数。
@@ -46,6 +47,8 @@
 - `npm run test:ci`：在 CI 的 build 与 typecheck 已生成 Typert 后，检查依赖 Harness 的 facades，再运行全部 Vitest project。CI 的 `checks` job 会在 Linux 与 Windows lane 之前统一运行仓库级静态与卫生检查，因此两条 lane 使用这个聚焦命令，不改变本地 `npm test` 的完整契约。
 - `npm run test:unit`（或 `npx vitest run --project unit`）：仅运行 5s 预算的快速单元测试。`vitest.config.ts` 集中管理全部超时预算，划分为六个互斥 project：`unit`（5s）、`integration`（60s）、`worker-composition`（60s test / 30s hook）、`worker-long`（120s test / 30s hook）、`benchmark`（900s，由 `DSH_BENCH_STORAGE=1` 显式启用）与 `shared-host`（30s test/hook）；单个测试文件不得再使用 `vi.setConfig` 或内联超时参数。
 - Worker composition 车道更宽的 hook 预算让卡住的原生清理可以结束，不会把测试自己的失败藏成 10 秒 fixture hook 超时。
+- 走 Cordis Loader 的 `shared-host` 套件加载的是构建产物 `packages/*/lib/`：修改 `packages/tool-agent-team` 后须先重建，再跑对应套件，避免 Loader 读到旧工具产物。
+- `scripts/e2e/*.e2e.ts` 浏览器场景使用 Vitest `expect`，而非 Playwright Test 的 matcher（`toHaveCount`、`toBeVisible`）；需要等待时应显式轮询或检查 locator 状态。
 - Client 测试台（`packages/client-agent-team/tests/harness.tsx`）会让「渲染中的 shipped slot entry 崩过」的 spec 直接失败。shipped error boundary 会把异常吞掉、只经 `console.error` 报告，没有这道护栏时页面已经消失而套件仍然全绿。该测试台同时补齐 jsdom 缺的浏览器 API（`ResizeObserver`、`document.fonts`）与完整的 `conversation` service 面。缺一个 observable 成员不是「少一个方法」，而是 renderer hook cache 里的 `WeakMap.set(undefined)` 抛错。
 - Vitest 通过 `scripts/isolate-dsh-home.setup.ts` 给每个测试文件一次性 `DSH_HOME`。隔离的是各 Member activation 的 `$DSH_HOME/agent-team/members/member:*` 私有 memory。需要特定 home 的测试自行保存/恢复该变量（见 `member-lifecycle.spec.ts`）。启动不会自动清理账本不认识的 Member 目录。显式 Member remove 才删除该 Member 的私有 memory。介质重置后的旧目录须由操作者手动删除 `member:` 目录。
 - 测试套件钉死一个时区（`Asia/Shanghai`，在 `vitest.config.ts` 里），因为时间渲染按契约就是**依赖时区**的。座位陈述的是读者自己的钟，同一条期望否则会在不同 runner 上读成不同的钟点——CI 是 UTC，维护它的机器是 UTC+8。钉的时区**刻意不是 UTC**，这正是断言保持锋利的原因：一个伸手去拿 `getUTCHours` 的 formatter 会渲染出不是读者钟点的时刻，就在这里红。因此涉及时日的测试可以直接断言字面钟点，而**不必**去读 runner 的时区来凑自己的期望值。

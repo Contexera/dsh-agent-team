@@ -74,8 +74,7 @@ for (const { file, pattern } of spots) {
   }
 }
 
-// The CI tag is the machine source. The Hoplite sandbox setup checks out the
-// peer lower bound instead, which (b) pins to this same version.
+// The CI tag is the machine source.
 const reference = stated.find((entry) => entry.file === '.github/workflows/ci.yml')?.version
 if (reference !== undefined) {
   for (const { file, version } of stated) {

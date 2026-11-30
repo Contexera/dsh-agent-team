@@ -8,6 +8,8 @@ Successful and rejected tool results return through the normal model loop. There
 
 The Team schema accepts omitted optional fields. For models that fill unused slots, each tool normalizes only the values that carry no instruction for that action; this is not a blanket rule that empty strings, zero, `false`, or `[]` mean absent. The action sections below describe the exceptions. `null` is not an alternative: the declared string, number, boolean, and array types reject it before execution.
 
+Harness compiles each tool's `parameters` to an open object, so unknown keys pass schema validation and reach `execute`; any tool that forbids extra keys must reject them explicitly. Declared fields are checked strictly before `execute`, so invalid types, `null`, or blank enum values never reach the handler.
+
 The [optional-slot matrix](../../packages/tool-agent-team/tests/optional-slot-matrix.spec.ts) covers every registered tool and action enum. It compares clean and filled calls at the Host boundary, including which operations were called and their payloads. Meaningful values such as a Worker's start engine, subscription recipients, and webhook removal are explicit baseline choices, not neutral placeholders.
 
 ## `team_view`

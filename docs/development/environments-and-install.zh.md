@@ -6,6 +6,8 @@
 
 Host 测试、类型检查和构建都需要相邻的 `../deepseek-harness`。新 worktree 也要安装自己的依赖并生成构建产物；它会在自己的上一级目录寻找 Harness。只改文档时，请直接看[检查梯度](start-and-checks.zh.md#检查梯度)。
 
+不要把主 checkout 的整个 `node_modules` 符号链接进新 worktree：其中的自身链接会指回主树的 `lib/`，导致 Host 测试以 `Agent is not an active Team Member` 失败。将 worktree 建在 `deepseek-harness` 同级，并独立完成安装、链接与构建。
+
 Node 和 Corepack 需满足已认证 Harness 的 manifest 要求。首次配置按以下顺序操作：
 
 1. 将 Harness 克隆到相邻的 `../deepseek-harness`，检出最新认证标签，当前是 `dsh-v0.2.2-rc.2`。执行 `corepack enable pnpm` 启用 shim，因为 Harness 构建脚本会直接调用 `pnpm`。Corepack 按各仓库的 `packageManager` 选择版本，两个版本不必相同。
@@ -15,13 +17,11 @@ Node 和 Corepack 需满足已认证 Harness 的 manifest 要求。首次配置�
 5. 执行 `node scripts/sync-paths.mjs`，重新生成 TypeScript 路径映射，其中包括 locale 源码的通配路径。`npm run check:facades` 只对比，不会修复不一致。
 6. 要完整验证环境，运行 `npm run typecheck && npm test`；日常改动按[检查梯度](start-and-checks.zh.md#检查梯度)选更有针对性的检查。
 
-在可丢弃的沙箱中，可用 [`sh scripts/hoplite-setup.sh`](../../scripts/hoplite-setup.sh) 完成第 1–5 步并构建 Web。它会在已有的相邻 Harness 中强制检出认证标签，也可能清理构建残留；如果其中有需要保留的工作，不要运行。[Hoplite 配置](../../.hoplite/settings.json) 单独提供第 6 步作为 `check`。
-
 | 环境变量 | 何时设置 |
 | --- | --- |
 | `DSH_HARNESS_DIR` | 选择其他 checkout 时设置，常用于[隔离认证](../dsh-release-compatibility.zh.md)；日常留空。 |
-| `NODE_OPTIONS` | 需要覆盖沙箱 setup 默认的 `--max-old-space-size=4096` 时设置。 |
-| `CHROME_PATH` | 如果浏览器不在 `/usr/bin/google-chrome`，在跑浏览器测试时指定。沙箱 setup 可用 Playwright Chromium 作备选。 |
+| `NODE_OPTIONS` | 构建 Harness 或 Team 内存不足时，可设为 `--max-old-space-size=4096`。 |
+| `CHROME_PATH` | 如果浏览器不在 `/usr/bin/google-chrome`，在跑浏览器测试时指定。 |
 | `DEEPSEEK_API_KEY` | 只供实时 `npm run preview` 使用；`preview:ui` 和 `test:browser` 不需要。 |
 
 **先排查环境，再改代码。**

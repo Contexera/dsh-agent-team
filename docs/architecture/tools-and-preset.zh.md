@@ -36,7 +36,7 @@ Host 在 Agent 发布前保存 preset 定义，并在直接调用和嵌套调用
 
 ### 公开扩展接口的限制
 
-Team mode 不过滤其他官方或自定义插件注入的提示。当前 Harness 公开接口不支持完整的 Member 提示隔离：必需上下文会在组装后被恢复。例如 experimental Team 的 `team:policy` 与必需的 `team:identity` 仍会进入上下文，但不会因此阻止激活或对话。
+Team mode 不过滤其他官方或自定义插件注入的提示。当前 Harness 公开接口不支持完整的 Member 提示隔离：必需上下文会在组装后被恢复。例如 subagent-control 插件必需的 `subagent:identity` 上下文，以及根 Session 启用官方 Agent Teams 时的 `team:policy` 段落，仍会进入上下文，但不会因此阻止激活或对话。
 
 这些检查使用 Harness 公开扩展接口，不是强制执行的最终请求策略。其他组装中间件仍可在 Team 过滤之后改变结果。尚未完成通用插件兼容性认证，见[兼容性限制](../dsh-release-compatibility.zh.md#37-并存的另一套-team-实现)。
 

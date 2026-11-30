@@ -104,8 +104,8 @@ const stageBundleTemplate = async () => {
     recursive: true,
     filter: source => {
       const normalized = source.replaceAll('\\', '/')
-      // .hoplite and .git hold agent-workspace state (runtime FIFOs kill fs.cp), and no installed bundle carries either.
-      return !normalized.includes('/node_modules') && !normalized.includes('/src') && !normalized.includes('/artifacts') && !normalized.includes('/.hoplite')
+      // .git holds repository state that no installed bundle carries.
+      return !normalized.includes('/node_modules') && !normalized.includes('/src') && !normalized.includes('/artifacts')
         && !/\/\.git(\/|$)/.test(normalized)
     },
   })

@@ -146,7 +146,7 @@ The Harness ships an Agent Teams feature of its own: `@deepseek-ai/dsh-agent-tea
 
 DSH `0.2.2-rc.2` renamed them from the `dsh-experimental-agent-team` / `dsh-experimental-tool-agent-team` pair that shipped as separate experimental profile bundles, so the feature is no longer experimental and every `0.2.2` profile carries it.
 
-It is a competing Team implementation, not an extension point this bundle builds on. It registers its own model-facing tool family (`spawn_teammate`, `send_message`, `list_agents`, `wait_agent`, `interrupt_agent`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update`) and carries its own members, tasks, store, and client panel.
+It is a competing Team implementation, not an extension point this bundle builds on. Alongside DSH's subagent control tools (`send_message`, `list_agents`, `wait_agent`, `interrupt_agent`), it registers its own shared-task tool family (`team_task_create`, `team_task_get`, `team_task_list`, `team_task_update`) and carries its own tasks, store, and client panel.
 
 This bundle's nineteen tools are `team_view`, `team_inbox`, `team_thread`, `team_message`, `team_task`, `team_attention`, `team_dm`, `team_subscription`, `team_reminder`, and `team_worker` — the ten Member tools, registered inside its `team-member` preset.
 
@@ -160,7 +160,7 @@ Choose one Team profile per profile.
 
 Member tool-policy tests mount the real official Team service and tool plugin before or after Member activation. Members complete model turns using only declared tools, deny official tool calls, and resume while the plugin stays enabled. Ordinary Agents retain the official tools and identity.
 
-Its `team:policy` and required `team:identity` prompts still reach Members. A complete mixed-profile coexistence run has not been certified; these tool checks do not establish general plugin compatibility; [Tools and preset](architecture/tools-and-preset.md) records the local filtering limits.
+The required `subagent:identity` context — and `team:policy` when official Team mode is enabled on the root Session — still reach Members. A complete mixed-profile coexistence run has not been certified; these tool checks do not establish general plugin compatibility; [Tools and preset](architecture/tools-and-preset.md) records the local filtering limits.
 
 ## 4. Results and release gates
 

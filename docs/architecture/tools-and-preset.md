@@ -42,7 +42,7 @@ A saved name that is no longer grantable remains selected and removable. Ordinar
 
 ### Limits of public extension points
 
-Team mode does not filter prompts injected by other official or custom plugins. Current public Harness APIs do not provide complete per-Member prompt isolation: required contexts can be restored after assembly. In particular, experimental Team's `team:policy` and required `team:identity` remain visible; they do not block activation or conversation.
+Team mode does not filter prompts injected by other official or custom plugins. Current public Harness APIs do not provide complete per-Member prompt isolation: required contexts can be restored after assembly. In particular, the subagent-control plugin's required `subagent:identity` context — and `team:policy` when official Agent Teams is enabled on the root Session — remain visible; they do not block activation or conversation.
 
 This uses public Harness hooks rather than an enforced final request policy. Other assembly middleware can change the result after Team's filter. Full plugin compatibility is not certified; see [the compatibility restriction](../dsh-release-compatibility.md#37-competing-team-implementations).
 

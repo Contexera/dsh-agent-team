@@ -194,7 +194,7 @@ DSH `0.2.2-rc.2` 把它们从原先作为独立 experimental profile bundle 发�
 
 它是与本 bundle 竞争的另一套 Team 实现，不是本 bundle 依赖的扩展点。
 
-它注册自己的 model-facing 工具族（`spawn_teammate`、`send_message`、`list_agents`、`wait_agent`、`interrupt_agent`、`team_task_create`、`team_task_get`、`team_task_list`、`team_task_update`），自带成员、任务、store 与 client 面板。
+它与 DSH 的 subagent 控制工具（`send_message`、`list_agents`、`wait_agent`、`interrupt_agent`）配合，注册自己的共享任务工具族（`team_task_create`、`team_task_get`、`team_task_list`、`team_task_update`），自带任务、store 与 client 面板。
 
 本 bundle 的十九个工具里，`team_view`、`team_inbox`、`team_thread`、`team_message`、`team_task`、`team_attention`、`team_dm`、`team_subscription`、`team_reminder` 与 `team_worker` 是十个 Member 工具，在 `team-member` preset 内注册。
 
@@ -208,7 +208,7 @@ DSH `0.2.2-rc.2` 把它们从原先作为独立 experimental profile bundle 发�
 
 Member 工具策略测试在 Member 激活前或激活后挂载真实的官方 Team service 和工具插件。Member 只使用声明的工具完成模型回合，拒绝官方工具调用，并能在插件保持启用时恢复。普通 Agent 仍保留官方工具与身份。
 
-其 `team:policy` 与必需的 `team:identity` 提示仍会进入 Member 上下文。完整混合 profile 的共存运行尚未认证，工具检查不代表通用插件兼容；本地过滤的限制见 [Tools and preset](architecture/tools-and-preset.zh.md)。
+必需的 `subagent:identity` 上下文，以及根 Session 启用官方 Team 模式时的 `team:policy` 提示，仍会进入 Member 上下文。完整混合 profile 的共存运行尚未认证，工具检查不代表通用插件兼容；本地过滤的限制见 [Tools and preset](architecture/tools-and-preset.zh.md)。
 
 ## 4. 认证结果与发布门槛
 

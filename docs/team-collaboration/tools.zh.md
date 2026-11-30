@@ -8,6 +8,8 @@
 
 Team schema 接受省略可选字段。对于会填满未使用槽位的模型，各工具只把对该动作不携带指令的值视为未传；这不等于一律把空字符串、零、`false` 或 `[]` 丢弃。具体例外见下方对应动作。`null` 也不能替代省略：声明的字符串、数字、布尔和数组类型会在执行前拒绝它。
 
+Harness 会将每个工具的 `parameters` 编译为开放对象，因此未声明的键会通过 schema 校验并进入 `execute`；禁止多余键的工具必须在 handler 内显式拒绝。已声明字段在进入 `execute` 前严格校验，非法类型、`null` 或空白枚举值不会到达 handler。
+
 [可选槽位矩阵](../../packages/tool-agent-team/tests/optional-slot-matrix.spec.ts) 覆盖每个已注册工具及其 action 枚举，在 Host 边界比较干净调用与填槽调用：调用了哪些操作、传了什么参数。Worker 的启动引擎、订阅接收者和 webhook 撤回等有实际含义的值必须作为明确的基线选择，而不是占位值。
 
 ## `team_view`
