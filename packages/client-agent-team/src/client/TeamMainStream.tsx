@@ -1,5 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ComponentProps } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   AgentTeamClientMemberStatus, AgentTeamMainTimelineEntry, AgentTeamMemberId, AgentTeamMessageRef,
   AgentTeamProjectRef, AgentTeamTaskRef, AgentTeamThreadRef,
@@ -11,23 +10,16 @@ import type { TeamDraftKey, TeamDraftStore } from './drafts.ts'
 import type { ProjectReply, ProjectSendMode } from './composer-sends.ts'
 import { mergeSettledComposerUploads, reconcileComposerUploads, type ComposerUpload } from './requests.ts'
 import { mainEntryKey, useMainStream } from './main-stream.ts'
+import { renderMainStreamEntry } from './main-stream-entries.tsx'
 import { TeamComposer } from './TeamComposer.tsx'
 import { TeamThreadStartControls } from './TeamThreadStartControls.tsx'
-import { TeamMessage } from './TeamMessage.tsx'
+import type { TeamMessageProps } from './TeamMessage.tsx'
 import type { TeamAvatarHuman } from './TeamAvatarStack.tsx'
-import { TeamRunDivider } from './TeamRunDivider.tsx'
-import { TeamThreadCard } from './TeamThreadCard.tsx'
-import { rosterAccountableOwner } from './refs.ts'
-import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
-import { mentionNamesOf } from './message-mentions.ts'
 import { plainGist } from './text-gist.ts'
-import { chunkRunsWithDays, isRunGap } from './team-separators.ts'
+import { chunkRunsWithDays } from './team-separators.ts'
 import { useTimelineScroll } from './timeline-scroll.ts'
 import css from './conversation.module.css'
 import threadCss from './thread.module.css'
-import streamCss from './main-stream.module.css'
-
-type MessageProps = ComponentProps<typeof TeamMessage>
 
 interface TeamMainStreamProps {
   readonly workspaceId: WorkspaceId
@@ -49,10 +41,10 @@ interface TeamMainStreamProps {
   readonly loadAttachmentApplications?: TeamConversationProps['loadAttachmentApplications']
   readonly subscribeChanges: TeamConversationProps['subscribeChanges']
   readonly openRef: (ref: string) => void
-  readonly onResolveTaskRefs: MessageProps['onResolveTaskRefs']
-  readonly onResolveThreadRefs: MessageProps['onResolveThreadRefs']
-  readonly projectNameOf: MessageProps['projectNameOf']
-  readonly memberOf: MessageProps['memberOf']
+  readonly onResolveTaskRefs: TeamMessageProps['onResolveTaskRefs']
+  readonly onResolveThreadRefs: TeamMessageProps['onResolveThreadRefs']
+  readonly projectNameOf: TeamMessageProps['projectNameOf']
+  readonly memberOf: TeamMessageProps['memberOf']
   readonly openMemberSession: TeamConversationProps['openMemberSession']
   readonly onOpenDiscussion: (threadRef: AgentTeamThreadRef) => void
   readonly onOpenTask: (threadRef: AgentTeamThreadRef, taskRef: AgentTeamTaskRef, taskNumber: number) => void
@@ -62,6 +54,20 @@ interface TeamMainStreamProps {
 }
 
 type MessageEntry = Extract<AgentTeamMainTimelineEntry, { readonly kind: 'message' }>
+
+function findMessageEntry(entries: readonly AgentTeamMainTimelineEntry[], messageRef: AgentTeamMessageRef | undefined): MessageEntry | undefined {
+  if (messageRef === undefined) return undefined
+  return entries.find((entry): entry is MessageEntry => entry.kind === 'message' && entry.message.messageRef === messageRef)
+}
+
+function replyFromMessage({ message }: MessageEntry, nameOf: (memberId: AgentTeamMemberId) => string): ProjectReply {
+  return {
+    messageRef: message.messageRef,
+    memberId: message.sender,
+    senderName: nameOf(message.sender),
+    excerpt: plainGist(message.body),
+  }
+}
 
 /** Rules version 2 Project reading: the Main stream timeline and its composer. Message, activity and card entries arrive from the Host already ordered. */
 export function TeamMainStream({
@@ -137,14 +143,9 @@ export function TeamMainStream({
       setReply(undefined)
       return
     }
-    const entry = entries.find((candidate): candidate is MessageEntry => candidate.kind === 'message' && candidate.message.messageRef === messageRef)
+    const entry = findMessageEntry(entries, messageRef)
     if (entry === undefined) return
-    setReply({
-      messageRef,
-      memberId: entry.message.sender,
-      senderName: nameOf(entry.message.sender),
-      excerpt: plainGist(entry.message.body),
-    })
+    setReply(replyFromMessage(entry, nameOf))
   }, [drafts, draftKey, entries, nameOf])
   const handleToggleCard = useCallback((messageRef: AgentTeamMessageRef): void => {
     setOpenCard(current => current === messageRef ? undefined : messageRef)
@@ -179,17 +180,8 @@ export function TeamMainStream({
   }
 
   const replyTarget = reply?.messageRef
-  const replyEntry = replyTarget === undefined
-    ? undefined
-    : entries.find((entry): entry is MessageEntry => entry.kind === 'message' && entry.message.messageRef === replyTarget)
-  const replyTo = replyEntry === undefined
-    ? reply
-    : {
-        messageRef: replyEntry.message.messageRef,
-        memberId: replyEntry.message.sender,
-        senderName: nameOf(replyEntry.message.sender),
-        excerpt: plainGist(replyEntry.message.body),
-      }
+  const replyEntry = findMessageEntry(entries, replyTarget)
+  const replyTo = replyEntry === undefined ? reply : replyFromMessage(replyEntry, nameOf)
 
   const send = async (): Promise<void> => {
     // Read at send time: this page does not subscribe to the draft.
@@ -236,129 +228,17 @@ export function TeamMainStream({
     }
   }
 
-  const renderEntry = (entry: AgentTeamMainTimelineEntry, index: number, run: readonly AgentTeamMainTimelineEntry[]) => {
-    // The accent states an arrival, not a standing: it holds for a few seconds after the entry is first shown and then
-    // releases on its own clock, so a reader who stays on the page is not left with a mark that never goes away.
-    const unread = stream.marked.has(mainEntryKey(entry)) ? '' : undefined
-    if (entry.kind === 'activity') {
-      const activity = entry.activity
-      // A subscription lifecycle line names a script, not a Task. The Host
-      // writes the automatic pause after repeated failures without an actor of
-      // its own, so that line says who acted instead of guessing a Member.
-      if ('subscriptionRef' in activity) {
-        const text = activity.kind === 'subscription-paused' && activity.reason === 'failures'
-          ? t('mainSubscriptionPausedByHost', { name: activity.subscriptionName })
-          : t(activity.kind === 'subscription-created' ? 'mainSubscriptionCreated'
-            : activity.kind === 'subscription-updated' ? 'mainSubscriptionUpdated'
-              : activity.kind === 'subscription-paused' ? 'mainSubscriptionPaused'
-                : activity.kind === 'subscription-resumed' ? 'mainSubscriptionResumed'
-                  : activity.kind === 'subscription-webhook-reset' ? 'mainSubscriptionWebhookReset' : 'mainSubscriptionDeleted',
-          { actor: activity.actor === undefined ? t('mainSubscriptionHostActor') : nameOf(activity.actor), name: activity.subscriptionName })
-        return <div className={streamCss.entry} data-main-entry="subscription" data-unread={unread} key={mainEntryKey(entry)}>
-          <p className={threadCss.activityRow} ><span className={threadCss.activityMark} aria-hidden="true" /><span className={threadCss.activityText}>{text}</span></p>
-        </div>
-      }
-      // Three owner facts share this row: the grant, the withdrawal, and the edit
-      // that replaces what the owner answers for without touching the grant.
-      const text = t(activity.kind === 'owner-added' ? 'mainOwnerAdded'
-        : activity.kind === 'owner-removed' ? 'mainOwnerRemoved' : 'mainOwnerResponsibilityUpdated', {
-        actor: nameOf(activity.actor), member: nameOf(activity.memberId),
-      })
-      return <div className={streamCss.entry} data-main-entry="activity" data-unread={unread} key={mainEntryKey(entry)}>
-        <p className={threadCss.activityRow} ><span className={threadCss.activityMark} aria-hidden="true" /><span className={threadCss.activityText}>{text}</span></p>
-      </div>
-    }
-    if (entry.kind === 'subscription-event') {
-      // What a script printed is data. It is rendered as text, never parsed for
-      // mentions or Markdown, and the marker states that boundary on screen.
-      // The block is content, not a system notice: its mark seats where a Message's identity seats and the head,
-      // title and detail share the feed's text column. The head states the three facts that never change — which
-      // subscription, when, and how much to trust it — so the warning is a clause there instead of a sentence
-      // repeated under every event, and the title is the one place a reader aims at, so a link is the title.
-      const { event } = entry.event
-      return <div className={streamCss.entry} data-main-entry="subscription-event" data-unread={unread} key={mainEntryKey(entry)}>
-        <div className={streamCss.subscriptionEvent}>
-          <p className={streamCss.subscriptionEventHead}>
-            <span className={streamCss.subscriptionEventLabel}>{entry.event.subscriptionName}</span>
-            <time className={streamCss.subscriptionEventTime} dateTime={entry.occurredAt} title={formatAbsoluteTime(entry.occurredAt)}>{formatInboxTime(entry.occurredAt, t)}</time>
-            <span className={streamCss.subscriptionEventWarning}>{t('mainSubscriptionEventUntrusted')}</span>
-          </p>
-          <div className={streamCss.subscriptionEventBody}>
-            <p className={streamCss.subscriptionEventTitle}>
-              {event.url === undefined ? event.title : <a href={event.url} target="_blank" rel="noreferrer noopener">{event.title}</a>}
-            </p>
-            {event.detail === undefined ? null : <p className={streamCss.subscriptionEventDetail}>{event.detail}</p>}
-          </div>
-        </div>
-      </div>
-    }
-    if (entry.kind === 'thread-card') {
-      // The accent states the arrival; the card's accessible name states the durable standing a read clears. A name that
-      // expired with the accent would be unstable to a screen reader.
-      return <div className={streamCss.entry} data-main-entry="thread-card" data-unread={unread} key={mainEntryKey(entry)}>
-        <TeamThreadCard
-          card={entry.card}
-          unread={entry.unread}
-          human={human}
-          humanMemberId={humanMemberId}
-          accountableOwner={entry.card.task === undefined ? undefined : rosterAccountableOwner(members, humanMemberId, humanName, entry.card.task.accountable)}
-          t={t}
-          onOpen={() => {
-            if (entry.card.task === undefined) onOpenDiscussion(entry.card.threadRef)
-            else onOpenTask(entry.card.threadRef, entry.card.task.taskRef, entry.card.task.taskNumber)
-          }}
-        />
-      </div>
-    }
-    const { message } = entry
-    const senderStatus = members.find(status => status.member.memberId === message.sender)
-    const isHuman = message.sender === humanMemberId
-    const previous = index > 0 ? run[index - 1] : undefined
-    const turnGap = isRunGap(previous?.occurredAt, entry.occurredAt)
-    return <Fragment key={mainEntryKey(entry)}>
-      {turnGap && <TeamRunDivider />}
-      <div className={streamCss.entry} data-main-entry="message" data-unread={unread}>
-        <TeamMessage
-          senderName={isHuman ? humanName : senderStatus?.member.handle ?? message.sender}
-          memberId={message.sender}
-          human={isHuman}
-          readerName={humanName}
-          {...(humanAvatarUrl === undefined ? {} : { avatarUrl: humanAvatarUrl })}
-          body={message.body}
-          attachments={message.attachments}
-          loadAttachment={getAttachment}
-          {...(openAttachment === undefined ? {} : { openAttachment })}
-          {...(loadAttachmentApplications === undefined ? {} : { loadAttachmentApplications })}
-          t={t}
-          occurredAt={message.occurredAt}
-          mentionNames={mentionNamesOf(entry.mentions, handleByMember, humanName)}
-          onOpenRef={openRef}
-          onResolveTaskRefs={onResolveTaskRefs}
-          onResolveThreadRefs={onResolveThreadRefs}
-          projectNameOf={projectNameOf}
-          memberOf={memberOf}
-          onOpenMemberSession={openMemberSession}
-          grouped={index > 0 && previous?.kind === 'message'}
-          showGroupedTime
-          cardOpen={openCard === message.messageRef}
-          onToggleCard={handleToggleCard}
-          messageRef={message.messageRef}
-          {...(entry.replyTo === undefined || message.replyToMessageRef === undefined ? {} : {
-            replyTo: {
-              senderName: entry.replyTo.sender === 'human' ? humanName : `@${entry.replyTo.sender.replace(/^@/, '')}`,
-              excerpt: entry.replyTo.excerpt,
-              messageRef: message.replyToMessageRef,
-            },
-          })}
-          onReply={handleReply}
-          onOpenReplyTo={handleOpenReplyTo}
-          rowActions="always"
-          replyTarget={replyTarget === message.messageRef}
-          replyFlash={flashedMessage === message.messageRef}
-          {...(senderStatus === undefined ? {} : { senderTitle: senderStatus.member.description })}
-        />
-      </div>
-    </Fragment>
+  const entryContext = {
+    marked: stream.marked, t, nameOf, members, handleByMember, human, humanMemberId, humanName,
+    openCard, replyTarget, flashedMessage, onOpenDiscussion, onOpenTask,
+    messageProps: {
+      ...(humanAvatarUrl === undefined ? {} : { avatarUrl: humanAvatarUrl }),
+      loadAttachment: getAttachment,
+      ...(openAttachment === undefined ? {} : { openAttachment }),
+      ...(loadAttachmentApplications === undefined ? {} : { loadAttachmentApplications }),
+      onOpenRef: openRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf,
+      onOpenMemberSession: openMemberSession, onToggleCard: handleToggleCard, onReply: handleReply, onOpenReplyTo: handleOpenReplyTo,
+    },
   }
 
   const blocks = chunkRunsWithDays(
@@ -382,7 +262,7 @@ export function TeamMainStream({
         {blocks.map((block, blockIndex) => block.kind === 'day'
           ? <p className={threadCss.daySeparator} key={`day-${blockIndex}-${block.label}`}><span>{block.label}</span></p>
           : <div className={css.messageRun} key={`run-${mainEntryKey(block.items[0]!)}`}>
-            {block.items.map((entry, index) => renderEntry(entry, index, block.items))}
+            {block.items.map((entry, index) => renderMainStreamEntry(entry, block.items[index - 1], entryContext))}
           </div>)}
       </div>
     </section>

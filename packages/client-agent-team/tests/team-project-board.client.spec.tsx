@@ -327,4 +327,36 @@ describe('Team Project board', () => {
     // Still truncated, but there is no deeper page to ask for.
     expect(b.view.queryByRole('button', { name: '展开全部已完成' })).toBeNull()
   })
+
+  it('keeps the expanded finished column when an earlier default-page refresh finishes late', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1', initialProjects: true })
+    const finished = [1, 2].map(number => ({
+      workspaceId: 'w1', projectRef: 'project:engineering', projectName: 'engineering', threadRef: `thread:${number}`,
+      task: { taskRef: `task:${number}`, projectRef: 'project:engineering', threadRef: `thread:${number}`, status: 'done', resolution: 'open', accountable: 'member:human' },
+      taskNumber: number, subject: `Resolved task ${number}`, liveClaimOwners: [], accountableOwner: { memberId: 'member:human', name: 'human' },
+      lastActivitySequence: number, lastActivityAt: '2026-10-14T09:00:00.000Z', relation: 'project-owner', needsAcceptance: false,
+    }))
+    const page = (expanded: boolean) => ({
+      ok: true as const,
+      value: { humanMemberId: 'member:human', open: [], finished: expanded ? finished : finished.slice(-1), finishedTruncated: !expanded },
+    })
+    b.loadTaskBoard.mockImplementation(async request => page(request.finishedLimit === 100))
+    fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
+    fireEvent.click(await b.view.findByRole('tab', { name: '看板' }))
+    const expand = await b.view.findByRole('button', { name: '展开全部已完成' })
+
+    const pending = Promise.withResolvers<ReturnType<typeof page>>()
+    b.loadTaskBoard.mockReturnValueOnce(pending.promise)
+    const previousReads = b.loadTaskBoard.mock.calls.length
+    b.publishProjectUpdate()
+    await waitFor(() => expect(b.loadTaskBoard).toHaveBeenCalledTimes(previousReads + 1))
+    expect(b.loadTaskBoard.mock.lastCall?.[0].finishedLimit).toBe(5)
+
+    fireEvent.click(expand)
+    expect(await b.view.findByText('Resolved task 1')).toBeTruthy()
+    await act(async () => { pending.resolve(page(false)) })
+
+    expect(b.view.getByText('Resolved task 1')).toBeTruthy()
+    expect(b.view.queryByRole('button', { name: '展开全部已完成' })).toBeNull()
+  })
 })
