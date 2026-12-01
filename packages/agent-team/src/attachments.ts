@@ -6,17 +6,27 @@ import { truncateToCharacters } from './text.ts'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import type { AgentTeamAttachmentId, AgentTeamMessageAttachment, AgentTeamPutAttachmentResult } from './types.ts'
 
-/** Composer attachment cache: `$DSH_HOME/agent-team/attachments/v1/<attachmentId>/` holds the payload (sanitized name) plus a `meta.json` sidecar. Bytes are temporary; the ledger keeps the metadata. */
+/*
+ * Composer attachment cache: `$DSH_HOME/agent-team/attachments/v1/<attachmentId>/`
+ * holds the payload (sanitized name) plus a `meta.json` sidecar. Bytes are
+ * temporary; the ledger keeps the metadata.
+ */
+
+/** Largest payload one attachment may carry, for uploads and agent-supplied paths alike. */
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+/** Longest stored file name, in code points, before the trailing-dot cleanup. */
+const ATTACHMENT_NAME_MAX_CHARACTERS = 180
+/** The media type for anything not recognized as a well-formed `type/subtype`. */
+const GENERIC_MEDIA_TYPE = 'application/octet-stream'
 
 /** Sidecar name; `sanitizeFileName` escapes client names that collide with it. */
 const ATTACHMENT_SIDECAR_NAME = 'meta.json'
 /** Cache ids are UUID directory names; arbitrary path-like text is not a reference. */
 const ATTACHMENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Referenced uploads survive this long after upload for member consumption. */
-export const ATTACHMENT_REFERENCED_TTL_MS = 72 * 60 * 60 * 1000
+const ATTACHMENT_REFERENCED_TTL_MS = 72 * 60 * 60 * 1000
 /** Unreferenced uploads (uploaded but never sent) are cleaned much sooner. */
-export const ATTACHMENT_ORPHAN_TTL_MS = 24 * 60 * 60 * 1000
+const ATTACHMENT_ORPHAN_TTL_MS = 24 * 60 * 60 * 1000
 
 export function attachmentsRoot(): string {
   return dshHomePath('agent-team', 'attachments', 'v1')
@@ -44,7 +54,7 @@ export function sanitizeFileName(raw: string): string {
   const cleaned = truncateToCharacters(raw
     .replaceAll(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '')
     .replaceAll(/^\.+/g, '')
-    .trim(), 180)
+    .trim(), ATTACHMENT_NAME_MAX_CHARACTERS)
     .replace(/[\s.]+$/g, '')
   // oxlint-enable no-control-regex
   if (cleaned === '') return 'attachment'
@@ -71,7 +81,13 @@ const PATH_MEDIA_TYPES: Readonly<Record<string, string>> = {
 
 /** Best-effort media type from one path's extension, so images render as thumbnails. */
 export function mediaTypeForPath(raw: string): string {
-  return PATH_MEDIA_TYPES[extname(raw).toLowerCase()] ?? 'application/octet-stream'
+  return PATH_MEDIA_TYPES[extname(raw).toLowerCase()] ?? GENERIC_MEDIA_TYPE
+}
+
+/** Accept only well-formed `type/subtype` media types; anything else falls back to the generic binary type. */
+export function sanitizeMediaType(raw?: string | undefined): string {
+  const candidate = (raw ?? '').trim().toLowerCase()
+  return /^[a-z0-9][-.\w]*\/[-.\w]+$/.test(candidate) ? candidate : GENERIC_MEDIA_TYPE
 }
 
 /** Refuse with the subject named and the way out in one sentence, so the model can resend the same value. */
@@ -85,20 +101,28 @@ function refuseAttachment(subject: string, fault: string): never {
  * filesystem call, so an outside path cannot even probe existence, and again after `realpath`, so a symlink cannot escape.
  */
 export async function validatePathAttachment(raw: string, root?: string): Promise<string> {
-  if (!isAbsolute(raw)) refuseAttachment(`path '${raw}'`, 'must be absolute')
-  if (root === undefined) {
-    const info = await stat(raw).catch(() => undefined)
-    if (info === undefined) refuseAttachment(`path '${raw}'`, 'does not exist')
-    return checkedPathInfo(raw, raw, info)
-  }
-  if (outside(root, raw)) refuseAttachment(`path '${raw}'`, 'is outside your working directory')
-  const pair = await Promise.all([realpath(root), realpath(raw)]).catch(() => undefined)
-  if (pair === undefined) refuseAttachment(`path '${raw}'`, 'does not exist')
-  const [realRoot, resolved] = pair
-  if (outside(realRoot, resolved)) refuseAttachment(`path '${raw}'`, 'is outside your working directory')
+  const subject = `path '${raw}'`
+  if (!isAbsolute(raw)) refuseAttachment(subject, 'must be absolute')
+  const resolved = root === undefined ? raw : await resolveInside(root, raw, subject)
   const info = await stat(resolved).catch(() => undefined)
-  if (info === undefined) refuseAttachment(`path '${raw}'`, 'does not exist')
+  if (info === undefined) refuseAttachment(subject, 'does not exist')
   return checkedPathInfo(raw, resolved, info)
+}
+
+/** `raw` through `realpath`, refused unless both its spelling and its target stay inside `root`. */
+async function resolveInside(root: string, raw: string, subject: string): Promise<string> {
+  if (outside(root, raw)) refuseAttachment(subject, 'is outside your working directory')
+  const pair = await Promise.all([realpath(root), realpath(raw)]).catch(() => undefined)
+  if (pair === undefined) refuseAttachment(subject, 'does not exist')
+  const [realRoot, resolved] = pair
+  if (outside(realRoot, resolved)) refuseAttachment(subject, 'is outside your working directory')
+  return resolved
+}
+
+/** Whether `target` lies outside `root`; both must already be resolved the same way (lexically or through `realpath`). */
+export function outside(root: string, target: string): boolean {
+  const path = relative(root, target)
+  return path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)
 }
 
 /** The shared size and shape fence after a path is confirmed to exist, refusing under the caller's own `raw` spelling; returns the resolved path the caller may read. */
@@ -140,6 +164,29 @@ interface AttachmentMeta {
   readonly uploadedAt: string
 }
 
+function errorCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? (error as { readonly code?: unknown }).code
+    : undefined
+}
+
+class AttachmentCacheInvalidError extends Error {
+  constructor(message: string, readonly repairable = false) {
+    super(message)
+    this.name = 'AttachmentCacheInvalidError'
+  }
+}
+
+/** `lstat` that reads a missing path as `undefined` and lets every other failure through. */
+async function lstatOrMissing(path: string): Promise<Awaited<ReturnType<typeof lstat>> | undefined> {
+  try {
+    return await lstat(path)
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return undefined
+    throw error
+  }
+}
+
 function attachmentDir(root: string, attachmentId: AgentTeamAttachmentId): string {
   if (!ATTACHMENT_ID_PATTERN.test(attachmentId)) {
     throw new AttachmentCacheInvalidError(`attachment '${attachmentId}' is not a UUID cache id`)
@@ -172,34 +219,10 @@ export function withMessageAttachmentEntries<T>(root: string, request: {
   return withCacheEntries(root, [...request.attachments ?? [], ...(request.attachmentPaths ?? []).map((_, index) => pathAttachmentId(request.requestId, index))], use)
 }
 
-function errorCode(error: unknown): unknown {
-  return typeof error === 'object' && error !== null && 'code' in error
-    ? (error as { readonly code?: unknown }).code
-    : undefined
-}
-
-class AttachmentCacheInvalidError extends Error {
-  constructor(message: string, readonly repairable = false) {
-    super(message)
-    this.name = 'AttachmentCacheInvalidError'
-  }
-}
-
-/** Whether `target` lies outside `root`; both must already be resolved the same way (lexically or through `realpath`). */
-export function outside(root: string, target: string): boolean {
-  const path = relative(root, target)
-  return path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)
-}
-
 async function resolveCacheDirectory(root: string, attachmentId: AgentTeamAttachmentId): Promise<string | undefined> {
   const dir = attachmentDir(root, attachmentId)
-  let info
-  try {
-    info = await lstat(dir)
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return undefined
-    throw error
-  }
+  const info = await lstatOrMissing(dir)
+  if (info === undefined) return undefined
   if (!info.isDirectory() || info.isSymbolicLink()) {
     throw new AttachmentCacheInvalidError(`attachment '${attachmentId}' does not name a cache directory`)
   }
@@ -212,13 +235,8 @@ async function resolveCacheDirectory(root: string, attachmentId: AgentTeamAttach
 
 async function cacheFile(dir: string, name: string): Promise<string | undefined> {
   const path = join(dir, name)
-  let info
-  try {
-    info = await lstat(path)
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return undefined
-    throw error
-  }
+  const info = await lstatOrMissing(path)
+  if (info === undefined) return undefined
   if (!info.isFile() || info.isSymbolicLink()) {
     throw new AttachmentCacheInvalidError(`attachment cache file '${name}' is not a regular file`, true)
   }
@@ -257,14 +275,9 @@ export async function writeAttachment(root: string, attachmentId: AgentTeamAttac
   const name = sanitizeFileName(rawName)
   const storedMediaType = sanitizeMediaType(mediaType)
   const dir = attachmentDir(root, attachmentId)
-  const existing = await lstat(dir).catch(error => {
-    if (errorCode(error) === 'ENOENT') return undefined
-    throw error
-  })
-  if (existing !== undefined) {
-    if (!existing.isDirectory() || existing.isSymbolicLink()) {
-      throw new AttachmentCacheInvalidError(`attachment '${attachmentId}' does not name a cache directory`)
-    }
+  const existing = await lstatOrMissing(dir)
+  if (existing !== undefined && (!existing.isDirectory() || existing.isSymbolicLink())) {
+    throw new AttachmentCacheInvalidError(`attachment '${attachmentId}' does not name a cache directory`)
   }
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, name), bytes)
@@ -363,8 +376,3 @@ export async function sweepAttachmentCache(root: string, isReferenced: (id: Agen
   return removed
 }
 
-/** Accept only well-formed `type/subtype` media types; anything else falls back to the generic binary type. */
-export function sanitizeMediaType(raw?: string | undefined): string {
-  const candidate = (raw ?? '').trim().toLowerCase()
-  return /^[a-z0-9][-.\w]*\/[-.\w]+$/.test(candidate) ? candidate : 'application/octet-stream'
-}

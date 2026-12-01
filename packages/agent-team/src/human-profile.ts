@@ -129,20 +129,22 @@ function scalarText(node: unknown): string | undefined {
 }
 
 /** Reads the Human profile fields out of a settings namespace's user layer, tolerating either field being absent or unusable. */
-export function readProfileFields(fields: Record<string, unknown>): LegacyHumanProfileFields | undefined {
-  let name: string | undefined
-  if (typeof fields.name === 'string') {
-    try {
-      name = assertValidHumanName(fields.name)
-    } catch {
-      name = undefined
-    }
-  }
-  const avatarRef = fields.avatarRef === HUMAN_AVATAR_NONE
-    ? HUMAN_AVATAR_NONE
-    : typeof fields.avatarRef === 'string' && fields.avatarRef.trim() !== ''
-      ? fields.avatarRef.trim()
-      : undefined
+function readProfileFields(fields: Record<string, unknown>): LegacyHumanProfileFields | undefined {
+  const name = readHumanName(fields.name)
+  const avatarRef = readAvatarRef(fields.avatarRef)
   if (name === undefined && avatarRef === undefined) return undefined
   return { ...(name === undefined ? {} : { name }), ...(avatarRef === undefined ? {} : { avatarRef }) }
+}
+
+/** A stored display name as the Host would accept it, or `undefined` when it is not one. */
+export function readHumanName(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const name = normalizeHumanName(raw)
+  return name === '' ? undefined : name
+}
+
+/** A stored avatar reference, keeping the explicit no-avatar sentinel; `undefined` when unusable. */
+export function readAvatarRef(raw: unknown): string | null | undefined {
+  if (raw === HUMAN_AVATAR_NONE) return HUMAN_AVATAR_NONE
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
 }

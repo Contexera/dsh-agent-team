@@ -11,8 +11,7 @@ import { DEFAULT_MEMBER_COMPACTION, type MemberCompactionConfig } from './member
 import { DEFAULT_WORKER_CONFIG, type WorkerConfig } from './worker-service.ts'
 import { DEFAULT_WORKER_SANDBOX } from './worker-settings.ts'
 import { DEFAULT_WAKE_RECYCLE, type WakeRecycleConfig } from './wake-recycle.ts'
-import { HUMAN_PROFILE_DEFAULT_NAME, HUMAN_PROFILE_SETTINGS_SCHEMA, assertValidHumanName } from './human-profile.ts'
-import { HUMAN_AVATAR_NONE } from './human-settings.ts'
+import { HUMAN_PROFILE_DEFAULT_NAME, HUMAN_PROFILE_SETTINGS_SCHEMA, readAvatarRef, readHumanName } from './human-profile.ts'
 import { SIDEBAR_ORDER_SETTINGS_SCHEMA, SIDEBAR_ORDER_VALUE_SCHEMA, type SidebarOrderConfig } from './sidebar-order.ts'
 import {
   EXTRA_TOOL_GRANTS_FIELD, EXTRA_TOOL_GRANTS_VALUE_SCHEMA, sanitizeExtraToolGrants,
@@ -126,16 +125,20 @@ export const HOST_ROW_FIELDS = ['name', 'avatarRef', 'wakeRecycle', 'memberCompa
 
 export type HostRowField = typeof HOST_ROW_FIELDS[number]
 
-/** The values one migration writes into the current namespace; a field is present only when it must be written. */
-export type HostRowWrite = {
-  readonly [K in HostRowField]?: K extends 'name' ? string
-    : K extends 'avatarRef' ? string | null
-    : K extends 'wakeRecycle' ? WakeRecycleConfig
-      : K extends 'memberCompaction' ? MemberCompactionConfig
-        : K extends 'worker' ? WorkerConfig
-        : K extends 'webhook' ? WebhookConfig
-          : K extends 'sidebarOrder' ? SidebarOrderConfig : string[]
+/** The value each Host row field holds once a migration writes it. */
+interface HostRowValues {
+  readonly name: string
+  readonly avatarRef: string | null
+  readonly wakeRecycle: WakeRecycleConfig
+  readonly memberCompaction: MemberCompactionConfig
+  readonly worker: WorkerConfig
+  readonly webhook: WebhookConfig
+  readonly sidebarOrder: SidebarOrderConfig
+  readonly [EXTRA_TOOL_GRANTS_FIELD]: string[]
 }
+
+/** The values one migration writes into the current namespace; a field is present only when it must be written. */
+export type HostRowWrite = { readonly [K in HostRowField]?: HostRowValues[K] }
 
 /**
  * Decides what a migration may write into the Host row: the pre-rename values
@@ -157,45 +160,46 @@ export function planHostRowWrite(
 ): HostRowWrite | undefined {
   const write: Record<string, unknown> = {}
   for (const field of HOST_ROW_FIELDS) {
-    if (stored[field] !== undefined) continue
-    const value = carriedField(field, carried[field])
+    if (stored[field] !== undefined || carried[field] === undefined) continue
+    const value = CARRY[field](carried[field])
     if (value !== undefined) write[field] = value
   }
   return Object.keys(write).length === 0 ? undefined : write as HostRowWrite
 }
 
-/** Validate one carried value, or `undefined` when it cannot be written as it stands. */
-function carriedField(field: HostRowField, raw: unknown): unknown {
-  if (raw === undefined) return undefined
-  if (field === 'name') {
-    if (typeof raw !== 'string') return undefined
-    try {
-      const name = assertValidHumanName(raw)
-      return name === HUMAN_PROFILE_DEFAULT_NAME ? undefined : name
-    } catch {
-      return undefined
-    }
-  }
-  if (field === 'avatarRef') {
-    if (raw === HUMAN_AVATAR_NONE) return HUMAN_AVATAR_NONE
-    return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
-  }
-  if (field === EXTRA_TOOL_GRANTS_FIELD) {
+/** Validates one carried value, or returns `undefined` when it cannot be written as it stands. */
+type Carry<T> = (raw: unknown) => T | undefined
+
+const CARRY: { readonly [K in HostRowField]: Carry<HostRowValues[K]> } = {
+  // The retired row resolved an unset name to the default; writing it back
+  // would turn that resolution into a stored choice.
+  name: raw => {
+    const name = readHumanName(raw)
+    return name === HUMAN_PROFILE_DEFAULT_NAME ? undefined : name
+  },
+  avatarRef: readAvatarRef,
+  wakeRecycle: carriedGroup(WAKE_RECYCLE_VALUE),
+  memberCompaction: carriedGroup(MEMBER_COMPACTION_VALUE),
+  worker: carriedGroup(WORKER_VALUE),
+  webhook: carriedGroup(WEBHOOK_VALUE),
+  sidebarOrder: carriedGroup(SIDEBAR_ORDER_VALUE_SCHEMA),
+  [EXTRA_TOOL_GRANTS_FIELD]: raw => {
     if (!Array.isArray(raw)) return undefined
+    const grants = carriedGroup(EXTRA_TOOL_GRANTS_VALUE_SCHEMA)(raw)
+    return grants === undefined ? undefined : [...sanitizeExtraToolGrants(grants)]
+  },
+}
+
+/**
+ * The group schema fills the fields an older row never stored, so a partial
+ * group arrives complete instead of silently keeping a stale default.
+ */
+function carriedGroup<T>(schema: (raw: never) => T): Carry<T> {
+  return raw => {
     try {
-      return [...sanitizeExtraToolGrants(EXTRA_TOOL_GRANTS_VALUE_SCHEMA(raw as never))]
+      return schema(raw as never)
     } catch {
       return undefined
     }
-  }
-  const schema = field === 'wakeRecycle' ? WAKE_RECYCLE_VALUE
-    : field === 'memberCompaction' ? MEMBER_COMPACTION_VALUE
-      : field === 'webhook' ? WEBHOOK_VALUE : SIDEBAR_ORDER_VALUE_SCHEMA
-  try {
-    // The group schema fills the fields an older row never stored, so a partial
-    // group arrives complete instead of silently keeping a stale default.
-    return schema(raw as never)
-  } catch {
-    return undefined
   }
 }

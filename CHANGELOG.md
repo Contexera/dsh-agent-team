@@ -8,6 +8,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - A fresh Thread reply uses the revision returned by the previous committed reply or Task action, even before another read succeeds. This applies to both the Task page and discussion panel; uncertain retries still replay their original request.
 - Opening Team manager still replaces an archived or missing Session, even if the Host discovers the loss during restore. Startup and stale new-conversation requests no longer create an unintended replacement.
+- Upgrading from a pre-rename Host row carries its Worker settings with the Worker defaults filled in, instead of adding unrelated sidebar-order fields and leaving unset Worker fields out.
+- A Human avatar whose stored metadata is corrupt is reported as having invalid metadata instead of a raw JSON parse or property-access error.
 
 ## [0.2.9] - 2026-11-22
 
