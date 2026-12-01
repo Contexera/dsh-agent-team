@@ -31,15 +31,8 @@ export function isUpdateCheckEnabled(env: { readonly [key: string]: string | und
 
 /** Numeric core of a `major.minor.patch…` version; suffixes are ignored and unparsable values resolve absent. */
 export function parseVersionCore(value: string): readonly number[] | undefined {
-  const core = value.split('+', 1)[0]?.split('-', 1)[0]
-  if (core === undefined || core === '') return undefined
-  const parts = core.split('.')
-  const numbers: number[] = []
-  for (const part of parts) {
-    if (part === '' || !/^[0-9]+$/.test(part)) return undefined
-    numbers.push(Number(part))
-  }
-  return numbers.length === 0 ? undefined : numbers
+  const core = (value.split('+', 1)[0] ?? '').split('-', 1)[0] ?? ''
+  return /^[0-9]+(?:\.[0-9]+)*$/.test(core) ? core.split('.').map(Number) : undefined
 }
 
 /** True when `latest` orders strictly after `current` on the numeric core. */
