@@ -7,7 +7,7 @@ import css from './avatar-stack.module.css'
 /** Distinct owners past this count collapse into one `+N` chip. */
 const MAX_VISIBLE = 3
 
-export interface TeamAvatarOwner {
+interface TeamAvatarOwner {
   readonly memberId: AgentTeamMemberId
   readonly name: string
 }

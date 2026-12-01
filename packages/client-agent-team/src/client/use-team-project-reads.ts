@@ -114,24 +114,30 @@ export function useTeamProjectReads({ workspaceId, projectRef, loadProjects, loa
     if (!mountedRef.current) return false
     const sequence = refreshSequenceRef.current + 1
     refreshSequenceRef.current = sequence
+    const finishedLimit = finishedLimitRef.current
     if (!hasLoadedProject.current) setLoading(true)
     if (clearError) setLoadError(undefined)
     try {
       const [loaded, loadedTaskBoard, loadedMembers, loadedInbox] = await Promise.all([
         loadProjects({ workspaceId, projectRef, direction: 'before', topLevelOnly: true, includeActivities: false, limit: 20 }),
-        loadTaskBoard({ workspaceId, projectRef, finishedLimit: finishedLimitRef.current }),
+        loadTaskBoard({ workspaceId, projectRef, finishedLimit }),
         loadMembers({ workspaceId }),
         // The Host Inbox is the authority for unread; never re-derive it from message mentions.
         loadInbox({ workspaceId, limit: 100 }),
       ])
       if (!mountedRef.current || sequence !== refreshSequenceRef.current) return false
       if (loaded.ok) { setView(current => current === undefined ? loaded.value : mergeProjectView(current, loaded.value)); hasLoadedProject.current = true } else setLoadError(loaded.error.message)
-      if (loadedTaskBoard.ok) setTaskBoard(loadedTaskBoard.value); else setLoadError(loadedTaskBoard.error.message)
+      // An expansion may have landed while this refresh was still reading the shorter page.
+      const boardSuperseded = finishedLimit !== finishedLimitRef.current
+      if (!boardSuperseded) {
+        if (loadedTaskBoard.ok) setTaskBoard(loadedTaskBoard.value); else setLoadError(loadedTaskBoard.error.message)
+      }
       if (loadedMembers.ok) setMembers(loadedMembers.value); else setLoadError(loadedMembers.error.message)
       if (!loadedInbox.ok) setLoadError(loadedInbox.error.message)
       setUnreadByThread(current => applyInboxRead(current, loadedInbox))
-      if (loaded.ok && loadedTaskBoard.ok && loadedMembers.ok && loadedInbox.ok) setLoadError(undefined)
-      return loaded.ok && loadedTaskBoard.ok && loadedMembers.ok && loadedInbox.ok
+      const succeeded = loaded.ok && (boardSuperseded || loadedTaskBoard.ok) && loadedMembers.ok && loadedInbox.ok
+      if (succeeded) setLoadError(undefined)
+      return succeeded
     } catch (cause) {
       if (mountedRef.current && sequence === refreshSequenceRef.current) setLoadError(cause instanceof Error ? cause.message : String(cause))
       return false

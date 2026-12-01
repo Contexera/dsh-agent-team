@@ -20,7 +20,7 @@ import type { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { harness as bootHostHarness } from './helpers/host-harness.ts'
-import { ATTACHMENT_MAX_BYTES, attachmentsRoot, mediaTypeForPath, pathAttachmentId, readAttachment, requestScopedAttachmentId, sanitizeFileName, sanitizeMediaType, sweepAttachmentCache, validatePathAttachment, writeAttachment } from '../src/attachments.ts'
+import { ATTACHMENT_MAX_BYTES, attachmentPayloadPath, attachmentsRoot, mediaTypeForPath, pathAttachmentId, readAttachment, requestScopedAttachmentId, sanitizeFileName, sanitizeMediaType, sweepAttachmentCache, validatePathAttachment, writeAttachment } from '../src/attachments.ts'
 import AgentTeam from '../src/index.ts'
 import { AgentTeamLedger } from '../src/ledger.ts'
 import * as agentTeamInvariant from '../src/invariant.ts'
@@ -111,6 +111,29 @@ describe('attachment file hygiene', () => {
     expect(sanitizeMediaType('../etc')).toBe('application/octet-stream')
     expect(sanitizeMediaType(undefined)).toBe('application/octet-stream')
   })
+
+  it('normalizes media type spelling but refuses parameters, empty parts, and a punctuation-led type', () => {
+    expect(sanitizeMediaType('  Text/Plain  ')).toBe('text/plain')
+    expect(sanitizeMediaType('text/plain; charset=utf-8')).toBe('application/octet-stream')
+    expect(sanitizeMediaType('image/')).toBe('application/octet-stream')
+    expect(sanitizeMediaType('/png')).toBe('application/octet-stream')
+    expect(sanitizeMediaType('-x/y')).toBe('application/octet-stream')
+    expect(sanitizeMediaType('')).toBe('application/octet-stream')
+  })
+
+  it('caps names in code points and cleans a trailing dot the cut exposes', () => {
+    expect(sanitizeFileName('😀'.repeat(200))).toBe('😀'.repeat(180))
+    expect(sanitizeFileName(`${'a'.repeat(179)}. tail`)).toBe('a'.repeat(179))
+  })
+
+  it('offers a payload path only for a UUID entry and a name the cache could have stored', () => {
+    const attachmentId = newAttachmentId()
+    expect(attachmentPayloadPath(attachmentId, 'shot.png')).toBe(join(attachmentsRoot(), attachmentId, 'shot.png'))
+    for (const name of ['', 'meta.json', '../shot.png', 'a/b.png', '.hidden', 'report.']) {
+      expect(() => attachmentPayloadPath(attachmentId, name)).toThrow(/invalid stored file name/)
+    }
+    expect(() => attachmentPayloadPath('not-a-uuid' as AgentTeamAttachmentId, 'shot.png')).toThrow(/not a UUID cache id/)
+  })
 })
 
 describe('attachment cache', () => {
@@ -177,6 +200,45 @@ describe('attachment cache', () => {
     expect(later).toEqual([])
     expect(await readdir(root)).toEqual([old])
   })
+  it('keeps an entry until it is strictly older than its TTL', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-attachments-'))
+    cleanups.push(async () => { await rm(root, { recursive: true, force: true }) })
+    const orphan = newAttachmentId()
+    const referenced = newAttachmentId()
+    const now = Date.now()
+    for (const [id, ageHours] of [[orphan, 24], [referenced, 72]] as const) {
+      await writeAttachment(root, id, 'shot.txt', 'text/plain', Buffer.from('a'))
+      await writeFile(join(root, id, 'meta.json'), JSON.stringify({ name: 'shot.txt', mediaType: 'text/plain', uploadedAt: new Date(now - ageHours * 60 * 60 * 1000).toISOString() }))
+    }
+    expect(await sweepAttachmentCache(root, id => id === referenced, now)).toEqual([])
+    expect([...await sweepAttachmentCache(root, id => id === referenced, now + 1)].sort()).toEqual([orphan, referenced].sort())
+  })
+
+  it('reads metadata with a bad media type, upload time, or extra payload as invalid, not missing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-attachments-'))
+    cleanups.push(async () => { await rm(root, { recursive: true, force: true }) })
+    const entry = async (meta: Record<string, unknown>, files: readonly string[]): Promise<AgentTeamAttachmentId> => {
+      const id = newAttachmentId()
+      await mkdir(join(root, id))
+      for (const file of files) await writeFile(join(root, id, file), 'x')
+      await writeFile(join(root, id, 'meta.json'), JSON.stringify(meta))
+      return id
+    }
+    const valid = { name: 'shot.png', mediaType: 'image/png', uploadedAt: new Date().toISOString() }
+    const cases: ReadonlyArray<readonly [Record<string, unknown>, readonly string[], RegExp]> = [
+      [{ ...valid, mediaType: 'Image/PNG' }, ['shot.png'], /invalid media type/],
+      [{ ...valid, uploadedAt: 'yesterday' }, ['shot.png'], /invalid upload time/],
+      [{ ...valid, name: '../shot.png' }, ['shot.png'], /invalid file name/],
+      [[] as never, ['shot.png'], /invalid file name/],
+      [valid, ['shot.png', 'extra.png'], /does not contain exactly the payload/],
+    ]
+    for (const [meta, files, message] of cases) {
+      await expect(readAttachment(root, await entry(meta, files)))
+        .rejects.toMatchObject({ name: 'AttachmentCacheInvalidError', message: expect.stringMatching(message) })
+    }
+    await expect(readAttachment(root, await entry(valid, ['shot.png']))).resolves.toMatchObject({ kind: 'found' })
+  })
+
   it('reclaims abandoned partial uploads while protecting recent and referenced entries', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-attach-partial-'))
     cleanups.push(async () => { await rm(root, { recursive: true, force: true }) })
@@ -588,6 +650,9 @@ describe('agent-supplied attachment paths', () => {
     const big = join(dir, 'big.png')
     await writeFile(big, Buffer.alloc(ATTACHMENT_MAX_BYTES + 1))
     await expect(validatePathAttachment(big)).rejects.toThrow(/byte limit/)
+    const limit = join(dir, 'limit.png')
+    await writeFile(limit, Buffer.alloc(ATTACHMENT_MAX_BYTES))
+    await expect(validatePathAttachment(limit)).resolves.toBe(limit)
   })
 
   it('copies validated paths into the cache for sends and replies, and rejects atomically', async () => {

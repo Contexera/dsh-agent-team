@@ -16,6 +16,18 @@ describe('TeamCountBadge', () => {
     expect(container.textContent).toBe('')
   })
 
+  it('renders nothing for a negative count', () => {
+    const { container } = render(<TeamCountBadge count={-1} />)
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('switches to 99+ at 100, but not at 99', () => {
+    const { container, rerender } = render(<TeamCountBadge count={99} />)
+    expect(container.textContent).toBe('99')
+    rerender(<TeamCountBadge count={100} />)
+    expect(container.textContent).toBe('99+')
+  })
+
   it('caps a wide count at 99+ so the capsule never grows', () => {
     const { container: atCap } = render(<TeamCountBadge count={99} />)
     expect(atCap.textContent).toBe('99')

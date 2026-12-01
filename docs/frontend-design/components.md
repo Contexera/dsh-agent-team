@@ -25,7 +25,7 @@ A Message that answers another leads its body with the resolved quote (`data-quo
 
 That pulse is the only layer the Main stream's rows take: under the pointer they stay inert, because a feed row is an entry row and does not borrow the Thread's reading-seat hover language. Only where the original is unreachable is the block inert text; a Message that is not a reply renders none.
 
-Bodies over the 600-character formatter threshold use a persistent wrapper with an approximately eight-line/176px preview and quiet “expand/collapse” button carrying `aria-expanded`. Keep the wrapper mounted so Markdown-injected refs and mention chips survive. Attachments, fallback chips, Task cards, and children stay outside the collapsible body.
+Bodies over the 600-character threshold (`MESSAGE_COLLAPSE_CHARS` in `message-body.ts`) use a persistent wrapper with an approximately eight-line/176px preview and quiet “expand/collapse” button carrying `aria-expanded`. Keep the wrapper mounted so Markdown-injected refs and mention chips survive. Attachments, fallback chips, Task cards, and children stay outside the collapsible body.
 
 That same wrapper carries `data-document`: the threshold that folds a body also calls it a document, so its Markdown reads on the document rhythm (see [Typography and identity](layout-and-typography.md#typography-and-identity)) while short messages keep the chat grid, and the preview stays eight lines of whatever the content-font axis sets.
 

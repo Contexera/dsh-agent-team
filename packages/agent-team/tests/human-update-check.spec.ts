@@ -43,6 +43,11 @@ describe('human update version ordering', () => {
     expect(parseVersionCore('')).toBeUndefined()
     expect(parseVersionCore('latest')).toBeUndefined()
     expect(parseVersionCore('0.1.x')).toBeUndefined()
+    expect(parseVersionCore('v1.2.3')).toBeUndefined()
+    expect(parseVersionCore('1..2')).toBeUndefined()
+    expect(parseVersionCore('1.2.')).toBeUndefined()
+    expect(parseVersionCore('-rc.1')).toBeUndefined()
+    expect(parseVersionCore('010.2')).toEqual([10, 2])
   })
 
   it('orders strictly on the numeric core', () => {

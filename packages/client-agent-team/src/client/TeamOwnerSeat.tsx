@@ -5,13 +5,8 @@ import { accountableLabel, accountableWord } from './team-formatters.ts'
 import css from './owner-seat.module.css'
 
 /**
- * One Task's accountable as the card, the board and the Thread page draw them: the 18px face the stack draws, then the
- * role word alone — `负责`, the reader as `你负责`, a suspended owner as `负责 · 已暂停` — because the face beside the
- * word already names the person, and a handle there made one Task's responsibility a third size of text on every line.
- *
- * The seat is one `role="img"`: the face is decoration and the short word is not a sentence, so the label carries the
- * full `负责人 @handle` that `accountableLabel` states and the same sentence is the hover `title`. A card's own
- * accessible name sets the same fact from the same function, so the short line never becomes the only description.
+ * Reuse the stack's face instead of adding a visible handle to every Task. The short role word doesn't identify
+ * the person on its own, so the seat and the card's accessible name share the full accountable label.
  */
 export function TeamOwnerSeat({ owner, human, humanMemberId, t }: {
   readonly owner: AgentTeamInboxActor

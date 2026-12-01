@@ -7,6 +7,7 @@ import { AgentTeamLedger, AGENT_TEAM_HUMAN_HANDLE, agentTeamHumanActor } from '.
 import { assertValidHumanName, HUMAN_PROFILE_DEFAULT_NAME, HUMAN_PROFILE_VERSION, normalizeHumanName, parseLegacyHumanProfile, parseRowHumanProfile } from '../src/human-profile.ts'
 import { TEAM_HOST_ROW_SETTINGS_SCHEMA, planHostRowWrite } from '../src/host-row-settings.ts'
 import { DEFAULT_WAKE_RECYCLE } from '../src/wake-recycle.ts'
+import { DEFAULT_WORKER_CONFIG } from '../src/worker-service.ts'
 import { HUMAN_PROFILE_SETTINGS_NAMESPACE, LEGACY_HUMAN_PROFILE_SETTINGS_NAMESPACE } from '../src/human-settings.ts'
 import { assertHumanAvatarRef, humanAvatarsRoot, readHumanAvatar, removeHumanAvatar, writeHumanAvatar } from '../src/human-avatar.ts'
 import type { AgentTeamMemberId, AgentTeamRequestId } from '../src/types.ts'
@@ -102,6 +103,19 @@ describe('human avatar persistent store', () => {
     expect(assertHumanAvatarRef(oldId)).toBe(oldId)
     await expect(readHumanAvatar(root, '../outside')).rejects.toThrow('invalid human avatar reference')
     await expect(removeHumanAvatar(root, '/tmp/outside')).rejects.toThrow('invalid human avatar reference')
+  })
+
+  it('reads corrupt or non-object metadata as invalid metadata', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-human-avatar-meta-'))
+    try {
+      for (const raw of ['{not-json', 'null', '[]', '"text"']) {
+        const { avatarRef } = await writeHumanAvatar(root, 'me.png', 'image/png', Buffer.from('png'))
+        await writeFile(join(root, avatarRef, 'meta.json'), raw, 'utf8')
+        await expect(readHumanAvatar(root, avatarRef)).rejects.toThrow(/has invalid metadata/)
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   it('reads exactly the payload named by metadata', async () => {
@@ -278,6 +292,32 @@ describe('host row migration precedence', () => {
     expect(planHostRowWrite({}, { wakeRecycle: { enabled: false } })).toEqual({
       wakeRecycle: { enabled: false, idleMs: DEFAULT_WAKE_RECYCLE.idleMs, minContextTokens: DEFAULT_WAKE_RECYCLE.minContextTokens },
     })
+  })
+
+  it('completes a carried Worker group with Worker defaults, not another group\'s fields', () => {
+    expect(planHostRowWrite({}, { worker: { enabled: true, engines: { codex: { enabled: true, executable: '/bin/codex' } }, timeoutMs: 5 } })).toEqual({
+      worker: {
+        enabled: true,
+        defaultEngine: DEFAULT_WORKER_CONFIG.defaultEngine,
+        engines: {
+          codex: { enabled: true, executable: '/bin/codex', sandbox: DEFAULT_WORKER_CONFIG.engines.codex.sandbox },
+          claude: DEFAULT_WORKER_CONFIG.engines.claude,
+        },
+        timeoutMs: 5,
+      },
+    })
+    expect(planHostRowWrite({}, { worker: { defaultEngine: 'gemini' } })).toBeUndefined()
+  })
+
+  it('carries extra tool grants deduplicated and drops a list holding an unusable name', () => {
+    expect(planHostRowWrite({}, { extraToolGrants: ['read', 'bash', 'read'] })).toEqual({ extraToolGrants: ['read', 'bash'] })
+    expect(planHostRowWrite({}, { extraToolGrants: [] })).toEqual({ extraToolGrants: [] })
+    expect(planHostRowWrite({}, { extraToolGrants: ['read', ''] })).toBeUndefined()
+    expect(planHostRowWrite({}, { extraToolGrants: 'read' })).toBeUndefined()
+  })
+
+  it('trims a carried name and avatar reference before writing them', () => {
+    expect(planHostRowWrite({}, { name: '  YuCreate  ', avatarRef: '  ref-1  ' })).toEqual({ name: 'YuCreate', avatarRef: 'ref-1' })
   })
 
   it('drops a value its own schema rejects instead of writing it', () => {
