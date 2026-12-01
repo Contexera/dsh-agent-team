@@ -59,8 +59,33 @@ describe('Team Main stream', () => {
     fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
     await b.view.findByRole('tab', { name: '主对话' })
     expect(await b.view.findByText('human 更新了 @builder 在这个项目里的责任')).toBeTruthy()
+    expect(b.view.getByText('human 更新了 @builder 在这个项目里的责任').closest('[data-main-entry]')?.getAttribute('data-main-entry')).toBe('activity')
     // The grant is untouched, so the row must not read as a withdrawal.
     expect(b.view.queryByText(/撤销了 @builder 的项目负责人身份/)).toBeNull()
+    await b.runtime.dispose()
+  })
+
+  it('names the lifecycle action and distinguishes a Member pause from a Host pause', async () => {
+    const lifecycle = [
+      { kind: 'subscription-created', actor: 'member:human', text: 'human 创建了订阅 main CI' },
+      { kind: 'subscription-updated', actor: 'member:human', text: 'human 修改了订阅 main CI' },
+      { kind: 'subscription-paused', actor: 'member:human', reason: 'manual', text: 'human 暂停了订阅 main CI' },
+      { kind: 'subscription-resumed', actor: 'member:human', text: 'human 恢复了订阅 main CI' },
+      { kind: 'subscription-paused', reason: 'failures', text: '连续三次运行失败，Host 暂停了订阅 main CI' },
+      { kind: 'subscription-deleted', actor: 'member:human', text: 'human 删除了订阅 main CI' },
+    ] as const
+    const occurredAt = '2026-10-20T08:30:00.000Z'
+    const b = await openProject({ mainStreamEntries: lifecycle.map(({ text: _, ...fact }, index) => {
+      const sequence = index + 1
+      return { kind: 'activity', sequence, occurredAt, activity: {
+        ...fact, sequence, occurredAt, activityRef: `activity:${sequence}`, projectRef: 'project:engineering',
+        subscriptionRef: 'subscription:ci', subscriptionName: 'main CI', revision: sequence,
+      } }
+    }) })
+    for (const { text } of lifecycle) {
+      const row = await b.view.findByText(text)
+      expect(row.closest('[data-main-entry]')?.getAttribute('data-main-entry')).toBe('subscription')
+    }
     await b.runtime.dispose()
   })
 
@@ -151,6 +176,24 @@ describe('Team Main stream', () => {
     expect(head?.textContent).not.toContain('CI failed on main')
   })
 
+  it('shows an event with no URL or detail as a single plain-text title', async () => {
+    const occurredAt = '2026-11-03T05:21:00.000Z'
+    const b = await openProject({ mainStreamEntries: [{
+      kind: 'subscription-event', sequence: 1, occurredAt,
+      event: {
+        eventRef: 'subscription-event:1', projectRef: 'project:engineering', subscriptionRef: 'subscription:ci',
+        subscriptionName: 'main CI', acceptedSequence: 1, sequence: 1, occurredAt,
+        event: { id: 'ci-1234', title: '**Pipeline recovered**' },
+      },
+    }] })
+    const title = await b.view.findByText('**Pipeline recovered**')
+    const block = title.closest('[data-main-entry="subscription-event"]')
+    expect(block?.querySelector('a')).toBeNull()
+    expect(title.tagName).toBe('P')
+    expect(title.nextElementSibling).toBeNull()
+    await b.runtime.dispose()
+  })
+
   it('titles a card with the text its opening line renders, never its Markdown source', async () => {
     const b = await openProject({ mainStreamEntries: [{
       kind: 'thread-card', sequence: 1, occurredAt: agentMessage.occurredAt, card: {
@@ -213,6 +256,22 @@ describe('Team Main stream', () => {
     expect(b.startThread).not.toHaveBeenCalled()
     expect(await b.view.findByText('统一')).toBeTruthy()
     expect((b.view.getByRole('textbox', { name: '消息内容' }) as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('shows the Host quote context with one @ prefix on the sender', async () => {
+    const b = await openProject({ mainStreamEntries: [{
+      kind: 'message', sequence: 2, occurredAt: agentMessage.occurredAt, mentions: [],
+      message: {
+        ...agentMessage, sequence: 2, messageRef: 'message:main-2', body: '同意统一配色', replyToMessageRef: agentMessage.messageRef,
+      },
+      replyTo: { sender: '@builder', excerpt: '**引用内容**' },
+    }] })
+    const author = await b.view.findByText('@builder', { selector: '[data-quote-line] span' })
+    const quote = author.closest('[data-quote-line]')
+    expect(quote?.tagName).toBe('BUTTON')
+    expect(quote?.textContent).toContain('引用内容')
+    expect(quote?.textContent).not.toContain('**')
+    await b.runtime.dispose()
   })
 
   it('restores a quote whose target fell outside the reopened page and retries it once', async () => {

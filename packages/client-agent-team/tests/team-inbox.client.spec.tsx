@@ -471,6 +471,9 @@ describe('Team Inbox surfaces', () => {
   it('says the unread queue continues past a capped page, and stays quiet on a complete one', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
     fireEvent.click(await b.view.findByRole('button', { name: '收件箱' }))
+    b.seedInbox([inboxRow('w1', 'thread:complete', { previewText: 'Complete queue' })])
+    await b.view.findByRole('button', { name: /Complete queue/ })
+    expect(b.view.queryByText(/未读 Thread 多于本页显示的上限/)).toBeNull()
     // The Host caps the queue and says so; a capped page must not read as all
     // of it — the rows above are the newest unread Threads, nothing more.
     b.seedInbox([inboxRow('w1', 'thread:capped')], { hasMore: true })

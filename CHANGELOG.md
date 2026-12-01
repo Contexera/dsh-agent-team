@@ -9,6 +9,8 @@ All notable changes to this project are documented in this file. The format foll
 - A fresh Thread reply uses the revision returned by the previous committed reply or Task action, even before another read succeeds. This applies to both the Task page and discussion panel; uncertain retries still replay their original request.
 - Opening Team manager still replaces an archived or missing Session, even if the Host discovers the loss during restore. Startup and stale new-conversation requests no longer create an unintended replacement.
 
+- Keep the expanded finished column on the Project board when an earlier refresh returns a shorter page.
+
 ## [0.2.9] - 2026-11-22
 
 **Added**
