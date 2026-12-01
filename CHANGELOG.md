@@ -10,6 +10,8 @@ All notable changes to this project are documented in this file. The format foll
 - Opening Team manager still replaces an archived or missing Session, even if the Host discovers the loss during restore. Startup and stale new-conversation requests no longer create an unintended replacement.
 - The Inbox keeps its “more unread Threads” notice when a Workspace refresh fails and its last successful read reported more unread Threads than the page showed.
 
+- Keep the expanded finished column on the Project board when an earlier refresh returns a shorter page.
+
 ## [0.2.9] - 2026-11-22
 
 **Added**
