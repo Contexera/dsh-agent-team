@@ -4,12 +4,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { assertScreenshotEvidence, readScreenshots } from '../../../scripts/browser-evidence.mjs'
 
-/**
- * One real 1×1 PNG. The guard reads the file itself, so a fixture has to be an
- * image it can decode rather than arbitrary bytes, and the cases below scale
- * the promised viewport widths down to this fixture's single pixel instead of
- * shipping 1440px and 390px fixtures.
- */
 const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4Oo/7PwAGyAKe4yFCTgAAAABJRU5ErkJggg==', 'base64')
 
 const roots: string[] = []
@@ -43,6 +37,16 @@ describe('browser run evidence', () => {
     expect(await assertScreenshotEvidence(directory, [1])).toBe(2)
   })
 
+  it('ignores the run summary but rejects screenshots with a zero-size header', async () => {
+    const directory = await artifacts()
+    const zeroWidth = Buffer.from(ONE_PIXEL_PNG)
+    zeroWidth.writeUInt32BE(0, 16)
+    await shot(directory, 'ui-01/zero-width.png', zeroWidth)
+    await writeFile(join(directory, 'summary.json'), '{}')
+    expect(await readScreenshots(directory)).toEqual([
+      { path: join(directory, 'ui-01', 'zero-width.png'), problem: 'empty image' },
+    ])
+  })
   it('refuses the empty directory a cleared run leaves behind', async () => {
     // The release run reported 10/10 passing while this directory held no PNG:
     // the gate must fail on exactly that state, not pass on the suite's verdict.

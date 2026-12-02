@@ -1,25 +1,9 @@
-/**
- * The screenshots one browser run leaves behind for review.
- *
- * The run owns this directory, not a scenario: `run-browser-test.mjs` clears it
- * once, before the first screenshot exists, and calls this module afterwards to
- * decide whether the evidence a reviewer is promised is still there. A scenario
- * that cleared the batch would delete screenshots an earlier scenario already
- * produced — and vitest, not the file list, decides which scenario runs last —
- * so a green run could otherwise end with an empty directory.
- */
 import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-/** PNG's 8-byte signature; anything else is not an image a reviewer can open. */
 const SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex')
 
-/**
- * The pixel size of a complete PNG, or why the file cannot be read as one.
- * Only the header and the closing chunk are inspected: those are the two ends a
- * truncated write or a stray non-image file breaks, and full-page screenshots
- * are taller than their viewport, so height is reported but never expected.
- */
+// Check both ends to catch interrupted writes without decoding every screenshot.
 function pngSize(bytes) {
   if (bytes.length < 24 || !bytes.subarray(0, 8).equals(SIGNATURE)) return 'missing PNG signature'
   if (bytes.toString('latin1', 12, 16) !== 'IHDR') return 'missing IHDR header'
@@ -30,7 +14,6 @@ function pngSize(bytes) {
   return { width, height }
 }
 
-/** Every file under `directory`, depth first. */
 async function* walk(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name)
@@ -61,6 +44,7 @@ export async function assertScreenshotEvidence(directory, viewportWidths) {
   const problems = screenshots.length === 0 ? [`${directory} holds no screenshot`] : []
   for (const screenshot of screenshots) if (screenshot.problem !== undefined) problems.push(`${screenshot.path}: ${screenshot.problem}`)
   if (problems.length === 0) {
+    // Full-page screenshots need not be the viewport height.
     for (const width of viewportWidths) {
       if (!screenshots.some(screenshot => screenshot.width === width)) problems.push(`no readable ${width}px-wide screenshot`)
     }

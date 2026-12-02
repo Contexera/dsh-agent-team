@@ -164,6 +164,30 @@ describe('operational Host settings survive the identity rename', () => {
   })
 })
 
+describe('every carried Host row group is written, not only the thresholds', () => {
+  it('emits the Worker, webhook, sidebar order and extra tool grants', async () => {
+    // Validating a group is not carrying it: a group left out of the write
+    // restarts from defaults, so a Worker the operator enabled comes back off.
+    const home = await tempDshHome()
+    const patchPath = join(home, 'cordis.patch.yml')
+    await writeFile(patchPath, preRenameRow(
+      'worker: { enabled: true }',
+      "webhook: { publicOrigin: 'https://team.example' }",
+      'sidebarOrder: { version: 1, lists: { projects: [b, a] } }',
+      'extraToolGrants: [read, bash]',
+    ))
+    const { mutations } = await bootHost({ patchPath })
+    await vi.waitFor(() => { expect(mutations).toHaveLength(1) })
+    const [migration] = mutations
+    if (migration === undefined) throw new Error('the migration emitted no settings write')
+    const ops = migration.ops as readonly SettingsOp[]
+    expect(ops.find(op => op.path[0] === 'worker')?.value).toMatchObject({ enabled: true })
+    expect(ops).toContainEqual({ op: 'set', path: ['webhook'], value: { publicOrigin: 'https://team.example' } })
+    expect(ops).toContainEqual({ op: 'set', path: ['sidebarOrder'], value: { version: 1, lists: { projects: ['b', 'a'] } } })
+    expect(ops).toContainEqual({ op: 'set', path: ['extraToolGrants'], value: ['read', 'bash'] })
+  })
+})
+
 describe('the post-upgrade user layer outranks both legacy sources', () => {
   const bothLegacySources = [
     '- id: contexera-agent-team-host',
