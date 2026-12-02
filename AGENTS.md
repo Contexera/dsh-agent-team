@@ -44,6 +44,14 @@ For new cross-session work, use one `.scratch/active/<work>/` directory. Archive
 - Land each work item as one commit: fix the original commit by amending it while the range is unpushed rather than adding a fixup, and squash a work item's several commits before pushing. Never rewrite history that is already pushed or merged.
 - Do not commit credentials, temporary profiles, browser overlays, generated test files, browser artifacts, or build residue.
 
+## Changelog
+
+- Update `CHANGELOG.md` in the same change for user-visible changes, comparing final behavior against the latest release tag rather than recording commit-by-commit history. Write in English.
+- Before adding a breaking change, upgrade note, or bug fix, verify from the latest release tag that the previous or faulty behavior was shipped. When fixing or revising an unreleased feature, update that feature's entry to its final contract and omit the development-only correction.
+- Include storage/ledger migrations, DSH compatibility or install changes, visible Web UI behavior, Agent tool/preset contracts, permission or security boundaries, new capabilities, user-visible fixes, and meaningful performance improvements. Exclude tests, internal refactors, engineering docs, CI, tooling, and dependency maintenance unless they alter user-observable behavior or fix a security or compatibility issue.
+- Keep one permanent `## [Unreleased]` section at the top. Group entries under `**Upgrade note**`, `**Added**`, `**Improved**`, `**Fixed**`, and `**Other**` in that order, adding only categories that have entries.
+- Write one concise bullet per coherent user-observable outcome in a consistent present-tense or imperative voice, stating required migration steps for breaking or storage upgrades. Omit PR/issue numbers, source paths, discarded intermediate designs, and internal storage or runtime mechanics; the release pass consolidates `## [Unreleased]` into the versioned entry per [`docs/release-runbook.md`](docs/release-runbook.md).
+
 ## Choose checks for the change
 
 Run the narrowest applicable check, then escalate for the changed surface. The exact workflow is in [`docs/development/start-and-checks.md`](docs/development/start-and-checks.md).

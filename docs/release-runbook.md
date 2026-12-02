@@ -43,7 +43,7 @@ Run in order. Build before testing because preset tests load built packages. A f
 
 **`CHANGELOG.md`** gets a `## [X.Y.Z] - YYYY-MM-DD` section at the top, one theme per bullet, in the same words as the English half of the Release body.
 
-An `## [Unreleased]` section written by implementers is a completeness checklist, not draft prose: rewrite it into the release section, then **delete the whole `## [Unreleased]` section it came from**, leaving exactly one such section in the file — the empty one the next change writes into. A second `## [Unreleased]` left behind reads as a duplicate release, which is what happened at 0.2.3.
+Implementers maintain `## [Unreleased]` per the root `AGENTS.md` Changelog rules; at release time it is still a completeness input, not final prose. Consolidate it by theme into the release section, then **delete the consumed `## [Unreleased]` section**, leaving one empty `## [Unreleased]` at the top — a second one reads as a duplicate release, as happened at 0.2.3.
 
 A bullet states the behavior of the commit that wrote it, so a later fix in the same window can leave it false. Nothing gates this file, so re-derive every claim from the code at `HEAD` rather than trusting the bullet's own commit.
 
