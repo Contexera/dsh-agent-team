@@ -6,12 +6,6 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-/**
- * The boundary gate reads real source trees, so it is driven through its own CLI against a fixture
- * repository: a passing fixture must exit 0 and a failing one must exit 1 naming the escaping file and
- * line. Running the checker as a child process is what makes a fixture meaningful — importing it would
- * let a shared module cache or an in-process `process.exit` decide the result.
- */
 const run = promisify(execFile)
 const script = fileURLToPath(new URL('../../../scripts/check-package-boundaries.mjs', import.meta.url))
 
@@ -91,6 +85,22 @@ describe('package boundary check', () => {
     const result = await check()
     expect(result).toMatchObject({ code: 0 })
     expect(result.output).toContain('4 source file(s) in 2 package(s)')
+  })
+
+  it('distinguishes a literal double-dot name from the parent directory segment', async () => {
+    const packageRoot = join(root, 'packages', 'a')
+    await mkdir(join(packageRoot, '..internal'))
+    await writeFile(join(packageRoot, '..internal', 'shared.ts'), 'export const shared = 1\n')
+    await source('internal-name.ts', "export { shared } from '../..internal/shared'\n")
+
+    const internal = await check()
+    expect(internal.code, internal.output).toBe(0)
+
+    await source('parent.ts', "import '../..'\n")
+    const escaped = await check()
+    expect(escaped.code).toBe(1)
+    expect(escaped.output).toContain(`${violation('parent.ts')}:1 imports '../..'`)
+    expect(escaped.output).not.toContain(violation('internal-name.ts'))
   })
 
   it('allows a declaration that binds no value', async () => {

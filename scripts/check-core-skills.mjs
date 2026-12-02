@@ -12,9 +12,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { parse as parseYaml } from 'yaml'
 import { dirname, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+import { displayPath, rootFromFlag } from './gate-paths.mjs'
+import { localMarkdownLinks } from './gate-markdown.mjs'
 
 // Both roots ship in the package, so both are gated. The manager root ships the
 // six guide skills; it stays optional because its content is a delivery rather
@@ -40,26 +39,11 @@ const SKILL_CHARACTER_BUDGET = 7850
 // trigger and the catalog cannot route to it.
 const DESCRIPTION_MIN_CHARACTERS = 40
 
-const args = process.argv.slice(2)
-const rootFlag = args.indexOf('--root')
-const root = rootFlag === -1 ? repositoryRoot : resolve(args[rootFlag + 1] ?? '.')
+const root = rootFromFlag(process.argv.slice(2))
 const skillsRoots = SKILL_ROOTS.map(entry => ({ ...entry, path: join(root, entry.directory) }))
 
 const failures = []
-const fail = (file, message) => failures.push(`${relative(root, file).replaceAll('\\', '/')}: ${message}`)
-
-const linkPattern = /\[[^\]]*\]\(([^)]+)\)/g
-
-function relativeTargets(text) {
-  const targets = []
-  for (const match of text.matchAll(linkPattern)) {
-    const target = match[1].trim().replace(/^<|>$/g, '')
-    if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) continue
-    const path = target.split('#', 1)[0].split('?', 1)[0]
-    if (path) targets.push(path)
-  }
-  return targets
-}
+const fail = (file, message) => failures.push(`${displayPath(root, file)}: ${message}`)
 
 function filesUnder(directory) {
   const files = []
@@ -177,7 +161,8 @@ for (const skillsRoot of skillsRoots) {
     const linked = new Set()
     for (const file of files) {
       if (!file.endsWith('.md')) continue
-      for (const target of relativeTargets(readFileSync(file, 'utf8'))) {
+      for (const { path: target } of localMarkdownLinks(readFileSync(file, 'utf8'))) {
+        if (target === '') continue
         linkCount += 1
         let path
         try {
@@ -202,7 +187,7 @@ for (const skillsRoot of skillsRoots) {
       for (const reference of filesUnder(referencesDirectory).sort()) {
         referenceCount += 1
         if (!linked.has(reference)) {
-          fail(skillFile, `reference is not linked here: ${relative(skillDirectory, reference).replaceAll('\\', '/')}`)
+          fail(skillFile, `reference is not linked here: ${displayPath(skillDirectory, reference)}`)
         }
       }
     }

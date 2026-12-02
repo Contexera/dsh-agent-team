@@ -7,7 +7,6 @@ import { spawn } from 'node:child_process'
 import { harnessDir } from './harness-dir.mjs'
 import { assertScreenshotEvidence, readScreenshots } from './browser-evidence.mjs'
 import {
-  LANE_ALIASES,
   aggregateTestSummaries,
   allowsPhaseMarker,
   buildSummary,
@@ -20,11 +19,8 @@ import {
 } from './browser-runner.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const harness = harnessDir
 const chrome = process.env.CHROME_PATH ?? '/usr/bin/google-chrome'
-// The webhook entry listens on its own port. This lane never needs a fixed one — no
-// scenario posts to it from outside — so it takes an ephemeral port instead of
-// fighting a running `dsh web` instance, or the previous scenario, for the default.
+// No scenario sends external webhooks; an ephemeral port avoids fighting a running dsh web.
 process.env.DSH_TEAM_WEBHOOK_PORT = process.env.DSH_TEAM_WEBHOOK_PORT ?? '0'
 const artifacts = join(root, 'artifacts', 'browser')
 const summaryPath = join(artifacts, 'summary.json')
@@ -41,14 +37,13 @@ const catalogText = await readFile(join(root, 'docs', 'development', 'e2e-lanes.
 const contracts = parseLaneContracts(catalogText)
 
 if (list) {
-  console.log(formatLaneList(deep ? allE2eFiles : actualE2eFiles, contracts, LANE_ALIASES))
+  console.log(formatLaneList(deep ? allE2eFiles : actualE2eFiles, contracts))
   process.exit(0)
 }
 
 const { matchedE2eFiles, selectedLanes } = resolveLanes({
   allE2eFiles,
   fileFilters,
-  aliases: LANE_ALIASES,
   contracts,
 })
 const scenarios = ['support.ts', ...matchedE2eFiles]
@@ -76,7 +71,7 @@ const vitestReportFiles = []
 const quote = value => value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")
 
 const run = (command, args, cwd, env = process.env) => new Promise((resolveRun, reject) => {
-  // Windows: bare-name pnpm shim spawns fail (.cmd ENOENT, and Node 22+ refuses shell-less .cmd spawns), so go through cmd.exe with the argument string quoted.
+  // Node can't spawn Windows .cmd shims directly.
   const child = process.platform === 'win32'
     ? spawn(`${command} ${args.join(' ')}`, { cwd, stdio: 'inherit', env, shell: true })
     : spawn(command, args, { cwd, stdio: 'inherit', env })
@@ -142,156 +137,168 @@ const readJsonIfPresent = async path => {
   }
 }
 
-const phases = {}
-const rendered = []
-const renderedByScenario = new Map()
-let currentPhase = 'preflight'
-let failedPhase = null
-let environmentBlocker = null
-let screenshots = 0
-let testsSummary = null
-let runError = null
-let failedBatch = null
-const batchSummaries = []
-
-try {
-  // Clear artifacts once before the run, then recreate directory for summary.json.
-  await rm(artifacts, { recursive: true, force: true })
-  await mkdir(artifacts, { recursive: true })
-
-  const preflightStart = Date.now()
-  try {
-    await access(join(harness, 'apps/web/dist/index.html'), constants.R_OK)
-  } catch (error) {
-    environmentBlocker = `Missing built Harness web app at ${join(harness, 'apps/web/dist/index.html')}`
-    throw error
+async function checkPreflight(state) {
+  const webApp = join(harnessDir, 'apps/web/dist/index.html')
+  for (const [path, permission, blocker] of [
+    [webApp, constants.R_OK, `Missing built Harness web app at ${webApp}`],
+    [chrome, constants.X_OK, `Missing executable Chrome at ${chrome} (set CHROME_PATH if installed elsewhere)`],
+  ]) {
+    try {
+      await access(path, permission)
+    } catch (error) {
+      state.environmentBlocker = blocker
+      throw error
+    }
   }
-  try {
-    await access(chrome, constants.X_OK)
-  } catch (error) {
-    environmentBlocker = `Missing executable Chrome at ${chrome} (set CHROME_PATH if installed elsewhere)`
-    throw error
-  }
-  phases.preflight = Date.now() - preflightStart
+}
 
-  currentPhase = 'staging'
-  const stagingStart = Date.now()
+async function stageScenarios(rendered) {
   await stageBundleTemplate()
   for (const scenario of scenarios) {
     const template = await readFile(join(sourceDir, scenario), 'utf8')
-    const target = join(harness, 'apps/web', 'tests', scenario === 'support.ts' ? '__external-agent-team-support.ts' : `__external-agent-team-${scenario}`)
+    const name = scenario === 'support.ts' ? '__external-agent-team-support.ts' : `__external-agent-team-${scenario}`
+    const target = join(harnessDir, 'apps/web', 'tests', name)
     await writeFile(target, template
       .replaceAll('__TEAM_ROOT__', quote(root))
       .replaceAll('__BUNDLE_TEMPLATE__', quote(bundleTemplate))
       .replaceAll('__CHROME__', quote(chrome)))
-    // Every rendered file is removed again, support included: a leftover in the
-    // Harness checkout is a stray untracked file in a repository this bundle
-    // must not modify.
-    rendered.push(target)
-    renderedByScenario.set(scenario, target)
+    // Keep each completed write even if staging later fails; the fixture lives in Harness.
+    rendered.set(scenario, target)
   }
+}
+
+async function runBatches(rendered, state) {
+  for (const batch of laneBatches) {
+    const startedAt = Date.now()
+    const reportFile = join(temporary, `vitest-report-${batch.name}.json`)
+    vitestReportFiles.push(reportFile)
+    const files = batch.lanes
+      .map(lane => rendered.get(lane.file).slice(harnessDir.length + 1).replaceAll('\\', '/'))
+    const flags = [...vitestFlags, ...batch.vitestFlags]
+    const env = { ...process.env }
+    await rm(phaseFile, { force: true })
+    // Parallel files would race to write the same scenario phase marker.
+    if (allowsPhaseMarker(flags)) env.DSH_E2E_PHASE_FILE = phaseFile
+    else delete env.DSH_E2E_PHASE_FILE
+
+    let status = 'passed'
+    try {
+      await runPnpm([
+        'exec', 'vitest', 'run', '--config', 'vitest.web.config.ts', ...files,
+        '--reporter=verbose', '--reporter=json', `--outputFile.json=${reportFile}`, ...flags,
+      ], harnessDir, env)
+    } catch (error) {
+      status = 'failed'
+      state.failedBatch = batch.name
+      throw error
+    } finally {
+      state.batches.push({
+        name: batch.name, status, durationMs: Date.now() - startedAt, lanes: batch.lanes.map(lane => lane.name),
+      })
+    }
+  }
+}
+
+async function collectEvidence() {
+  if (!narrowed) {
+    const count = await assertScreenshotEvidence(artifacts, evidenceWidths)
+    console.log(`browser evidence: ${count} screenshots`)
+    return count
+  }
+
+  const hasArtifacts = await access(artifacts).then(() => true, () => false)
+  const count = hasArtifacts ? await assertScreenshotEvidence(artifacts, []) : 0
+  console.log(`browser evidence (filtered): ${count} screenshots`)
+  return count
+}
+
+async function readTestSummary() {
+  const reports = await Promise.all(vitestReportFiles.map(readJsonIfPresent))
+  return aggregateTestSummaries(reports.map(report => typeof report?.numTotalTests === 'number'
+    ? { total: report.numTotalTests, passed: report.numPassedTests ?? 0, failed: report.numFailedTests ?? 0 }
+    : null))
+}
+
+async function cleanupAndSummarize(rendered, phases, state) {
+  const startedAt = Date.now()
+  await Promise.all(Array.from(rendered.values(), path => rm(path, { force: true })))
+  const phaseMarker = await readJsonIfPresent(phaseFile)
+  const tests = await readTestSummary()
+  if (state.failedPhase === null && state.screenshots === 0) {
+    const existing = await readScreenshots(artifacts).catch(() => [])
+    state.screenshots = existing.length
+  }
+  await rm(temporary, { recursive: true, force: true })
+  phases.cleanup = Date.now() - startedAt
+
+  const { failedPhase, error } = state
+  const summary = buildSummary({
+    status: failedPhase === null ? 'passed' : 'failed',
+    mode,
+    selectedLanes,
+    phases,
+    failedPhase,
+    scenarioPhase: failedPhase === 'vitest' ? (phaseMarker?.phase ?? null) : null,
+    tests,
+    batches: state.batches,
+    screenshots: state.screenshots,
+    artifactPath: artifacts,
+    environmentBlocker: state.environmentBlocker,
+    error: error instanceof Error ? error.message : (error ? String(error) : null),
+    failedBatch: state.failedBatch,
+  })
+  await mkdir(artifacts, { recursive: true })
+  await writeFile(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8')
+  console.log(formatSummaryText(summary))
+}
+
+const rendered = new Map()
+const phases = {}
+const state = {
+  failedPhase: null,
+  failedBatch: null,
+  environmentBlocker: null,
+  screenshots: 0,
+  batches: [],
+  error: null,
+}
+let currentPhase = 'preflight'
+try {
+  // The run owns the artifact tree; clearing per batch would erase earlier evidence.
+  await rm(artifacts, { recursive: true, force: true })
+  await mkdir(artifacts, { recursive: true })
+
+  const preflightStart = Date.now()
+  await checkPreflight(state)
+  phases.preflight = Date.now() - preflightStart
+
+  currentPhase = 'staging'
+  const stagingStart = Date.now()
+  await stageScenarios(rendered)
   phases.staging = Date.now() - stagingStart
 
   currentPhase = 'vitest'
   const vitestStart = Date.now()
   try {
-    for (const batch of laneBatches) {
-      const batchStartedAt = Date.now()
-      const reportFile = join(temporary, `vitest-report-${batch.name}.json`)
-      vitestReportFiles.push(reportFile)
-      const files = batch.lanes
-        .map(lane => renderedByScenario.get(lane.file))
-        .filter(path => typeof path === 'string')
-        .map(path => path.slice(harness.length + 1).replaceAll('\\', '/'))
-      const batchEnv = { ...process.env }
-      await rm(phaseFile, { force: true })
-      if (allowsPhaseMarker([...vitestFlags, ...batch.vitestFlags])) {
-        batchEnv.DSH_E2E_PHASE_FILE = phaseFile
-      } else {
-        delete batchEnv.DSH_E2E_PHASE_FILE
-      }
-      try {
-        await runPnpm(['exec', 'vitest', 'run', '--config', 'vitest.web.config.ts',
-          ...files,
-          '--reporter=verbose', '--reporter=json', `--outputFile.json=${reportFile}`,
-          ...vitestFlags, ...batch.vitestFlags],
-        harness,
-        batchEnv)
-        batchSummaries.push({ name: batch.name, status: 'passed', durationMs: Date.now() - batchStartedAt, lanes: batch.lanes.map(lane => lane.name) })
-      } catch (error) {
-        failedBatch = batch.name
-        batchSummaries.push({ name: batch.name, status: 'failed', durationMs: Date.now() - batchStartedAt, lanes: batch.lanes.map(lane => lane.name) })
-        throw error
-      }
-    }
+    await runBatches(rendered, state)
   } finally {
     phases.vitest = Date.now() - vitestStart
   }
 
   currentPhase = 'evidence'
   const evidenceStart = Date.now()
-  if (!narrowed) {
-    screenshots = await assertScreenshotEvidence(artifacts, evidenceWidths)
-    console.log(`browser evidence: ${screenshots} screenshots`)
-  } else {
-    const hasArtifacts = await access(artifacts).then(() => true, () => false)
-    screenshots = hasArtifacts ? await assertScreenshotEvidence(artifacts, []) : 0
-    console.log(`browser evidence (filtered): ${screenshots} screenshots`)
-  }
+  state.screenshots = await collectEvidence()
   phases.evidence = Date.now() - evidenceStart
 } catch (error) {
-  failedPhase = currentPhase
-  runError = error
+  state.failedPhase = currentPhase
+  state.error = error
 } finally {
-  const cleanupStart = Date.now()
   try {
-    await Promise.all(rendered.map(path => rm(path, { force: true })))
-    const phaseMarker = await readJsonIfPresent(phaseFile)
-    const vitestReports = await Promise.all(vitestReportFiles.map(readJsonIfPresent))
-    testsSummary = aggregateTestSummaries(vitestReports.map(vitestReport => (
-      vitestReport && typeof vitestReport.numTotalTests === 'number'
-        ? {
-            total: vitestReport.numTotalTests,
-            passed: vitestReport.numPassedTests ?? 0,
-            failed: vitestReport.numFailedTests ?? 0,
-          }
-        : null
-    )))
-    if (failedPhase === null && screenshots === 0) {
-      const existing = await readScreenshots(artifacts).catch(() => [])
-      screenshots = existing.length
-    }
-    await rm(temporary, { recursive: true, force: true })
-    phases.cleanup = Date.now() - cleanupStart
-
-    const summary = buildSummary({
-      status: failedPhase === null ? 'passed' : 'failed',
-      mode,
-      selectedLanes,
-      phases,
-      failedPhase,
-      scenarioPhase: failedPhase === 'vitest' ? (phaseMarker?.phase ?? null) : null,
-      tests: testsSummary,
-      batches: batchSummaries,
-      screenshots,
-      artifactPath: artifacts,
-      environmentBlocker,
-      error: runError instanceof Error ? runError.message : (runError ? String(runError) : null),
-      failedBatch,
-    })
-    await mkdir(artifacts, { recursive: true })
-    await writeFile(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8')
-    console.log(formatSummaryText(summary))
-  } catch (cleanupError) {
-    if (runError === null) {
-      failedPhase = 'cleanup'
-      runError = cleanupError
-    } else {
-      console.error('Cleanup error:', cleanupError)
-    }
+    await cleanupAndSummarize(rendered, phases, state)
+  } catch (error) {
+    if (state.error === null) state.error = error
+    else console.error('Cleanup error:', error)
   }
 }
 
-if (runError !== null) {
-  throw runError
-}
+if (state.error !== null) throw state.error

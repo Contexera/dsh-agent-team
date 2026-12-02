@@ -1,16 +1,3 @@
-// Single source of truth for which sibling deepseek-harness checkout this repository's scripts, tests,
-// and generated facades resolve against.
-//
-// Resolution order:
-//   1. DSH_HARNESS_DIR: certification runs point this at an isolated checkout at the candidate tag
-//      (see docs/dsh-release-compatibility.md).
-//   2. `.generated-harness` marker: scripts/sync-paths.mjs writes the checkout it generated the tsconfig
-//      facades against, so the vitest harness project cannot silently split from the facades.
-//   3. Default `deepseek-harness`, the daily sibling checkout tracking the latest certified release. The
-//      name is the contract: scripts, generated facades, and the documented sandbox setup rely on it.
-//
-// A resolved directory that does not exist fails fast, listing the sibling checkouts that ARE present,
-// instead of surfacing later as a misleading runtime error (a stale cordis bundle, "Cannot find module 'zod'").
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,15 +7,14 @@ const DEFAULT_HARNESS_NAME = 'deepseek-harness'
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const markerPath = join(projectRoot, '.generated-harness')
 
-/** The checkout name sync-paths generated the current tsconfig facades against, when the marker exists. */
+// Reuse the facade's checkout after certification even when the override is unset.
 const generatedName = existsSync(markerPath) ? readFileSync(markerPath, 'utf8').trim() : ''
 
-/** Name of the harness checkout directory (env override > generated marker > the default contract name). */
 export const harnessName = process.env.DSH_HARNESS_DIR?.trim() || generatedName || DEFAULT_HARNESS_NAME
+export const harnessDir = resolve(projectRoot, '..', harnessName)
 
-const harnessRoot = resolve(projectRoot, '..', harnessName)
-
-if (!existsSync(harnessRoot) || !statSync(harnessRoot).isDirectory()) {
+// Fail here instead of letting the wrong checkout surface as a missing build or module.
+if (!existsSync(harnessDir) || !statSync(harnessDir).isDirectory()) {
   const siblings = readdirSync(join(projectRoot, '..'), { withFileTypes: true })
     .filter(entry => entry.isDirectory()
       && entry.name !== 'dsh-agent-team'
@@ -47,6 +33,3 @@ if (!existsSync(harnessRoot) || !statSync(harnessRoot).isDirectory()) {
     + ` or unset DSH_HARNESS_DIR / remove .generated-harness to fall back to the daily sibling.`,
   )
 }
-
-/** Absolute path of the harness checkout every consumer must resolve against. */
-export const harnessDir = harnessRoot

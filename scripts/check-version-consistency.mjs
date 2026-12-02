@@ -7,10 +7,9 @@
 // Excluded: CHANGELOG, `.scratch/`, the compatibility doc's history paragraphs (only its baseline sentence is read), and the vendored sqlite fork pin (intentionally off-baseline).
 // Runs standalone: `npm run check:versions` (also part of `npm test`); `--root <dir>` checks another tree.
 import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
+import { repositoryRoot } from './gate-paths.mjs'
 
-const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const argvRoot = argvValue('--root')
 const root = argvRoot ? resolve(argvRoot) : repositoryRoot
 

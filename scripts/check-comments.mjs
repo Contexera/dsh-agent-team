@@ -47,10 +47,8 @@
  *   not ours to condense or rewrite (see the sync procedure in its file header).
  */
 import { readFile, readdir } from 'node:fs/promises'
-import { dirname, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+import { join, relative } from 'node:path'
+import { repositoryRoot as root } from './gate-paths.mjs'
 
 const EXCLUDED_DIRECTORY = 'vendor'
 

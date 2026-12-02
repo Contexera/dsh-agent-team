@@ -8,7 +8,7 @@ Host 测试、类型检查和构建都需要相邻的 `../deepseek-harness`。�
 
 Node 和 Corepack 需满足已认证 Harness 的 manifest 要求。首次配置按以下顺序操作：
 
-1. 将 Harness 克隆到相邻的 `../deepseek-harness`，检出最新认证标签，当前是 `dsh-v0.2.2-rc.2`。执行 `corepack enable pnpm` 启用 shim，因为 Harness 构建脚本会直接调用 `pnpm`。Corepack 按各仓库的 `packageManager` 选择版本，两个版本不必相同。
+1. 将 Harness 克隆到相邻的 `../deepseek-harness`，检出最新认证标签，当前是 `dsh-v0.2.2-rc.2`。执行 `corepack enable pnpm` 启用 shim，因为 Harness 构建脚本会直接调用 `pnpm`。在正在操作的仓库里运行 Corepack；它会读取该仓库的 `packageManager` 版本，而不是相邻仓库的版本。
 2. 在 Harness 目录执行 `corepack pnpm install`、`corepack pnpm build:lib` 和 `corepack pnpm build:native-system`。Team 直接运行 Vitest，不会调用 Harness 的测试脚本来构建原生扩展。原生构建使用 `--host-addon-only`，会跳过不支持的平台。要跑浏览器测试或任一预览，再执行 `corepack pnpm build:web`。
 3. 在 Team 仓库执行 `corepack pnpm install`。不要用 `npm install`，它可能破坏 pnpm 的链接。若遇到 `ERR_PNPM_IGNORED_BUILDS`，审查依赖的构建脚本，在引入依赖的同一次改动中用 `pnpm-workspace.yaml` 的 `allowBuilds` 明确允许或禁止。
 4. 仍在 Team 仓库执行 `node scripts/link-harness-packages.mjs` 和 `npm run build`。这些链接和构建后的导出不只供 TypeScript 使用；Host 测试也从仓库根目录解析 preset。

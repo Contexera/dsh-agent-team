@@ -10,9 +10,7 @@
 // in the scratch rules; the overview must cover every work item of its month.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+import { repositoryRoot as root } from './gate-paths.mjs'
 const scratch = join(root, '.scratch')
 const archive = join(scratch, 'archive')
 const indexFile = join(scratch, 'README.md')
