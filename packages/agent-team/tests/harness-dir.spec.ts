@@ -1,106 +1,105 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { execFileSync } from 'node:child_process'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { spawnSync } from 'node:child_process'
+import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 
-// scripts/harness-dir.mjs is the single source of truth for the sibling
-// harness checkout. It runs at import time, so each case exercises it in a
-// fresh node process with a controlled environment.
-const run = (env: Record<string, string | undefined>): { stdout: string; stderr: string } => {
-  const environment = { ...process.env, ...Object.fromEntries(Object.entries(env).map(([key, value]) => [key, value ?? ''])) }
-  for (const key of Object.keys(env)) if (env[key] === undefined) delete environment[key]
-  try {
-    const stdout = execFileSync(process.execPath, ['-e', "import('./scripts/harness-dir.mjs').then(m => console.log(m.harnessName + ' ' + m.harnessDir))"], {
-      cwd: process.cwd(),
-      env: environment,
-      encoding: 'utf8',
-      // Pin stdio: execFileSync otherwise forwards a failing child's stderr to
-      // this process, dumping the expected failure text into the runner log.
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
-    return { stdout, stderr: '' }
-  } catch (error) {
-    const failure = error as { stdout?: string; stderr?: string }
-    return { stdout: failure.stdout ?? '', stderr: failure.stderr ?? '' }
+const scripts = fileURLToPath(new URL('../../../scripts/', import.meta.url))
+let root: string
+let project: string
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'harness-dir-')))
+  project = join(root, 'repo')
+  const target = join(project, 'scripts')
+  await mkdir(target, { recursive: true })
+  for (const script of ['harness-dir.mjs', 'link-harness-packages.mjs']) {
+    await copyFile(join(scripts, script), join(target, script))
   }
+})
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+const run = (args: string[], override?: string) => {
+  const env = { ...process.env }
+  delete env.DSH_HARNESS_DIR
+  if (override !== undefined) env.DSH_HARNESS_DIR = override
+  return spawnSync(process.execPath, args, { cwd: project, env, encoding: 'utf8' })
 }
 
-describe('harness checkout pointer', () => {
-  it('resolves the daily sibling by default with no env and no marker', () => {
-    // The repository carries no .generated-harness in git; a clean checkout
-    // resolves the documented default name.
-    const result = run({ DSH_HARNESS_DIR: undefined })
-    expect(result.stdout).toContain('deepseek-harness')
-    expect(result.stderr).toBe('')
-  })
+const resolveHarness = (override?: string) => run([
+  '--input-type=module',
+  '-e',
+  "import { harnessName, harnessDir } from './scripts/harness-dir.mjs'; console.log(JSON.stringify([harnessName, harnessDir]))",
+], override)
 
-  it('fails fast with actionable guidance when the env override names a missing checkout', () => {
-    const result = run({ DSH_HARNESS_DIR: 'deepseek-harness-does-not-exist' })
-    expect(result.stderr).toContain('deepseek-harness-does-not-exist')
-    // The error must point at the fix instead of surfacing as a far-away
-    // runtime symptom: it names the daily default, lists the harness
-    // checkouts that do exist, and references the compatibility doc. The
-    // daily sibling is the stable listing anchor; cert copies come and go.
-    expect(result.stderr).toContain('deepseek-harness')
-    expect(result.stderr).toContain('Harness checkouts that DO exist as siblings')
-    expect(result.stderr).toContain('docs/dsh-release-compatibility.md')
-  })
+it('resolves the daily sibling with no marker or override', async () => {
+  const path = join(root, 'deepseek-harness')
+  await mkdir(path)
+  const result = resolveHarness()
+  expect(result.status, result.stderr).toBe(0)
+  expect(JSON.parse(result.stdout)).toEqual(['deepseek-harness', path])
+})
 
-  describe('generated marker precedence', () => {
-    const roots: string[] = []
-    afterEach(async () => {
-      await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
-    })
+it('trims the generated marker, uses it for a blank override, and prefers a nonblank override', async () => {
+  const marked = join(root, 'marked-harness')
+  const explicit = join(root, 'explicit-harness')
+  await Promise.all([
+    mkdir(marked),
+    mkdir(explicit),
+    writeFile(join(project, '.generated-harness'), ' marked-harness\r\n'),
+  ])
 
-    // The marker is read at import time against the script's own project
-    // root, so each case runs a copy from a throwaway root with hand-built
-    // sibling checkouts instead of touching the repo's untracked marker
-    // while parallel workers resolve their imports.
-    const runIsolated = async (options: { marker?: string; checkouts?: readonly string[]; env?: Record<string, string> }) => {
-      const root = await mkdtemp(join(tmpdir(), 'harness-dir-'))
-      roots.push(root)
-      const projectRoot = join(root, 'repo')
-      await mkdir(join(projectRoot, 'scripts'), { recursive: true })
-      await copyFile(join(process.cwd(), 'scripts', 'harness-dir.mjs'), join(projectRoot, 'scripts', 'harness-dir.mjs'))
-      for (const name of options.checkouts ?? []) await mkdir(join(root, name))
-      if (options.marker !== undefined) await writeFile(join(projectRoot, '.generated-harness'), options.marker)
-      const environment: Record<string, string> = { PATH: process.env.PATH ?? '' }
-      for (const [key, value] of Object.entries(options.env ?? {})) environment[key] = value
-      // A file URL survives the -e string literal on every platform; a raw
-      // Windows path's backslashes would be read as escapes.
-      const scriptUrl = pathToFileURL(join(projectRoot, 'scripts', 'harness-dir.mjs')).href
-      try {
-        const stdout = execFileSync(process.execPath, ['-e', `import(${JSON.stringify(scriptUrl)}).then(m => console.log(m.harnessName))`], {
-          env: environment,
-          encoding: 'utf8',
-          stdio: ['pipe', 'pipe', 'pipe'],
-        })
-        return { stdout, stderr: '' }
-      } catch (error) {
-        const failure = error as { stdout?: string; stderr?: string }
-        return { stdout: failure.stdout ?? '', stderr: failure.stderr ?? '' }
-      }
-    }
+  for (const [override, expected] of [['   ', ['marked-harness', marked]], [' explicit-harness ', ['explicit-harness', explicit]]] as const) {
+    const result = resolveHarness(override)
+    expect(result.status, result.stderr).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual(expected)
+  }
+})
 
-    it('resolves the checkout the marker names before the daily default', async () => {
-      const result = await runIsolated({ marker: 'checkout-from-marker', checkouts: ['checkout-from-marker'] })
-      expect(result.stdout).toContain('checkout-from-marker')
-    })
+it('does not fall back when the selected checkout does not exist', async () => {
+  const daily = join(root, 'deepseek-harness')
+  await mkdir(daily)
+  await writeFile(join(daily, 'tsconfig.base.json'), '{}')
+  await writeFile(join(project, '.generated-harness'), 'missing-marker-checkout')
 
-    it('prefers the env override over a marker naming an existing checkout', async () => {
-      const result = await runIsolated({
-        marker: 'checkout-from-marker', checkouts: ['checkout-from-marker'],
-        env: { DSH_HARNESS_DIR: 'checkout-from-env-missing' },
-      })
-      expect(result.stderr).toContain('DSH_HARNESS_DIR points the harness resolution')
-      expect(result.stderr).toContain('checkout-from-env-missing')
-    })
+  const fromMarker = resolveHarness()
+  expect(fromMarker.status).toBe(1)
+  expect(fromMarker.stderr).toContain("The tsconfig facades were generated against 'missing-marker-checkout'")
+  expect(fromMarker.stderr).toContain('Harness checkouts that DO exist as siblings: deepseek-harness.')
+  expect(fromMarker.stderr).toContain('docs/dsh-release-compatibility.md')
 
-    it('fails fast when the marker names a checkout that no longer exists', async () => {
-      const result = await runIsolated({ marker: 'checkout-from-marker-missing' })
-      expect(result.stderr).toContain("The tsconfig facades were generated against 'checkout-from-marker-missing'")
-    })
-  })
+  const fromEnv = resolveHarness('missing-env-checkout')
+  expect(fromEnv.status).toBe(1)
+  expect(fromEnv.stderr).toContain("DSH_HARNESS_DIR points the harness resolution at 'missing-env-checkout'")
+})
+
+it('links workspace and vendor packages, repairs a moved package, and preserves healthy links', async () => {
+  const harness = join(root, 'deepseek-harness')
+  const workspace = join(harness, 'packages', 'core', 'agent-before')
+  const moved = join(harness, 'packages', 'core', 'agent-after')
+  const vendor = join(harness, 'vendor', 'cordis')
+  const install = async (path: string, name: string) => {
+    await mkdir(path, { recursive: true })
+    await writeFile(join(path, 'package.json'), JSON.stringify({ name }))
+  }
+  await install(workspace, '@deepseek-ai/dsh-agent')
+  await install(vendor, '@deepseek-ai/cordis')
+  const runLinker = () => run(['scripts/link-harness-packages.mjs'])
+  const agentLink = join(project, 'node_modules', '@deepseek-ai', 'dsh-agent')
+  const first = runLinker()
+  expect(first.status, first.stderr).toBe(0)
+  expect(await realpath(agentLink)).toBe(await realpath(workspace))
+
+  await rm(workspace, { recursive: true })
+  await install(moved, '@deepseek-ai/dsh-agent')
+  const second = runLinker()
+  expect(second.status, second.stderr).toBe(0)
+  expect(second.stdout).toContain('linked 1 sibling packages')
+  expect(await realpath(agentLink)).toBe(await realpath(moved))
+  expect(await realpath(join(dirname(agentLink), 'cordis'))).toBe(await realpath(vendor))
+  expect(await realpath(join(project, 'node_modules', '@contexera', 'dsh-agent-team'))).toBe(await realpath(project))
 })

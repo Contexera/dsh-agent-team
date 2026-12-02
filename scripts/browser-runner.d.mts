@@ -1,5 +1,4 @@
 export declare const LANE_ALIASES: ReadonlyMap<string, string>
-export declare const SERIAL_LANES: ReadonlySet<string>
 
 export interface ParsedRunnerArgs {
   readonly list: boolean

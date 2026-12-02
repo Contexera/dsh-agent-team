@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { LANE_ALIASES, laneNameFromFile } from './browser-runner.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const e2eDir = join(root, 'scripts', 'e2e')
@@ -13,7 +14,7 @@ const failures = []
 const actualFiles = readdirSync(e2eDir)
   .filter(name => name.endsWith('.e2e.ts'))
   .sort()
-const actualLanes = new Set(actualFiles.map(name => name.slice(0, -'.e2e.ts'.length)))
+const actualLanes = new Set(actualFiles.map(laneNameFromFile))
 
 const extractBacktickedE2eRefs = text => [...text.matchAll(/`(?:scripts\/e2e\/)?([a-z0-9-]+)\.e2e\.ts`/g)].map(match => match[1])
 
@@ -41,21 +42,15 @@ if (enCatalog.referenced.size !== zhCatalog.referenced.size
   failures.push('e2e-lanes.md and e2e-lanes.zh.md do not cover the exact same set of lanes')
 }
 
-const runnerHelperPath = join(root, 'scripts', 'browser-runner.mjs')
-const runnerText = readFileSync(runnerHelperPath, 'utf8')
-const aliasBlockMatch = runnerText.match(/const LANE_ALIASES = new Map\(\[([\s\S]*?)\]\)/)
-if (aliasBlockMatch) {
-  const aliasPairs = [...aliasBlockMatch[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)]
-  for (const [, alias, target] of aliasPairs) {
-    if (!actualLanes.has(target)) {
-      failures.push(`scripts/run-browser-test.mjs: laneAliases target '${target}' (from '${alias}') does not exist in scripts/e2e/`)
-    }
-    if (!enCatalog.text.includes(`\`${alias}\``)) {
-      failures.push(`docs/development/e2e-lanes.md: missing documented alias '${alias}' -> '${target}'`)
-    }
-    if (!zhCatalog.text.includes(`\`${alias}\``)) {
-      failures.push(`docs/development/e2e-lanes.zh.md: missing documented alias '${alias}' -> '${target}'`)
-    }
+for (const [alias, target] of LANE_ALIASES) {
+  if (!actualLanes.has(target)) {
+    failures.push(`scripts/browser-runner.mjs: laneAliases target '${target}' (from '${alias}') does not exist in scripts/e2e/`)
+  }
+  if (!enCatalog.text.includes(`\`${alias}\``)) {
+    failures.push(`docs/development/e2e-lanes.md: missing documented alias '${alias}' -> '${target}'`)
+  }
+  if (!zhCatalog.text.includes(`\`${alias}\``)) {
+    failures.push(`docs/development/e2e-lanes.zh.md: missing documented alias '${alias}' -> '${target}'`)
   }
 }
 

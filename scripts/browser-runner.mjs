@@ -2,8 +2,8 @@ export const LANE_ALIASES = new Map([
   ['team-settings-nav-icon', 'team-settings-and-tools'],
 ])
 
-/** These lanes hold the largest stateful journeys and stay out of the parallel batch. */
-export const SERIAL_LANES = new Set(['team-journey', 'team-journey-deep', 'team-manager'])
+// The largest stateful journeys can starve the lighter lanes in a parallel batch.
+const SERIAL_LANES = new Set(['team-journey', 'team-journey-deep', 'team-manager'])
 
 const VALUE_FLAGS = new Set([
   '-t',
@@ -36,7 +36,7 @@ export function parseRunnerArgs(rawArgs) {
     }
     if (argument.startsWith('-')) {
       vitestFlags.push(argument)
-      if (VALUE_FLAGS.has(argument) && !argument.includes('=') && index + 1 < rawArgs.length) {
+      if (VALUE_FLAGS.has(argument) && index + 1 < rawArgs.length) {
         index += 1
         vitestFlags.push(rawArgs[index])
       }
@@ -176,15 +176,19 @@ export function buildSummary({
   failedBatch = null,
 }) {
   const totalMs = Object.values(phases).reduce((sum, ms) => sum + (typeof ms === 'number' ? ms : 0), 0)
-  const needsFullAcceptance = mode === 'targeted'
   const laneNames = selectedLanes.map(lane => lane.name)
-  const nextAction = status === 'passed'
-    ? (needsFullAcceptance
+  const needsFullAcceptance = mode === 'targeted'
+  let nextAction
+  if (status === 'passed') {
+    nextAction = needsFullAcceptance
       ? 'Targeted lane passed; run unfiltered `npm run test:browser` before concluding assembled-Web changes.'
-      : 'Full browser acceptance passed.')
-    : environmentBlocker !== null
-      ? `Resolve environment blocker (${environmentBlocker}) and rerun ${mode === 'targeted' ? `npm run test:browser -- ${laneNames.join(' ')}` : 'npm run test:browser'}.`
-      : `Inspect failure in phase '${failedPhase ?? 'unknown'}'${scenarioPhase ? ` (${scenarioPhase})` : ''} and rerun: npm run test:browser -- ${laneNames.join(' ')}`
+      : 'Full browser acceptance passed.'
+  } else {
+    const targetedCommand = `npm run test:browser -- ${laneNames.join(' ')}`
+    nextAction = environmentBlocker !== null
+      ? `Resolve environment blocker (${environmentBlocker}) and rerun ${needsFullAcceptance ? targetedCommand : 'npm run test:browser'}.`
+      : `Inspect failure in phase '${failedPhase ?? 'unknown'}'${scenarioPhase ? ` (${scenarioPhase})` : ''} and rerun: ${targetedCommand}`
+  }
 
   return {
     status,

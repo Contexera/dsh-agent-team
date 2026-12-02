@@ -4,10 +4,9 @@
 // Runs standalone (no Harness checkout): `npm run check:docs`, also part of `npm test`.
 // `--root <dir>` checks another tree; `--budgets` prints the longest-block table instead of deciding.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+import { basename, dirname, join, resolve } from 'node:path'
+import { displayPath, rootFromFlag } from './gate-paths.mjs'
+import { localMarkdownLinks } from './gate-markdown.mjs'
 
 // AGENTS.md files are single-language by rule (docs/AGENTS.md), so they are not
 // part of the pairing check; everything else under docs/ is a maintained doc.
@@ -87,13 +86,12 @@ const BLOCK_CHARACTER_CEILINGS = {
 }
 
 const args = process.argv.slice(2)
-const rootFlag = args.indexOf('--root')
-const root = rootFlag === -1 ? repositoryRoot : resolve(args[rootFlag + 1] ?? '.')
+const root = rootFromFlag(args)
 const docsDirectory = join(root, 'docs')
 const budgetsOnly = args.includes('--budgets')
 
 const failures = []
-const fail = (file, message) => failures.push(`${relative(root, file).replaceAll('\\', '/')}: ${message}`)
+const fail = (file, message) => failures.push(`${displayPath(root, file)}: ${message}`)
 
 function markdownFiles(directory) {
   const files = []
@@ -105,24 +103,7 @@ function markdownFiles(directory) {
   return files
 }
 
-const linkPattern = /\[[^\]]*\]\(([^)]+)\)/g
-
-// Relative targets only: external URLs and other schemes are out of scope for a
-// repository-local resolution check. A target's fragment is kept apart from its
-// path — an empty path means a same-file anchor such as `#budgets`.
-function linkTargets(text) {
-  const targets = []
-  for (const match of text.matchAll(linkPattern)) {
-    const raw = match[1].trim().replace(/^<|>$/g, '')
-    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) continue
-    const hash = raw.indexOf('#')
-    const path = (hash === -1 ? raw : raw.slice(0, hash)).split('?', 1)[0]
-    targets.push({ path, fragment: hash === -1 ? null : raw.slice(hash + 1) })
-  }
-  return targets
-}
-
-const relativeTargets = text => linkTargets(text).map(target => target.path).filter(Boolean)
+const relativeTargets = text => [...localMarkdownLinks(text)].map(target => target.path).filter(Boolean)
 
 // docs/README.zh.md links to the Chinese side of each pair; both indexes are
 // compared on the English document name they name.
@@ -155,25 +136,27 @@ const renderedHeading = line =>
     .replace(/<[^>]+>/g, '')
     .trim()
 
-// Every fragment a document exposes: each heading's slug — repeated headings
-// take GitHub's `-1`, `-2`, … suffixes — plus every explicit `<a id="…">` in
-// HTML flow. Fenced code is skipped on purpose: a `# comment` inside a shell
-// sample is not a heading, and a commented-out anchor registers nothing.
+// Neither outline nor anchors should see a heading inside a shell example.
+function* markdownFlow(text) {
+  let fenced = false
+  for (const line of text.replaceAll('\r\n', '\n').split('\n')) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) {
+      fenced = !fenced
+    } else if (!fenced) {
+      const heading = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
+      yield { line, heading: heading && { level: heading[1].length, text: renderedHeading(heading[2]) } }
+    }
+  }
+}
+
 function documentAnchors(text) {
   const anchors = new Set()
   const occurrences = new Map()
   const html = []
-  let fence = null
-  for (const line of text.replaceAll('\r\n', '\n').split('\n')) {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)
-    if (marker) {
-      fence = fence === null ? marker[1][0] : null
-      continue
-    }
-    if (fence !== null) continue
-    const heading = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line)
+  for (const { line, heading } of markdownFlow(text)) {
     if (heading) {
-      const base = githubSlug(renderedHeading(heading[1]))
+      // Duplicate headings get GitHub's `-1`, `-2`, … suffixes.
+      const base = githubSlug(heading.text)
       let slug = base
       let bump = occurrences.get(base) ?? 0
       while (anchors.has(slug)) {
@@ -192,24 +175,8 @@ function documentAnchors(text) {
   return anchors
 }
 
-// The outline a document declares: each heading's level and rendered text, in source order.
-// Fenced code is skipped (a `# comment` in a shell sample is not a heading).
-// Lists and tables are out of scope: the two languages legitimately render one rule set as bullets in one half and a table in the other.
-function documentHeadings(text) {
-  const headings = []
-  let fence = null
-  for (const line of text.replaceAll('\r\n', '\n').split('\n')) {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)
-    if (marker) {
-      fence = fence === null ? marker[1][0] : null
-      continue
-    }
-    if (fence !== null) continue
-    const heading = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
-    if (heading) headings.push({ level: heading[1].length, text: renderedHeading(heading[2]) })
-  }
-  return headings
-}
+const documentHeadings = text =>
+  [...markdownFlow(text)].flatMap(({ heading }) => heading ? [heading] : [])
 
 // The rendered blocks of a document: soft-wrapped lines join their paragraph; a list item, table cell,
 // heading, and fenced-code line are each a block. Code lines count because leaving fences out would make
@@ -325,7 +292,7 @@ for (const set of PAGE_SETS) {
   }
   const prefix = set.directory === '.' ? '' : `${set.directory}/`
   const names = set.enumerate
-    ? markdownFiles(directory).map(file => relative(directory, file).replaceAll('\\', '/')).sort()
+    ? markdownFiles(directory).map(file => displayPath(directory, file)).sort()
     : set.pages
   for (const name of names) {
     if (set.skip?.has(name)) {
@@ -405,7 +372,7 @@ function anchorsOf(file) {
   return anchors
 }
 for (const file of [...linkFiles].sort()) {
-  for (const { path, fragment } of linkTargets(readFileSync(file, 'utf8'))) {
+  for (const { path, fragment } of localMarkdownLinks(readFileSync(file, 'utf8'))) {
     if (fragment === null || fragment === '') continue
     anchorCount += 1
     let anchor
@@ -427,7 +394,7 @@ for (const file of [...linkFiles].sort()) {
 
 const actual = new Set()
 for (const file of markdownFiles(docsDirectory)) {
-  const name = relative(docsDirectory, file).replaceAll('\\', '/')
+  const name = displayPath(docsDirectory, file)
   if (!name.endsWith('.zh.md') && !NOT_INDEXED.has(name)) actual.add(name)
 }
 const rowsByIndex = new Map()

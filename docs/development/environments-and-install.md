@@ -8,7 +8,7 @@ For Host tests, type checking, and builds, keep the Team repository next to `../
 
 Use Node and Corepack that satisfy the certified Harness manifest. From a fresh environment:
 
-1. Clone Harness as the sibling `../deepseek-harness` at the latest certified tag (currently `dsh-v0.2.2-rc.2`). Enable the pnpm shim with `corepack enable pnpm`: Harness build scripts invoke bare `pnpm`. Corepack uses each repository's own `packageManager` pin; the two pins need not match.
+1. Clone Harness as the sibling `../deepseek-harness` at the latest certified tag (currently `dsh-v0.2.2-rc.2`). Enable the pnpm shim with `corepack enable pnpm`: Harness build scripts invoke bare `pnpm`. Run Corepack from the repository you are working in; it uses that checkout’s `packageManager` pin, not the sibling’s.
 2. In Harness, run `corepack pnpm install`, `corepack pnpm build:lib`, and `corepack pnpm build:native-system`. Team runs Vitest directly, so Harness's own test script will not build the native addon for Team. The native build uses `--host-addon-only` and skips unsupported platforms. For browser testing or either preview, also run `corepack pnpm build:web`.
 3. In the Team repository, run `corepack pnpm install`. Do not run `npm install`; it can disrupt pnpm's links. For `ERR_PNPM_IGNORED_BUILDS`, review the dependency's build script and record approval or denial in the same dependency change under `allowBuilds` in `pnpm-workspace.yaml`.
 4. Still in Team, run `node scripts/link-harness-packages.mjs` and `npm run build`. The links and built package exports are needed by preset resolution from the repository root, not just by TypeScript.

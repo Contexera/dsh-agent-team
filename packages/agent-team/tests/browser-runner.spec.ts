@@ -40,6 +40,13 @@ describe('browser-runner', () => {
       narrowed: true,
     })
 
+    expect(parseRunnerArgs(['--test-name-pattern=only-one', '--max-workers=2', 'team-manager']))
+      .toMatchObject({
+        fileFilters: ['team-manager'],
+        vitestFlags: ['--test-name-pattern=only-one', '--max-workers=2'],
+        narrowed: true,
+      })
+
     expect(parseRunnerArgs(['--deep'])).toEqual({
       list: false,
       deep: true,
@@ -162,6 +169,8 @@ describe('browser-runner', () => {
     expect(allowsPhaseMarker(['--fileParallelism', '--maxWorkers', '1'])).toBe(true)
     expect(allowsPhaseMarker(['--fileParallelism'])).toBe(false)
     expect(allowsPhaseMarker(['--fileParallelism', '--no-fileParallelism'])).toBe(true)
+    expect(allowsPhaseMarker(['--no-fileParallelism', '--file-parallelism=true', '--max-workers=2', '--maxWorkers', '1'])).toBe(true)
+    expect(allowsPhaseMarker(['--file-parallelism', '--max-workers=1', '--maxWorkers=2'])).toBe(false)
   })
 
   it('aggregates test counts across scheduled batches', () => {
@@ -170,5 +179,6 @@ describe('browser-runner', () => {
       null,
       { total: 17, passed: 16, failed: 1 },
     ])).toEqual({ total: 20, passed: 19, failed: 1 })
+    expect(aggregateTestSummaries([null, null])).toBeNull()
   })
 })

@@ -22,7 +22,7 @@
  * tree, which is how the fixture tests drive it.
  */
 import { readFile, readdir, stat } from 'node:fs/promises'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
@@ -111,7 +111,9 @@ for (const packageDirectory of packageDirectories) {
     scanned += 1
     for (const reference of runtimeSpecifiers(file, await readFile(file, 'utf8'))) {
       const target = resolve(dirname(file), reference.specifier)
-      if (!relative(packageDirectory, target).startsWith('..')) continue
+      const fromPackage = relative(packageDirectory, target)
+      // Only a full parent segment leaves the package; '..internal' is a name.
+      if (fromPackage !== '..' && !fromPackage.startsWith(`..${sep}`) && !isAbsolute(fromPackage)) continue
       violations.push(`${relative(root, file)}:${reference.line} imports '${reference.specifier}', which leaves ${relative(root, packageDirectory)}`)
     }
   }

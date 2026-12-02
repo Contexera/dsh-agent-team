@@ -12,6 +12,7 @@ describe('comment hygiene gate', () => {
       mkdirSync(join(root, path), { recursive: true })
     }
     copyFileSync(resolve('scripts/check-comments.mjs'), join(root, 'scripts/check-comments.mjs'))
+    copyFileSync(resolve('scripts/gate-paths.mjs'), join(root, 'scripts/gate-paths.mjs'))
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 
