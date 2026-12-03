@@ -3900,7 +3900,7 @@ export default class AgentTeam extends TypertRemoteService {
    * problem in a Session the Member no longer runs in into permanent
    * unavailability.
    */
-  private skipCarriedInput(memberId: AgentTeamMemberId, previousSessionId: SessionId, reason: 'started-generation' | 'corrupt' | 'refused', detail?: string): 0 {
+  private skipCarriedInput(memberId: AgentTeamMemberId, previousSessionId: SessionId, reason: 'started-generation' | 'corrupt' | 'missing' | 'refused', detail?: string): 0 {
     const member = this.memberLabel(memberId)
     if (reason === 'started-generation') {
       // Nothing is lost: the carried input was delivered after activation (or
@@ -3910,7 +3910,12 @@ export default class AgentTeam extends TypertRemoteService {
     }
     const fault = reason === 'corrupt'
       ? 'is corrupt'
-      : 'is refused by the session-format migration'
+      : reason === 'missing'
+        // A deleted or moved-away artifact is gone for good, exactly like
+        // corruption: refusing the Member over input nobody can recover only
+        // adds permanent unavailability to the loss.
+        ? 'no longer exists in storage'
+        : 'is refused by the session-format migration'
     this.ctx.logger.warn(`agent-team: previous Session '${previousSessionId}' holding carried input for member '${member}' ${fault}: ${detail}; skipping the replay`)
     return 0
   }
@@ -3925,6 +3930,7 @@ export default class AgentTeam extends TypertRemoteService {
     if (!previousRead.ok) {
       const failure = previousRead.failure
       if (failure.kind === 'corrupt') return this.skipCarriedInput(member.memberId, transition.previousSessionId, 'corrupt', failure.detail)
+      if (failure.kind === 'missing') return this.skipCarriedInput(member.memberId, transition.previousSessionId, 'missing', failure.detail)
       if (failure.kind === 'refused') return this.skipCarriedInput(member.memberId, transition.previousSessionId, 'refused', failure.detail)
       throw new StoredSessionReadError(`the previous Session '${transition.previousSessionId}' holding the Member's carried input is unreadable (${failure.kind}): ${failure.detail}`, failure)
     }

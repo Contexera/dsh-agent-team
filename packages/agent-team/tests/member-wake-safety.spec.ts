@@ -103,6 +103,72 @@ describe('Agent Team wake-slot swap safety (ticket 05)', () => {
     }
   })
 
+  it('activates the successor when the retired generation log no longer exists in storage', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-10-20T08:00:00Z'))
+      const adapter = new ScriptedAdapter()
+      const h = await realHarness(adapter)
+      const project = await h.human.createProject('engineering')
+      const builder = await h.human.addMember('builder', { description: 'Builds changes', projects: [project] })
+      const memberId = builder.memberId
+      const sessionId = builder.sessionId
+      adapter.enqueue(textResponse('First look done.'))
+      builder.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Take a first look.' }], source: { kind: 'user' } }))
+      await builder.waitForIdle()
+      await h.ctx.sessionPersistence.flush()
+
+      h.pressureState.bySession.set(sessionId, 130_000)
+      await vi.advanceTimersByTimeAsync(61 * 60_000)
+
+      // The swap commits, activation fails, and in the meantime someone cleans
+      // the retired log out of storage — the operator workaround for oversized
+      // artifacts. Recovery must not read it as a fatal loss: nobody can
+      // recover input from an artifact that no longer exists, so the carried
+      // input is dropped like corruption instead of bricking the Member.
+      h.presets.failingMount = true
+      const sent = await h.ctx.agentTeam.startThread({ kind: 'discussion', requestId: requestId('missing-predecessor'), workspaceId: h.workspaceId,
+        projectRef: project.projectRef, body: '@builder Please pick this up now' })
+      expect(sent.kind).toBe('committed')
+      const stranded = await vi.waitFor(() => {
+        const current = h.ctx.agentTeam.members().find(entry => entry.member.memberId === memberId)
+        if (current === undefined || current.member.sessionId === sessionId) throw new Error('swap not applied yet')
+        if (current.availability === 'active') throw new Error('activation unexpectedly succeeded')
+        return current
+      }, { timeout: 20_000 })
+      const successor = stranded.member.sessionId
+      await waitForArchive(h.ctx, sessionId)
+
+      const { rm } = await import('node:fs/promises')
+      const { join } = await import('node:path')
+      const artifact = join(h.root, 'sessions')
+      const { readdir } = await import('node:fs/promises')
+      let removed = 0
+      for (const project of await readdir(artifact)) {
+        const projectPath = join(artifact, project)
+        for (const entry of await readdir(projectPath).catch(() => [] as string[])) {
+          if (entry.includes(sessionId.slice(0, 24))) {
+            await rm(join(projectPath, entry), { recursive: true, force: true })
+            removed += 1
+          }
+        }
+      }
+      expect(removed).toBeGreaterThan(0)
+
+      h.presets.failingMount = false
+      adapter.enqueue(textResponse('Recovering without the old log.'))
+      await h.human.startDiscussion(project, '@builder Are you still there')
+
+      await vi.waitFor(() => {
+        const current = h.ctx.agentTeam.members().find(entry => entry.member.memberId === memberId)
+        if (current?.availability !== 'active') throw new Error(`member not active yet: ${current?.availability}`)
+      }, { timeout: 20_000 })
+      expect(h.ctx.agents.get(successor)).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('replays unanswered input a legacy rollover log still records into the successor', async () => {
     vi.useFakeTimers()
     try {
