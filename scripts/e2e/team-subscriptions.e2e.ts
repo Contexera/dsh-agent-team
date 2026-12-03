@@ -36,6 +36,13 @@ const laterScript = (id: string, title: string): string => [
 ].join('\n')
 
 it('reads the subscriptions a Project owner armed, and offers no write control in real Web', async () => {
+  const { page, subscriptionsTab, team, workspaceId, projectRef, seeded, tabs, consoleWatch } = await createOwnerSubscription()
+  const { card, human } = await openReadOnlySubscriptionPanel(page, subscriptionsTab, team)
+  await editAndRestoreNotifyRecipients(page, team, workspaceId, projectRef, seeded, tabs, subscriptionsTab, card, human)
+  await inspectRunHistoryAndActions(page, card, subscriptionsTab, consoleWatch)
+}, 240_000)
+
+async function createOwnerSubscription() {
   const { page, consoleWatch } = await openTeamPage()
 
   await page.getByRole('button', { name: '新建项目' }).click()
@@ -73,6 +80,14 @@ it('reads the subscriptions a Project owner armed, and offers no write control i
 
   await tabs.getByRole('tab', { name: '主对话' }).click()
   await page.getByText('创建了订阅 main 分支 CI 失败').waitFor()
+  return { page, subscriptionsTab, team, workspaceId, projectRef, seeded, tabs, consoleWatch }
+}
+
+async function openReadOnlySubscriptionPanel(
+  page: Awaited<ReturnType<typeof createOwnerSubscription>>['page'],
+  subscriptionsTab: Awaited<ReturnType<typeof createOwnerSubscription>>['subscriptionsTab'],
+  team: Awaited<ReturnType<typeof createOwnerSubscription>>['team'],
+) {
   await settleAnimations(page)
   await page.screenshot({ path: join(SUBSCRIPTION_SHOTS, 'main-stream-desktop.png'), fullPage: true })
   await subscriptionsTab.click()
@@ -94,7 +109,20 @@ it('reads the subscriptions a Project owner armed, and offers no write control i
   expect(await page.getByText(/订阅由项目负责人维护/).count()).toBe(1)
   await settleAnimations(page)
   await page.screenshot({ path: join(SUBSCRIPTION_SHOTS, 'list-desktop.png'), fullPage: true })
+  return { card, human }
+}
 
+async function editAndRestoreNotifyRecipients(
+  page: Awaited<ReturnType<typeof createOwnerSubscription>>['page'],
+  team: Awaited<ReturnType<typeof createOwnerSubscription>>['team'],
+  workspaceId: Awaited<ReturnType<typeof createOwnerSubscription>>['workspaceId'],
+  projectRef: Awaited<ReturnType<typeof createOwnerSubscription>>['projectRef'],
+  seeded: Awaited<ReturnType<typeof createOwnerSubscription>>['seeded'],
+  tabs: Awaited<ReturnType<typeof createOwnerSubscription>>['tabs'],
+  subscriptionsTab: Awaited<ReturnType<typeof createOwnerSubscription>>['subscriptionsTab'],
+  card: Awaited<ReturnType<typeof openReadOnlySubscriptionPanel>>['card'],
+  human: Awaited<ReturnType<typeof openReadOnlySubscriptionPanel>>['human'],
+) {
   const edited = await team.updateSubscription({
     requestId: 'req:seed-edit' as AgentTeamRequestId, workspaceId, projectRef,
     subscriptionRef: seeded.subscription.subscriptionRef,
@@ -136,6 +164,14 @@ it('reads the subscriptions a Project owner armed, and offers no write control i
   if (restored.kind !== 'changed') throw new Error('the Host refused the restored recipient set')
   await card.getByText(`通知 ${human}`).waitFor()
   expect(await card.getByText(/负责人/).count()).toBe(0)
+}
+
+async function inspectRunHistoryAndActions(
+  page: Awaited<ReturnType<typeof createOwnerSubscription>>['page'],
+  card: Awaited<ReturnType<typeof openReadOnlySubscriptionPanel>>['card'],
+  subscriptionsTab: Awaited<ReturnType<typeof createOwnerSubscription>>['subscriptionsTab'],
+  consoleWatch: Awaited<ReturnType<typeof createOwnerSubscription>>['consoleWatch'],
+) {
 
   await card.getByRole('button', { name: '运行记录 · main 分支 CI 失败' }).click()
   const logs = page.getByRole('dialog', { name: '运行记录 · main 分支 CI 失败' })
@@ -213,9 +249,15 @@ it('reads the subscriptions a Project owner armed, and offers no write control i
   await page.screenshot({ path: join(SUBSCRIPTION_SHOTS, 'deleted-desktop.png'), fullPage: true })
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 240_000)
+}
 
 it('reads a published subscription event as script data in one text column', async () => {
+  const { page, team, workspaceId, projectRef, seeded, token, consoleWatch } = await publishSubscriptionWebhook()
+  const { block, label, title } = await inspectPublishedEventAsText(page)
+  await deliverOnlyToCurrentRecipients(page, block, label, title, team, workspaceId, projectRef, seeded, token, consoleWatch)
+}, 240_000)
+
+async function publishSubscriptionWebhook() {
   const { page, consoleWatch } = await openTeamPage({ webhookOrigin: ORIGIN })
 
   await page.getByRole('button', { name: '新建项目' }).click()
@@ -244,6 +286,10 @@ it('reads a published subscription event as script data in one text column', asy
   if (address === undefined || !address.startsWith(`${ORIGIN}/team/hooks/`)) throw new Error(`no webhook address: ${String(address)}`)
   const token = address.slice(`${ORIGIN}/team/hooks/`.length)
   expect((await team.intakeWebhookDelivery({ token, headers: { 'x-github-event': 'push' }, body: '{"ref":"main"}' })).kind).toBe('queued')
+  return { page, team, workspaceId, projectRef, seeded, token, consoleWatch }
+}
+
+async function inspectPublishedEventAsText(page: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['page']) {
 
   const block = page.locator('[data-main-entry="subscription-event"]')
   await block.getByText('pipeline', { exact: true }).waitFor({ timeout: 30_000 })
@@ -289,6 +335,21 @@ it('reads a published subscription event as script data in one text column', asy
   const narrow = await block.boundingBox()
   expect(narrow!.x).toBeGreaterThanOrEqual(0)
   expect(narrow!.x + narrow!.width).toBeLessThanOrEqual(390)
+  return { block, label, title }
+}
+
+async function deliverOnlyToCurrentRecipients(
+  page: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['page'],
+  block: Awaited<ReturnType<typeof inspectPublishedEventAsText>>['block'],
+  label: Awaited<ReturnType<typeof inspectPublishedEventAsText>>['label'],
+  title: Awaited<ReturnType<typeof inspectPublishedEventAsText>>['title'],
+  team: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['team'],
+  workspaceId: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['workspaceId'],
+  projectRef: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['projectRef'],
+  seeded: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['seeded'],
+  token: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['token'],
+  consoleWatch: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['consoleWatch'],
+) {
   expect(await block.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
   const narrowColumns = await Promise.all([label.boundingBox(), (await title.boundingBox())])
   expect(Math.abs(narrowColumns[0]!.x - narrowColumns[1]!.x)).toBeLessThanOrEqual(1)
@@ -342,4 +403,4 @@ it('reads a published subscription event as script data in one text column', asy
   await page.screenshot({ path: join(SUBSCRIPTION_SHOTS, 'unaddressed-event-desktop.png'), fullPage: true })
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 240_000)
+}

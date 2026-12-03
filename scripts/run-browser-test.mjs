@@ -109,6 +109,9 @@ const stageBundleTemplate = async () => {
   // foreign entries.
   const { dependencies } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   const bundleModules = join(bundleTemplate, 'node_modules')
+  // The real template path is outside the Harness profile; reuse the certified checkout's package links.
+  await mkdir(bundleModules, { recursive: true })
+  await symlink(join(root, 'node_modules', '@deepseek-ai'), join(bundleModules, '@deepseek-ai'), 'junction')
   for (const name of Object.keys(dependencies)) {
     const target = join(bundleModules, ...name.split('/'))
     if (name === '@botiverse/oar') {
@@ -160,7 +163,7 @@ async function stageScenarios(rendered) {
     const target = join(harnessDir, 'apps/web', 'tests', name)
     await writeFile(target, template
       .replaceAll('__TEAM_ROOT__', quote(root))
-      .replaceAll('__BUNDLE_TEMPLATE__', quote(bundleTemplate))
+      .replace("= '__BUNDLE_TEMPLATE__'", () => `= '${quote(bundleTemplate)}'`)
       .replaceAll('__CHROME__', quote(chrome)))
     // Keep each completed write even if staging later fails; the fixture lives in Harness.
     rendered.set(scenario, target)

@@ -101,6 +101,13 @@ async function browserPage(): Promise<Page> {
 }
 
 it('configures the Team page identity from Settings in real Web', async () => {
+  const { thresholdRing, page, context, threshold, nameField, panel, nameSave, avatarPath, consoleWatch } = await openIdentitySettingsAndInspectControls()
+  await saveIdentityAndInspectNarrowLayout(page, thresholdRing, context, threshold, nameField, panel, nameSave)
+  await reconcileAvatarAcrossWindows(page, panel, avatarPath)
+  await inspectIdentityInTeamAndOrdinaryShell(page, panel, consoleWatch)
+}, 180_000)
+
+async function openIdentitySettingsAndInspectControls() {
   const { page, consoleWatch } = await openTeamPage({ stayInOrdinaryMode: true })
 
   await openSettings(page)
@@ -151,6 +158,18 @@ it('configures the Team page identity from Settings in real Web', async () => {
     }
   })
   expect(thresholdRing.focusVisible).toBe(true)
+  return { thresholdRing, page, context, threshold, nameField, panel, nameSave, avatarPath, consoleWatch }
+}
+
+async function saveIdentityAndInspectNarrowLayout(
+  page: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['page'],
+  thresholdRing: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['thresholdRing'],
+  context: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['context'],
+  threshold: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['threshold'],
+  nameField: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['nameField'],
+  panel: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['panel'],
+  nameSave: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['nameSave'],
+) {
   expect(thresholdRing.outlineStyle).not.toBe('none')
   await page.keyboard.press('Enter')
   await expect.poll(() => {
@@ -216,7 +235,13 @@ it('configures the Team page identity from Settings in real Web', async () => {
   await expect.poll(async () => await panel.locator('[data-avatar="initial"]').textContent()).toBe('A')
   expect(await panel.locator('img').count()).toBe(0)
   await page.screenshot({ path: join(UI09_SHOTS, 'team-page-undecodable-avatar.png'), fullPage: true })
+}
 
+async function reconcileAvatarAcrossWindows(
+  page: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['page'],
+  panel: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['panel'],
+  avatarPath: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['avatarPath'],
+) {
   const previousAvatar = scaffold!.ctx.agentTeam.humanProfile().avatarRef!
   const staleContext = await browser!.newContext({ viewport: { width: 1440, height: 960 }, locale: 'zh-CN' })
   const stalePage = await staleContext.newPage()
@@ -283,6 +308,13 @@ it('configures the Team page identity from Settings in real Web', async () => {
 
   await panel.locator('input[type="file"]').setInputFiles(avatarPath)
   await expect.poll(async () => await panel.locator('img').count()).toBe(1)
+}
+
+async function inspectIdentityInTeamAndOrdinaryShell(
+  page: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['page'],
+  panel: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['panel'],
+  consoleWatch: Awaited<ReturnType<typeof openIdentitySettingsAndInspectControls>>['consoleWatch'],
+) {
   await panel.getByRole('button', { name: '关闭', exact: true }).click()
 
   await page.getByRole('button', { name: '团队', exact: true }).click()
@@ -323,9 +355,17 @@ it('configures the Team page identity from Settings in real Web', async () => {
   expect(identityGeometry).toEqual({ width: 18, height: 18, radius: '50%' })
   await page.screenshot({ path: join(UI09_SHOTS, 'human-identity-in-inbox-stack.png'), fullPage: true })
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 180_000)
+}
 
 it('grants, revokes, and reconciles profile extra tools in the assembled Web surface', async () => {
+  const { choiceRing, page, firstChoice, search, second, group, first, consoleWatch } = await openExtraToolsAndInspectChoices()
+  await grantToolsAndInspectProfile(page, choiceRing, firstChoice, search, second, group, first, consoleWatch)
+  await preserveGrantWhenCatalogIsUnavailable(page, consoleWatch, first)
+  const { failed, settings, originalDescribe } = await reconcileStaleSettingsAndFailedMutations(page, first, consoleWatch)
+  await inspectToolLayoutAndReopenSettings(page, failed, first, second, settings, originalDescribe, consoleWatch)
+}, 240_000)
+
+async function openExtraToolsAndInspectChoices() {
   const { page, consoleWatch } = await openTeamPage({ stayInOrdinaryMode: true })
   await page.getByRole('button', { name: '团队', exact: true }).click()
   await page.getByRole('button', { name: '添加 Agent' }).click()
@@ -388,6 +428,19 @@ it('grants, revokes, and reconciles profile extra tools in the assembled Web sur
   expect(choiceRing?.outlineStyle).toBe('solid')
   expect(choiceRing?.outlineWidth).toBe('2px')
   expect(choiceRing?.outlineColor).toBe(choiceRing?.tokenColor)
+  return { choiceRing, page, firstChoice, search, second, group, first, consoleWatch }
+}
+
+async function grantToolsAndInspectProfile(
+  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
+  choiceRing: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['choiceRing'],
+  firstChoice: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['firstChoice'],
+  search: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['search'],
+  second: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['second'],
+  group: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['group'],
+  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
+  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
+) {
   expect(choiceRing?.outlineOffset).toBe('2px')
   await page.keyboard.press('Space')
   await expect.poll(async () => await firstChoice.isChecked()).toBe(true)
@@ -427,7 +480,13 @@ it('grants, revokes, and reconciles profile extra tools in the assembled Web sur
   await missing.group.getByRole('checkbox', { name: /pr83_unregistered_tool/ }).click()
   await missing.group.getByRole('button', { name: '保存', exact: true }).click()
   await expect.poll(() => grantedNames()).toEqual([first])
+}
 
+async function preserveGrantWhenCatalogIsUnavailable(
+  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
+  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
+  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
+) {
   const team = scaffold!.ctx.agentTeam as unknown as {
     humanProfileForClient: (...args: never[]) => unknown
     toolCatalogForClient: (...args: never[]) => unknown
@@ -453,7 +512,13 @@ it('grants, revokes, and reconciles profile extra tools in the assembled Web sur
     team.humanProfileForClient = originalProfile
     team.toolCatalogForClient = originalCatalog
   }
+}
 
+async function reconcileStaleSettingsAndFailedMutations(
+  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
+  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
+  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
+) {
   await setGrantedNames([first])
   const settings = scaffold!.ctx.settingsController as unknown as SettingsControllerHost
   const originalDescribe = settings.describe
@@ -499,7 +564,18 @@ it('grants, revokes, and reconciles profile extra tools in the assembled Web sur
   await expect.poll(() => grantedNames()).toEqual([])
   await failed.group.getByText('已保存，从下一轮生效。').waitFor()
   expect((namespaceView().user as Record<string, unknown>)[FIELD]).toEqual([])
+  return { failed, settings, originalDescribe }
+}
 
+async function inspectToolLayoutAndReopenSettings(
+  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
+  failed: Awaited<ReturnType<typeof reconcileStaleSettingsAndFailedMutations>>['failed'],
+  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
+  second: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['second'],
+  settings: Awaited<ReturnType<typeof reconcileStaleSettingsAndFailedMutations>>['settings'],
+  originalDescribe: Awaited<ReturnType<typeof reconcileStaleSettingsAndFailedMutations>>['originalDescribe'],
+  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
+) {
   await page.setViewportSize({ width: 390, height: 844 })
   await settleLayout(page)
   await failed.group.scrollIntoViewIfNeeded()
@@ -575,4 +651,4 @@ it('grants, revokes, and reconciles profile extra tools in the assembled Web sur
   await page.getByRole('button', { name: '对话', exact: true }).click()
   expect(await page.getByRole('button', { name: '团队', exact: true }).count()).toBeGreaterThan(0)
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 240_000)
+}

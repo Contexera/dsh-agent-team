@@ -139,6 +139,12 @@ async function createAgent(page: Awaited<ReturnType<typeof openTeamPage>>['page'
 }
 
 it('reads a Worker diagnostic from its row and keeps the list to five rows', async () => {
+  const { row, page, outside, live, long, listed, consoleWatch } = await createDiagnosticAndLiveWorkerRuns()
+  const { editor } = await openWorkerDiagnostics(page, row, outside, live, long, listed)
+  await inspectWorkerListOnMobile(page, editor, row, long, live, listed, consoleWatch)
+}, 300_000)
+
+async function createDiagnosticAndLiveWorkerRuns() {
   const { page, consoleWatch } = await openTeamPage()
   const team = scaffold!.ctx.agentTeam
   const workspaceId = scaffold!.ctx.workspaceRegistry.list()[0]!.id
@@ -207,6 +213,17 @@ it('reads a Worker diagnostic from its row and keeps the list to five rows', asy
     { timeout: 60_000 }).toBe(1)
 
   const row = page.locator('[class*="agentRow"]').filter({ hasText: 'runner' }).first()
+  return { row, page, outside, live, long, listed, consoleWatch }
+}
+
+async function openWorkerDiagnostics(
+  page: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['page'],
+  row: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['row'],
+  outside: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['outside'],
+  live: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['live'],
+  long: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['long'],
+  listed: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['listed'],
+) {
   await row.hover()
   await row.getByRole('button', { name: 'runner 的操作' }).click()
   await page.getByRole('menuitem', { name: '编辑 Agent' }).click()
@@ -258,6 +275,18 @@ it('reads a Worker diagnostic from its row and keeps the list to five rows', asy
   await closing.click()
   await expect.poll(async () => await listedRow.locator('[data-worker-report]').count()).toBe(0)
   expect(await listedRow.getByRole('button', { name: `查看诊断：${listed.task}` }).getAttribute('aria-expanded')).toBe('false')
+  return { editor }
+}
+
+async function inspectWorkerListOnMobile(
+  page: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['page'],
+  editor: Awaited<ReturnType<typeof openWorkerDiagnostics>>['editor'],
+  row: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['row'],
+  long: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['long'],
+  live: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['live'],
+  listed: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['listed'],
+  consoleWatch: Awaited<ReturnType<typeof createDiagnosticAndLiveWorkerRuns>>['consoleWatch'],
+) {
 
   await editor.getByRole('button', { name: '关闭', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -298,9 +327,15 @@ it('reads a Worker diagnostic from its row and keeps the list to five rows', asy
   await page.setViewportSize({ width: 1440, height: 960 })
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 300_000)
+}
 
 it('stops one of two live Worker runs from the edit-Agent dialog and leaves the other running', async () => {
+  const { page, first, second, team, workspaceId, runner, threadRef, consoleWatch } = await startTwoLiveWorkerRuns()
+  const { editor, row } = await stopOnlySelectedWorkerFromEditor(page, first, second)
+  await verifyStopProjectionInThread(page, team, workspaceId, runner, second, first, threadRef, editor, row, consoleWatch)
+}, 300_000)
+
+async function startTwoLiveWorkerRuns() {
   const { page, consoleWatch } = await openTeamPage()
   const team = scaffold!.ctx.agentTeam
   const workspaceId = scaffold!.ctx.workspaceRegistry.list()[0]!.id
@@ -327,7 +362,14 @@ it('stops one of two live Worker runs from the edit-Agent dialog and leaves the 
   expect(first.workerRef).not.toBe(second.workerRef)
   await expect.poll(() => team.workerRunsForClient({ workspaceId, memberId: runner.memberId }).runs.length,
     { timeout: 30_000 }).toBe(2)
+  return { page, first, second, team, workspaceId, runner, threadRef, consoleWatch }
+}
 
+async function stopOnlySelectedWorkerFromEditor(
+  page: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['page'],
+  first: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['first'],
+  second: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['second'],
+) {
   const row = page.locator('[class*="agentRow"]').filter({ hasText: 'runner' }).first()
   await row.hover()
   await row.getByRole('button', { name: 'runner 的操作' }).click()
@@ -358,7 +400,21 @@ it('stops one of two live Worker runs from the edit-Agent dialog and leaves the 
   expect(await liveRow.getByRole('button', { name: /停止 Worker/ }).count()).toBe(1)
   await settleLayout(page)
   await page.screenshot({ path: join(WORKER_STOP_SHOTS, 'worker-stop-one-of-two.png') })
+  return { editor, row }
+}
 
+async function verifyStopProjectionInThread(
+  page: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['page'],
+  team: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['team'],
+  workspaceId: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['workspaceId'],
+  runner: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['runner'],
+  second: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['second'],
+  first: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['first'],
+  threadRef: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['threadRef'],
+  editor: Awaited<ReturnType<typeof stopOnlySelectedWorkerFromEditor>>['editor'],
+  row: Awaited<ReturnType<typeof stopOnlySelectedWorkerFromEditor>>['row'],
+  consoleWatch: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['consoleWatch'],
+) {
   const runs = team.workerRunsForClient({ workspaceId, memberId: runner.memberId }).runs
   expect(runs.map(view => [view.workerRef, view.state]))
     .toEqual([[second.workerRef, 'running'], [first.workerRef, 'stopped']])
@@ -391,4 +447,4 @@ it('stops one of two live Worker runs from the edit-Agent dialog and leaves the 
   await page.locator('[data-composer-input][contenteditable="true"]').waitFor({ timeout: 20_000 })
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 300_000)
+}

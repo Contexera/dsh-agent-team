@@ -1,6 +1,6 @@
 import { afterEach, it, expect } from 'vitest'
 import { chromium } from 'playwright'
-import type { Browser } from 'playwright'
+import type { Browser, Locator, Page } from 'playwright'
 import { BROWSER_ARTIFACTS, CHROME, UI01_SHOTS, UI02_SHOTS, UI03_SHOTS, UI04_SHOTS, UI05_SHOTS, UI06_SHOTS, actionBandGeometry, closeScenario, connectFreshWorkspaceZh, entryClusterEdges, entryUnreadCapsule, focusRing, inkContrast, installLocalBundle, launchWebScaffold, maxHorizontalScroll, openSidebar, resolveAliasColor, settleAnimations, settleLayout, taskEntryClusterLefts, taskEntryLineSelector, taskEntryRow, visibleSidebarWidth, watchConsole, chooseMemberModel } from './__external-agent-team-support.ts'
 import type { WebScaffold } from './__external-agent-team-support.ts'
 
@@ -19,8 +19,29 @@ afterEach(async () => {
   }
 })
 
-
 it('drives the complete opt-in Agent Team journey in real Web', async () => {
+  const { page, scaffold, brandButton, teamCurrentPage, newSessionButton, consoleWatch } = await enterTeamShell()
+  await createMembersAndConfigureProjects(page, scaffold)
+  const { shippedRowRadius } = await editMemberAndOpenSession(page, scaffold, brandButton, teamCurrentPage)
+  const { projectComposer, refMessage, startToggle } = await sendProjectMessages(page, shippedRowRadius)
+  const pngBytes = await uploadProjectAttachments(page, projectComposer, refMessage)
+  await inspectProjectLayoutAndStartDiscussion(page, projectComposer, startToggle)
+  await openAndResizeDiscussionPanel(page, scaffold)
+  const { boardTab } = await switchProjectToTaskBoard(page)
+  const taskThread = await followTaskAndInviteReviewer(page, scaffold, boardTab)
+  await renderThreadContentAndUploadReply(page, scaffold, taskThread, pngBytes)
+  const { unreadLineSelector } = await drainUnreadBacklog(page, scaffold, taskThread)
+  await inspectMessageActionsAndQuote(page)
+  await verifyDirectedMentionAndReadReceipt(page, scaffold, taskThread, unreadLineSelector)
+  await claimTaskAndReviewMentions(page, scaffold, taskThread)
+  await acceptTaskAndConfirmEarlyAcceptance(page, scaffold, taskThread)
+  await transferCloseAndMendTask(page, scaffold, taskThread)
+  await restoreProjectThenOrdinaryConversation(page, newSessionButton, brandButton)
+  await archiveProjectAndMember(page, scaffold)
+  await switchFromPluginPanelByKeyboard(page, consoleWatch)
+}, 120_000)
+
+async function enterTeamShell() {
   const { home, stagedBundle } = await installLocalBundle()
   scaffold = await launchWebScaffold({ harnessHome: home, profile: { packages: [{ dir: stagedBundle, enabled: true }] } })
   browser = await chromium.launch({ headless: true, executablePath: CHROME })
@@ -148,6 +169,10 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   // rail but not the wide brand row, a second live New Session button on non-
   // macOS. The journey uses it to stage the Human's own session.
   await expect.poll(() => brandButton.isVisible()).toBe(true)
+  return { page, scaffold, brandButton, teamCurrentPage, newSessionButton, consoleWatch }
+}
+
+async function createMembersAndConfigureProjects(page: Page, scaffold: WebScaffold) {
   await page.getByRole('button', { name: '新建项目' }).click()
   const initialProjectDialog = page.getByRole('dialog', { name: '新建项目' })
   await initialProjectDialog.getByLabel('名称').fill('engineering')
@@ -418,7 +443,14 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   expect(workspaceTriggerBox).not.toBeNull()
   expect(inboxCardBox).not.toBeNull()
   expect(workspaceTriggerBox!.y).toBeGreaterThan(inboxCardBox!.y)
+}
 
+async function editMemberAndOpenSession(
+  page: Page,
+  scaffold: WebScaffold,
+  brandButton: Locator,
+  teamCurrentPage: Awaited<ReturnType<typeof enterTeamShell>>['teamCurrentPage'],
+) {
   const builderRow = page.locator('[class*="agentRow"]').filter({ hasText: 'builder' }).first()
   await builderRow.hover()
   await builderRow.getByRole('button', { name: 'builder 的操作' }).click()
@@ -638,6 +670,10 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await page.getByRole('button', { name: '# delivery' }).click()
   await page.getByRole('heading', { name: '# delivery' }).waitFor()
   await expect.poll(() => page.locator('[data-team-project]').count()).toBe(1)
+  return { shippedRowRadius }
+}
+
+async function sendProjectMessages(page: Page, shippedRowRadius: string) {
   await page.getByText('主对话还没有内容', { exact: true }).waitFor()
   await page.screenshot({ path: join(UI02_SHOTS, 'sidebar-projects.png'), fullPage: true })
   await page.screenshot({ path: join(UI01_SHOTS, 'empty-project.png'), fullPage: true })
@@ -803,7 +839,10 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   }).toBeLessThanOrEqual(390)
   await page.screenshot({ path: join(UI04_SHOTS, 'message-clamp-narrow.png'), fullPage: true })
   await page.setViewportSize({ width: 1440, height: 960 })
+  return { projectComposer, refMessage, startToggle }
+}
 
+async function uploadProjectAttachments(page: Page, projectComposer: Locator, refMessage: Locator) {
   // The "+" picker takes real files, chips confirm the selection, and the sent
   // message renders the thumbnail from the Host cache.
   // A screenshot-sized PNG, so thumbnails and zoom show real scaling.
@@ -926,6 +965,10 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.screenshot({ path: join(UI04_SHOTS, 'message-attachment-thumbnail-narrow.png'), fullPage: true })
   await page.setViewportSize({ width: 1440, height: 960 })
+  return pngBytes
+}
+
+async function inspectProjectLayoutAndStartDiscussion(page: Page, projectComposer: Locator, startToggle: Locator) {
   // Stacked bands: header, feed stage (one child holding timeline and composer),
   // composer.
   const projectGeometry = await page.locator('[data-team-project]').evaluate(element => {
@@ -1016,6 +1059,9 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await startToggle.click()
   await projectComposer.fill('这是一条不作为任务的讨论')
   await page.getByRole('button', { name: '发送' }).click()
+}
+
+async function openAndResizeDiscussionPanel(page: Page, scaffold: WebScaffold) {
   const tasklessCard = page.getByRole('button', { name: /^打开讨论：这是一条不作为任务的讨论/ })
   await tasklessCard.waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -1215,7 +1261,9 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await page.getByRole('heading', { name: '# delivery' }).waitFor()
   // Promotion ends the panel's job, so this Back lands on a bare Project.
   await expect.poll(async () => await page.locator('[data-team-panel]').count()).toBe(0)
+}
 
+async function switchProjectToTaskBoard(page: Page) {
   // The Project's two readings form one tab stop; arrow keys move selection with
   // focus.
   const feedTab = page.getByRole('tab', { name: '主对话' })
@@ -1293,7 +1341,10 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await expect.poll(async () => await page.getByRole('tab', { name: /^订阅/ }).getAttribute('aria-selected')).toBe('true')
   await page.keyboard.press('Home')
   await expect.poll(async () => await feedTab.getAttribute('aria-selected')).toBe('true')
+  return { boardTab }
+}
 
+async function followTaskAndInviteReviewer(page: Page, scaffold: WebScaffold, boardTab: Locator) {
   const workspace = scaffold.ctx.workspaceRegistry.list()[0]!
   const projection = scaffold.ctx.agentTeam.view({ workspaceId: workspace.id })
   const task = projection.tasks[0]!
@@ -1549,6 +1600,17 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   expect(await agentRefLinks.first().getAttribute('title')).toBe(task.taskRef)
   expect(await agentRefLinks.nth(1).getAttribute('title')).toBe(task.taskRef)
   expect(await page.getByText(`task::${task.taskRef.slice('task:'.length)}`).count()).toBe(0)
+  return { agentRefLinks, reviewerAgent, workspace, task, agent, reviewer, humanMemberId }
+}
+
+type TaskThread = Awaited<ReturnType<typeof followTaskAndInviteReviewer>>
+
+async function renderThreadContentAndUploadReply(
+  page: Page,
+  scaffold: WebScaffold,
+  { agentRefLinks, reviewerAgent, workspace, task }: TaskThread,
+  pngBytes: Buffer,
+) {
   expect(await agentRefLinks.first().locator('xpath=ancestor::strong').count()).toBe(1)
   expect(await page.getByText('已核实邀请', { exact: true }).count()).toBe(1)
 
@@ -1739,7 +1801,13 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   // The authored @human mention renders as the canonical chip at the position the
   // Host delivery scan resolves.
   await page.getByText('reviewer 已读取邀请并回复 @human，关联', { exact: false }).waitFor()
+}
 
+async function drainUnreadBacklog(
+  page: Page,
+  scaffold: WebScaffold,
+  { reviewerAgent, workspace, task }: TaskThread,
+) {
   // Open-onto-unread: after agents publish a multi-batch backlog while the Human
   // is away, reopening lands at the latest fact, drains every batch
   // automatically, keeps the unread boundary as information, and leaves no unread
@@ -1860,7 +1928,10 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   const replayedThread = scaffold.ctx.agentTeam.threadHistory({ workspaceId: workspace.id, taskRef: task.taskRef, limit: 100 })
   expect(JSON.stringify(replayedThread)).toContain('请 @reviewer 加入这个已有 Thread 并回复 Human @reviewer')
   expect(JSON.stringify(replayedThread)).toContain('reviewer 已读取邀请并回复 @human')
+  return { unreadLineSelector }
+}
 
+async function inspectMessageActionsAndQuote(page: Page) {
   // Hover reveals one flat layer on the row, its own time in the avatar seat for
   // continuations, and the floating actions; at rest all stay quiet.
   const hoveredRow = page.locator('article').filter({ hasText: '离线期间的批量更新 二' })
@@ -2202,7 +2273,14 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await settleLayout(page)
   await quoteLine.click()
   await expect.poll(async () => await quotedRow.getAttribute('data-reply-flash')).toBe('true')
+}
 
+async function verifyDirectedMentionAndReadReceipt(
+  page: Page,
+  scaffold: WebScaffold,
+  { agent, workspace, task }: TaskThread,
+  unreadLineSelector: string,
+) {
   // Opening onto a mention: the Thread centres on that Message with one pulse of
   // the row layer, not on the latest fact, and never again once the mention is
   // read.
@@ -2309,6 +2387,9 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   // The durable read clears the unread: the card drops the capsule.
   await expect.poll(async () => await taskEntryRow(page, 1).getAttribute('aria-label'), { timeout: 10_000 }).toBe('打开 Task #1')
   await expect.poll(async () => await entryUnreadCapsule(page, unreadLineSelector), { timeout: 10_000 }).toBeNull()
+}
+
+async function claimTaskAndReviewMentions(page: Page, scaffold: WebScaffold, { reviewerAgent, workspace, task, reviewer, agent }: TaskThread) {
   // reviewer has been replying through the Host without following; a follow write
   // still lands on a taskful Thread, and the transfer beat below reads its effect.
   const reviewerFollow = await scaffold.ctx.agentTeam.changeAttentionForAgent(reviewerAgent, {
@@ -2379,6 +2460,9 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await scaffold.ctx.agentTeam.readThread({
     requestId: 'm2-06-human-review-read' as never, workspaceId: workspace.id, taskRef: task.taskRef,
   })
+}
+
+async function acceptTaskAndConfirmEarlyAcceptance(page: Page, scaffold: WebScaffold, { workspace, task, agent }: TaskThread) {
   // Press the live 验收 control while the Task is open, then wait for the ledger to
   // show the acceptance.
   const acceptButtonsState = (): Promise<readonly { readonly text: string | null; readonly disabled: boolean }[]> =>
@@ -2460,7 +2544,9 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   // the open state before the close beat.
   await page.getByRole('button', { name: '重新打开' }).click()
   await page.getByRole('button', { name: '关闭任务' }).waitFor()
+}
 
+async function transferCloseAndMendTask(page: Page, scaffold: WebScaffold, { workspace, task, reviewer, humanMemberId }: TaskThread) {
   // The Human hands this open Task to the reviewer: the dialog offers the enabled Workspace roster,
   // and the reviewer is on it — the current accountable, the Human, is the one seat it never offers.
   // The board is the only face that carries a Task's door, and the Project page restores whichever
@@ -2637,7 +2723,9 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   // the slot anchor is `display: contents` and cannot be screenshotted.
   const sidebarColumn = page.locator('[class*="sidebarCol"]').first()
   await sidebarColumn.screenshot({ path: join(UI01_SHOTS, 'sidebar-exit-row.png') })
+}
 
+async function restoreProjectThenOrdinaryConversation(page: Page, newSessionButton: Locator, brandButton: Locator) {
   await page.reload()
   await page.getByRole('button', { name: '# delivery' }).waitFor({ timeout: 20_000 })
   await expect.poll(() => page.evaluate(() => localStorage.getItem('dsh.agent-team.navigation'))).toContain('"mode":"team"')
@@ -2660,10 +2748,9 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   expect(await page.getByRole('option', { name: '@reviewer' }).count()).toBe(0)
   await restoredComposer.fill('')
   await page.screenshot({ path: join(UI01_SHOTS, 'restored-conversations.png'), fullPage: true })
+}
 
-  // Archive confirms state the no-restore contract. The archived Project leaves
-  // the sidebar; the archived Member leaves the agents panel, its Host session is
-  // disposed and archived, and its private memory stays on disk.
+async function archiveProjectAndMember(page: Page, scaffold: WebScaffold) {
   await page.getByRole('button', { name: '团队', exact: true }).click()
   // Restoration returns to the last open surface; the sidebar row stays the entry
   // back onto the Project.
@@ -2700,11 +2787,11 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   expect(archivedBuilder.member.state).toBe('archived')
   // The Session archival settles behind the Client wake; poll the registry.
   await expect.poll(() => scaffold.ctx.workspaceRegistry.archivedSessionIds.includes(archivedBuilder.member.sessionId)).toBe(true)
-  // The archived Member's row menu and mention candidates are gone; the Agent
-  // panel, the one surface still listing Members, carries the absence.
   await page.getByRole('button', { name: '对话' }).click()
   await expect.poll(() => page.locator('[data-team-project]').count()).toBe(0)
+}
 
+async function switchFromPluginPanelByKeyboard(page: Page, consoleWatch: ReturnType<typeof watchConsole>) {
   // The shipped panel rail holds the Team row beside Plugins; Team mode stands
   // the rail down (present in the DOM on both sides, visible on one).
   const globalPanelsNav = page.locator('nav[class*="panelList"]')
@@ -2736,9 +2823,6 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await expect.poll(() => globalPanelsNav.count()).toBe(1)
   await expect.poll(() => globalPanelsNav.isVisible()).toBe(false)
 
-  // The exit is keyboard-reachable: focus it, press Space, and the mode stands
-  // down to an ordinary conversation. Team mode is re-entered through the rail
-  // row for the segments below.
   const leaveKeyboard = page.getByRole('button', { name: '对话', exact: true })
   await leaveKeyboard.focus()
   await expect.poll(() => leaveKeyboard.evaluate(element => element === document.activeElement)).toBe(true)
@@ -2750,6 +2834,6 @@ it('drives the complete opt-in Agent Team journey in real Web', async () => {
   await page.setViewportSize({ width: 1440, height: 960 })
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 120_000)
+}
 import { join } from 'node:path'
 import { writeFile, readFile } from 'node:fs/promises'

@@ -68,6 +68,14 @@ describe('browser run evidence', () => {
     await expect(assertScreenshotEvidence(directory, [1])).rejects.toThrow(/truncated PNG \(no IEND chunk\)[\s\S]*missing PNG signature/)
   })
 
+  it('rejects a PNG signature without an IHDR header', async () => {
+    const directory = await artifacts()
+    const bytes = Buffer.from(ONE_PIXEL_PNG)
+    bytes.write('IDAT', 12, 'ascii')
+    await shot(directory, 'missing-header.png', bytes)
+    await expect(assertScreenshotEvidence(directory, [1])).rejects.toThrow(/missing IHDR header/)
+  })
+
   it('refuses a promised viewport width with no readable screenshot', async () => {
     const directory = await artifacts()
     await shot(directory, 'ui-01/desktop.png')

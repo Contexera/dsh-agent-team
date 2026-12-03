@@ -14,10 +14,19 @@ import {
   settleAnimations,
   settleLayout,
 } from './__external-agent-team-support.ts'
+import type { Page, Locator } from 'playwright'
 
 afterEach(async () => { await closeScenario() })
 
 it('posts, starts a discussion and a Task, and opens cards in the Main stream under rules version 2 in real Web', async () => {
+  const { page, composer, send, taskCard, toggle, consoleWatch } = await postComposeAndOpenMainStreamCards()
+  await receiveAndReadAgentMessageInInbox(page)
+  const { picker } = await quoteAndMentionInMainStream(page, composer, send)
+  await inspectMainStreamOnMobile(page, taskCard, toggle, composer, picker)
+  await openTaskBoardAndInspectNavigation(page, consoleWatch)
+}, 180_000)
+
+async function postComposeAndOpenMainStreamCards() {
   const { page, consoleWatch } = await openTeamPage()
 
   await page.getByRole('button', { name: '新建项目' }).click()
@@ -90,7 +99,10 @@ it('posts, starts a discussion and a Task, and opens cards in the Main stream un
   await page.getByRole('button', { name: '关闭讨论' }).waitFor()
   await page.screenshot({ path: join(MAIN_STREAM_SHOTS, 'panel-desktop.png'), fullPage: true })
   await page.getByRole('button', { name: '关闭讨论' }).click()
+  return { page, composer, send, taskCard, toggle, consoleWatch }
+}
 
+async function receiveAndReadAgentMessageInInbox(page: Page) {
   await page.getByRole('button', { name: '添加 Agent' }).click()
   const createAgent = page.getByRole('dialog', { name: '添加 Agent' })
   await createAgent.getByLabel('名称').fill('steward')
@@ -137,7 +149,9 @@ it('posts, starts a discussion and a Task, and opens cards in the Main stream un
   await expect.poll(async () => await streamInboxCard.getAttribute('aria-label'), { timeout: 20_000 }).toBe('收件箱')
   await expect.poll(async () => await streamInboxCard.locator('[data-team-inbox-dot]').count()).toBe(0)
   expect(activeScaffold.ctx.agentTeam.inbox({ workspaceId: mainWorkspace.id }).totalUnreadCount).toBe(mainUnreadBefore)
+}
 
+async function quoteAndMentionInMainStream(page: Page, composer: Locator, send: Locator) {
   await composer.fill('引用测试：这条会被引用')
   await send.click()
   const quotedRow = page.locator('article').filter({ hasText: '引用测试：这条会被引用' }).first()
@@ -185,7 +199,16 @@ it('posts, starts a discussion and a Task, and opens cards in the Main stream un
   await composer.pressSequentially('mail@')
   await expect.poll(() => picker.count()).toBe(0)
   await composer.fill('')
+  return { picker }
+}
 
+async function inspectMainStreamOnMobile(
+  page: Page,
+  taskCard: Locator,
+  toggle: Locator,
+  composer: Locator,
+  picker: Locator,
+) {
   expect(await maxHorizontalScroll(page, '[data-team-project]')).toBe(0)
   await page.setViewportSize({ width: 390, height: 844 })
   await settleLayout(page)
@@ -203,7 +226,12 @@ it('posts, starts a discussion and a Task, and opens cards in the Main stream un
   const overflowing = await page.evaluate(() => [...document.querySelectorAll('[data-main-card], [data-team-composer]')]
     .filter(element => element.getBoundingClientRect().right > window.innerWidth + 0.5).length)
   expect(overflowing).toBe(0)
+}
 
+async function openTaskBoardAndInspectNavigation(
+  page: Page,
+  consoleWatch: Awaited<ReturnType<typeof postComposeAndOpenMainStreamCards>>['consoleWatch'],
+) {
   await page.setViewportSize({ width: 1440, height: 960 })
   await settleLayout(page)
   const boardRow = page.getByRole('button', { name: '任务看板' })
@@ -262,9 +290,15 @@ it('posts, starts a discussion and a Task, and opens cards in the Main stream un
   expect(pointerRules.hoverMedia).toBeGreaterThan(0)
   expect(pointerRules.bareHover).toBe(0)
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 180_000)
+}
 
 it('edits Project owners from the Project dialog under rules version 2 in real Web', async () => {
+  const { owners, editor, page, activeScaffold, workspaceId, openEditor, consoleWatch } = await addProjectOwnerFromDialog()
+  await editProjectOwnerResponsibility(page, owners, editor, activeScaffold, workspaceId)
+  await removeProjectOwnerOnMobile(page, openEditor, activeScaffold, workspaceId, consoleWatch)
+}, 180_000)
+
+async function addProjectOwnerFromDialog() {
   const { page, consoleWatch } = await openTeamPage()
   const activeScaffold = scaffold!
 
@@ -305,7 +339,16 @@ it('edits Project owners from the Project dialog under rules version 2 in real W
   const workspaceId = activeScaffold.ctx.workspaceRegistry.list()[0]!.id
   expect(activeScaffold.ctx.agentTeam.view({ workspaceId }).owners).toHaveLength(1)
   expect(activeScaffold.ctx.agentTeam.view({ workspaceId }).owners[0]!.responsibility).toBe('负责交付与验收')
+  return { owners, editor, page, activeScaffold, workspaceId, openEditor, consoleWatch }
+}
 
+async function editProjectOwnerResponsibility(
+  page: Page,
+  owners: Locator,
+  editor: Locator,
+  activeScaffold: NonNullable<typeof scaffold>,
+  workspaceId: Awaited<ReturnType<typeof addProjectOwnerFromDialog>>['workspaceId'],
+) {
   await owners.getByRole('button', { name: '编辑 @steward 的责任' }).click()
   const field = owners.getByLabel('@steward 的责任')
   await expect.poll(() => field.evaluate(element => element === element.ownerDocument.activeElement)).toBe(true)
@@ -347,7 +390,15 @@ it('edits Project owners from the Project dialog under rules version 2 in real W
     .evaluate(element => element === element.ownerDocument.activeElement)).toBe(true)
   await page.screenshot({ path: join(UI04_SHOTS, 'project-owners-desktop.png'), fullPage: true })
   await editor.getByRole('button', { name: '关闭', exact: true }).click()
+}
 
+async function removeProjectOwnerOnMobile(
+  page: Page,
+  openEditor: Awaited<ReturnType<typeof addProjectOwnerFromDialog>>['openEditor'],
+  activeScaffold: NonNullable<typeof scaffold>,
+  workspaceId: Awaited<ReturnType<typeof addProjectOwnerFromDialog>>['workspaceId'],
+  consoleWatch: Awaited<ReturnType<typeof addProjectOwnerFromDialog>>['consoleWatch'],
+) {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-sidebar-collapsed="true"]').waitFor()
   await openSidebar(page)
@@ -362,9 +413,14 @@ it('edits Project owners from the Project dialog under rules version 2 in real W
   await narrowOwners.getByRole('button', { name: '添加负责人 @steward' }).waitFor()
   expect(activeScaffold.ctx.agentTeam.view({ workspaceId }).owners).toHaveLength(0)
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 180_000)
+}
 
 it('lands a started Task on its board card, keyboard and mouse', async () => {
+  const { startTask, active, page, consoleWatch } = await prepareTaskCreation()
+  await confirmKeyboardAndPointerTaskFocus(page, startTask, active, consoleWatch)
+}, 180_000)
+
+async function prepareTaskCreation() {
   const { page, consoleWatch } = await openTeamPage()
 
   await page.getByRole('button', { name: '新建项目' }).click()
@@ -396,7 +452,15 @@ it('lands a started Task on its board card, keyboard and mouse', async () => {
     else await page.getByRole('button', { name: '发送', exact: true }).click()
     await expect.poll(() => page.getByRole('tab', { name: '看板' }).getAttribute('aria-selected')).toBe('true')
   }
+  return { startTask, active, page, consoleWatch }
+}
 
+async function confirmKeyboardAndPointerTaskFocus(
+  page: Page,
+  startTask: Awaited<ReturnType<typeof prepareTaskCreation>>['startTask'],
+  active: Awaited<ReturnType<typeof prepareTaskCreation>>['active'],
+  consoleWatch: Awaited<ReturnType<typeof prepareTaskCreation>>['consoleWatch'],
+) {
   await startTask('键盘发送的任务', 'enter')
   await expect.poll(async () => (await active()).label).toBe('打开 Task #1')
   const keyboard = await active()
@@ -420,9 +484,14 @@ it('lands a started Task on its board card, keyboard and mouse', async () => {
   expect(mouse.taskRef).toMatch(/^task:/)
   expect(mouse.focusVisible).toBe(false)
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 180_000)
+}
 
 it('opens a taskless thread from its ref chip in real Web', async () => {
+  const { page, alphaShort, alphaRef, consoleWatch } = await seedDiscussionAndPostRefChip()
+  await openDiscussionFromRefChip(page, alphaShort, alphaRef, consoleWatch)
+}, 180_000)
+
+async function seedDiscussionAndPostRefChip() {
   const { page, consoleWatch } = await openTeamPage()
   const activeScaffold = scaffold!
   await page.getByRole('button', { name: '新建项目' }).click()
@@ -443,6 +512,15 @@ it('opens a taskless thread from its ref chip in real Web', async () => {
   const alphaShort = `thread:${(alphaRef.slice('thread:'.length) as string).replaceAll('-', '').slice(0, 8).toLowerCase()}`
   await projectComposer.fill(`BETA-ROOT-MARKER citing ${alphaShort} for the chip`)
   await page.getByRole('button', { name: '发送', exact: true }).click()
+  return { page, alphaShort, alphaRef, consoleWatch }
+}
+
+async function openDiscussionFromRefChip(
+  page: Page,
+  alphaShort: string,
+  alphaRef: Awaited<ReturnType<typeof seedDiscussionAndPostRefChip>>['alphaRef'],
+  consoleWatch: Awaited<ReturnType<typeof seedDiscussionAndPostRefChip>>['consoleWatch'],
+) {
   const betaArticle = page.locator('[data-team-project] article').filter({ hasText: 'BETA-ROOT-MARKER' })
   await betaArticle.waitFor()
   const chip = betaArticle.locator(`button[title="${alphaShort}"]`)
@@ -461,4 +539,4 @@ it('opens a taskless thread from its ref chip in real Web', async () => {
   await settleLayout(page)
   await page.screenshot({ path: join(UI02_SHOTS, 'thread-ref-chip-opened-narrow.png'), fullPage: true })
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 180_000)
+}
