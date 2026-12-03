@@ -3,7 +3,9 @@
 English | [中文](refresh-copy-accessibility.zh.md)
 
 ## Data refresh semantics
-Project refreshes deduplicate by `messageRef`, merge new and loaded history through `mergeProjectView`, retain the older cursor, and combine `hasMore`. The fresh window is authoritative for every Message it covers — a change wake must move that row's live Task state, newest instant, and unread along with the new facts — while older Messages loaded earlier are kept instead of discarded. A refresh also reads the Workspace Inbox slice and rebuilds the Thread→unread map from it; a failed read clears that map.
+`use-team-project-reads.ts` owns the Project page's view, board, Member roster, Inbox counts, and subscription reads. Project refreshes deduplicate by `messageRef` through `mergeProjectView`, retain the older cursor, and combine `hasMore`. The fresh window replaces the rows it covers; older loaded rows stay. A successful Workspace Inbox read rebuilds the Thread→unread map; a failed read keeps the previous counts.
+
+A Project change refreshes both the page and its subscription list. Loaded subscription rows stay visible during a reread. Superseded page and subscription responses are ignored. If the finished column expands while a shorter board refresh is in flight, only that refresh's board result is ignored; its other reads still apply.
 
 Thread passive changes merge into current facts; the durable read pointer advances automatically on open and on every arrival (a bounded read's remainder drains through the serial continuation loop), and `newFactsCount` only drives the pure jump hint. `loadOlder` has concurrency protection.
 

@@ -485,9 +485,11 @@ On a reused request id the ledger compares the recorded resolved attachment ids 
 
 The Human's display name and avatar reference live in the Team Host row's own Config, in the settings namespace `contexera-agent-team-host` (user layer); avatar bytes live in the persistent `$DSH_HOME/agent-team/human/v1/` store, never in the TTL-bound attachment cache.
 
-A profile written before this row was renamed keeps the row's whole Config under the old id `wowyuarm-agent-team-host`: the display name, the avatar reference, and the operational `wakeRecycle` and `memberCompaction` groups. That row no longer mounts, so every one of those values silently returns to its schema default — a Member compaction an operator had switched off comes back on.
+A pre-rename profile stores the Host Config under `wowyuarm-agent-team-host`, a row that no longer mounts. At boot, the Host reads the profile patch and can carry the display name, avatar reference, `wakeRecycle`, `memberCompaction`, `worker`, `webhook`, `sidebarOrder`, and `extraToolGrants` into the new namespace. A field already stored in the new user layer wins, even if its value equals the schema default.
 
-At boot the Host reads those values out of the profile's own patch document and writes each field into the current namespace unless that namespace's user layer already stores it, so a value the Human set there after upgrading wins, even one equal to the schema default. A field holding a `!!js` expression keeps its default instead of being written back as source text; the avatar reference is carried only while its bytes remain in the store; and a display name that a live Member handle already claims is dropped rather than written.
+`host-row-settings.ts` plans the migration with one typed rule per field. The Worker schema validates the carried Worker group and fills missing fields with Worker defaults. The boot writer, `writeHostRowValues` in `index.ts`, saves every planned operational field and applies separate checks to the name and avatar reference.
+
+The migration skips fields containing a `!!js` expression and display names that collide with a live Member handle. An avatar reference is carried only if the stored avatar is readable; an explicit no-avatar value is carried as-is.
 
 The retired `agent-team-human` section is no longer an authority: the rc.1 settings importer carries sections across through a closed built-in mapping, so a third-party section stays behind in the renamed legacy document. A boot that finds a field unset in the current namespace adopts it from there through the same write path the settings page uses — the section carries the name and the avatar reference only — and anything already re-entered wins.
 
@@ -496,6 +498,8 @@ Only the Host row has this migration path: a profile patch that addresses one of
 ### Settings reads and writes
 
 Five Agent Team typed Remotes serve the settings page: `humanProfile` (name, avatar reference, version footnote facts, and a write token tied to this Host instance and settings revision), `putHumanAvatar`/`getHumanAvatar`/`removeHumanAvatar` (images only, 10 MB cap shared with attachments; a removed entry throws and the Client falls back to the initial), and `toolCatalog` (discovery across Host-global and live Member-scoped registrations, never ordinary Agent scopes).
+
+The avatar store reports malformed JSON or an invalid metadata structure as invalid metadata rather than as a missing avatar.
 
 The Host stores a replacement image before committing its reference. Removal writes an explicit empty value so an inherited or migrated avatar cannot reappear. Replaced and removed images remain available to other profiles sharing the store. Only a new file known never to have been committed can be discarded; an uncertain settings write keeps its bytes.
 

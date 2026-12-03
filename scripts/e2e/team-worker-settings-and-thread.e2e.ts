@@ -43,6 +43,13 @@ async function expand(group: Locator): Promise<void> {
 }
 
 it('configures the Worker delegation group on the Team settings page', async () => {
+  const { page, group, consoleWatch } = await openDelegationSettingsAndInspectDefaultControls()
+  const { stored, reopened, storedCodex } = await configureAndInspectWorkerOverrides(page, group, consoleWatch)
+  await inspectDelegationControlsOnMobile(page, stored, reopened, storedCodex)
+  await restoreWorkerSettingsAfterReload(page, consoleWatch)
+}, 240_000)
+
+async function openDelegationSettingsAndInspectDefaultControls() {
   const { page, consoleWatch } = await openTeamPage({ stayInOrdinaryMode: true })
   const hostView = scaffold!.ctx.settings.describe({ redactSecrets: true }).find(view => view.ns === 'contexera-agent-team-host')
   expect(hostView).toBeDefined()
@@ -97,6 +104,14 @@ it('configures the Worker delegation group on the Team settings page', async () 
   await save.click()
   await expect.poll(async () => await save.isDisabled(), { timeout: 20_000 }).toBe(true)
   await settleLayout(page)
+  return { page, group, consoleWatch }
+}
+
+async function configureAndInspectWorkerOverrides(
+  page: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['page'],
+  group: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['group'],
+  consoleWatch: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['consoleWatch'],
+) {
   const geometry = await page.evaluate(() => {
     const group = document.querySelector('[data-worker-settings]') as HTMLElement
     const codex = group.querySelector('[data-worker-engine="codex"]') as HTMLElement
@@ -152,7 +167,7 @@ it('configures the Worker delegation group on the Team settings page', async () 
   await settleLayout(page)
   await page.screenshot({ path: join(UI09_SHOTS, 'worker-settings-desktop.png') })
 
-  let warningStart = consoleWatch.warnings.length
+  const warningStart = consoleWatch.warnings.length
   await page.reload()
   await settleLayout(page)
   acknowledgeReloadConnectionLoss(consoleWatch, warningStart)
@@ -164,7 +179,15 @@ it('configures the Worker delegation group on the Team settings page', async () 
   await expect.poll(async () => await stored.getByRole('switch', { name: MASTER }).getAttribute('aria-checked')).toBe('true')
   expect(await storedCodex.getByRole('switch').getAttribute('aria-checked')).toBe('true')
   expect(await storedCodex.getByLabel('Codex 的可执行路径').inputValue()).toBe('/data/bin/codex')
+  return { stored, reopened, storedCodex }
+}
 
+async function inspectDelegationControlsOnMobile(
+  page: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['page'],
+  stored: Awaited<ReturnType<typeof configureAndInspectWorkerOverrides>>['stored'],
+  reopened: Awaited<ReturnType<typeof configureAndInspectWorkerOverrides>>['reopened'],
+  storedCodex: Awaited<ReturnType<typeof configureAndInspectWorkerOverrides>>['storedCodex'],
+) {
   await page.setViewportSize({ width: 390, height: 844 })
   await settleLayout(page)
   const stacked = await page.evaluate(() => {
@@ -215,7 +238,13 @@ it('configures the Worker delegation group on the Team settings page', async () 
   await expect.poll(async () => await storedCodex.getByRole('switch').getAttribute('aria-checked')).toBe('false')
   await stored.getByRole('button', { name: SAVE }).click()
   await expect.poll(async () => await stored.getByRole('button', { name: SAVE }).isDisabled(), { timeout: 20_000 }).toBe(true)
-  warningStart = consoleWatch.warnings.length
+}
+
+async function restoreWorkerSettingsAfterReload(
+  page: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['page'],
+  consoleWatch: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['consoleWatch'],
+) {
+  let warningStart = consoleWatch.warnings.length
   await page.reload()
   await settleLayout(page)
   acknowledgeReloadConnectionLoss(consoleWatch, warningStart)
@@ -253,9 +282,15 @@ it('configures the Worker delegation group on the Team settings page', async () 
   expect(await reverted.group.locator('select').inputValue()).toBe('codex')
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 240_000)
+}
 
 it('leaves a delegated Worker run in its own Thread', async () => {
+  const { page, team, discussionRef, taskfulRef, workspaceId, runner, consoleWatch } = await createThreadForDelegations()
+  await configureWorkerAndStartDelegations(page, team, discussionRef, taskfulRef, workspaceId, runner)
+  await inspectWorkerRunsInTheirThread(page, consoleWatch, taskfulRef, discussionRef)
+}, 300_000)
+
+async function createThreadForDelegations() {
   const { page, consoleWatch } = await openTeamPage()
   const team = scaffold!.ctx.agentTeam
   const workspaceId = scaffold!.ctx.workspaceRegistry.list()[0]!.id
@@ -287,7 +322,17 @@ it('leaves a delegated Worker run in its own Thread', async () => {
   const promoteState = team.readThreadForAgent(memberAgent(scaffold!, workspaceId, runner.memberId),
     { requestId: 'e2e-worker-read-promoted' as never, workspaceId, threadRef: taskfulRef })
   expect((await promoteState).thread.taskRef ?? (await promoteState).task).toBeDefined()
+  return { page, team, discussionRef, taskfulRef, workspaceId, runner, consoleWatch }
+}
 
+async function configureWorkerAndStartDelegations(
+  page: Awaited<ReturnType<typeof createThreadForDelegations>>['page'],
+  team: Awaited<ReturnType<typeof createThreadForDelegations>>['team'],
+  discussionRef: Awaited<ReturnType<typeof createThreadForDelegations>>['discussionRef'],
+  taskfulRef: Awaited<ReturnType<typeof createThreadForDelegations>>['taskfulRef'],
+  workspaceId: Awaited<ReturnType<typeof createThreadForDelegations>>['workspaceId'],
+  runner: Awaited<ReturnType<typeof createThreadForDelegations>>['runner'],
+) {
   await openSettings(page)
   const panel = page.getByRole('dialog')
   await panel.getByRole('button', { name: '团队', exact: true }).click()
@@ -338,7 +383,14 @@ it('leaves a delegated Worker run in its own Thread', async () => {
       expect(settled.activity.reason).toBeTruthy()
     }
   }
+}
 
+async function inspectWorkerRunsInTheirThread(
+  page: Awaited<ReturnType<typeof createThreadForDelegations>>['page'],
+  consoleWatch: Awaited<ReturnType<typeof createThreadForDelegations>>['consoleWatch'],
+  taskfulRef: Awaited<ReturnType<typeof createThreadForDelegations>>['taskfulRef'],
+  discussionRef: Awaited<ReturnType<typeof createThreadForDelegations>>['discussionRef'],
+) {
   const warningStart = consoleWatch.warnings.length
   await page.reload()
   await settleLayout(page)
@@ -381,4 +433,4 @@ it('leaves a delegated Worker run in its own Thread', async () => {
   await page.locator('[data-composer-input][contenteditable="true"]').waitFor({ timeout: 20_000 })
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 300_000)
+}

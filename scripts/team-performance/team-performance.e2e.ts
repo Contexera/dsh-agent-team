@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { CHROME, HOME, STAGED_BUNDLE, closeScenario, connectFreshWorkspaceZh, installLocalBundle, launchWebScaffold, watchConsole } from '../tests/__external-agent-team-support.ts'
+import { CHROME, closeScenario, connectFreshWorkspaceZh, installLocalBundle, launchWebScaffold, watchConsole } from '../tests/__external-agent-team-support.ts'
 import type { WebScaffold } from '../tests/__external-agent-team-support.ts'
 
 const TEAM_ROOT = '__TEAM_ROOT__'
@@ -30,7 +30,7 @@ function percentile(values: readonly number[], fraction: number): number | null 
 }
 
 it('measures the assembled Web loading path', async () => {
-  await installLocalBundle()
+  const { home, stagedBundle } = await installLocalBundle()
   const sampleCount = Number(process.env.DSH_BENCH_BROWSER_SAMPLES ?? 1)
   if (!Number.isInteger(sampleCount) || sampleCount < 1) throw new Error('DSH_BENCH_BROWSER_SAMPLES must be a positive integer')
   const samples: Array<{
@@ -46,7 +46,7 @@ it('measures the assembled Web loading path', async () => {
     readonly console: { readonly warnings: readonly string[]; readonly pageErrors: readonly string[] }
   }> = []
   for (let sample = 1; sample <= sampleCount; sample += 1) {
-    activeScaffold = await launchWebScaffold({ harnessHome: HOME, profile: { packages: [{ dir: STAGED_BUNDLE, enabled: true }] } })
+    activeScaffold = await launchWebScaffold({ harnessHome: home, profile: { packages: [{ dir: stagedBundle, enabled: true }] } })
     browser = await chromium.launch({ headless: true, executablePath: CHROME })
     try {
       const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'zh-CN' })
@@ -79,7 +79,7 @@ it('measures the assembled Web loading path', async () => {
       const scaffold = activeScaffold
       activeScaffold = undefined
       await scaffold?.close()
-      await rm(join(HOME, 'profiles', 'scaffold'), { recursive: true, force: true })
+      await rm(join(home, 'profiles', 'scaffold'), { recursive: true, force: true })
     }
   }
   const runId = `${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`

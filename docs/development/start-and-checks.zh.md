@@ -34,7 +34,7 @@
 - `npm run check:e2e-docs`：核对 lane 目录、浏览器 runner 和场景文件是否一致。
 - `npm run check:core-skills`：把随包 skill 的出厂契约变成机械检查，覆盖两处 root——`packages/agent-team/core-skills/`（Member）与 `packages/agent-team/manager-skills/`（团队管理会话）。检查五件事。front matter 的 `name` 与目录同名。`description` 说明真实触发场景。skill 摆到模型面前的文本不超过 `scripts/check-core-skills.mjs` 中的审定字符预算；随包脚本在汇总行里报告，不计入预算。所有相对链接都不越出 skill 目录，安装器只复制该目录。`references/` 下的每个文件都被 `SKILL.md` 链接。Member 的 root 至少要有一个 skill。
   - manager 的 root 随包交付六份引导 skill（`team-management-guide`、`team-operations`、`team-event-loops`、`manager-domain-model`、`manager-memory`、`manager-session-evidence`），门禁容许它为空，因为内容不是构建依赖。
-- `npm run check:boundaries`：检查[包之间的依赖边界](generated-and-seams.zh.md)。`packages/*/src/` 下的文件不得用相对 specifier 跨越自己所在的 package 目录，去引用另一个 package。`import type` 豁免。运行时已被擦除。测试文件不在范围内：它们本就要把目录接起来。跨接缝的正确方式是用声明的 subpath，例如 `@contexera/dsh-agent-team/remote`。
+- `npm run check:boundaries`：检查[包之间的依赖边界](generated-and-seams.zh.md)。`packages/*/src/` 下的运行时相对 specifier 必须解析到自身 package 目录内。纯类型声明会在运行前擦除，因此豁免。测试文件不在范围内：它们本就要把目录接起来。跨接缝的正确方式是用声明的 subpath，例如 `@contexera/dsh-agent-team/remote`。
 - `npm run check:versions`：把已认证版本一致性变成机械检查。CI tag、setup tag、开发指南、README、架构文档、兼容性基线、bug 报告占位符必须声明同一个 DSH 基线，双语都要。该基线必须是每个 `@deepseek-ai/dsh-*` peer 区间的下界。它只断言互相一致，从不写死版本号。在任何 release lane 上都不用改门。动过任何版本字符串后单独跑它。
   - 散文里的计数事实（如工具数）与历史兼容记录不在本门禁覆盖内，改动相关数量或基线时须人工复核。
 - `npm run check:comments`：检查 `packages/*/src` 与 `scripts/`，排除 `vendor/`。注释不得引用发布包读者无法解析的 `.scratch/`、工作项编号或验收标准；裸的 `issue #<n>` 和已文档化的 Team 实体 `Task #<n>` 可以保留。

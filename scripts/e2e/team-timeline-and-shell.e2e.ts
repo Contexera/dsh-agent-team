@@ -99,6 +99,12 @@ async function expectStable(
 }
 
 it('keeps Thread and Main reading anchors through history and arrivals in real Web', async () => {
+  const history = await seedMainAndThreadHistory()
+  await preserveMainReadingAnchor(history)
+  await preserveThreadReadingAnchor(history)
+}, 300_000)
+
+async function seedMainAndThreadHistory() {
   await mkdir(SHOTS, { recursive: true })
   const { page, consoleWatch } = await openTeamPage()
   const team = scaffold!.ctx.agentTeam
@@ -184,7 +190,12 @@ it('keeps Thread and Main reading anchors through history and arrivals in real W
   const mainAnchor = mainRefs[86]!
   const threadAnchor = threadRefs[86]!
   const evidence: Evidence[] = []
+  return { page, mainAnchor, evidence, readAgentMain, team, workspaceId, agent, projectRef, threadAnchor, threadRef, threadRevision, consoleWatch }
+}
 
+type SeededHistory = Awaited<ReturnType<typeof seedMainAndThreadHistory>>
+
+async function preserveMainReadingAnchor({ page, mainAnchor, evidence, readAgentMain, team, workspaceId, agent, projectRef }: SeededHistory) {
   await page.getByRole('button', { name: '# timeline-anchor', exact: true }).waitFor()
   await page.getByRole('button', { name: '# timeline-anchor', exact: true }).click()
   const mainRoot = page.locator('[data-team-project] section[aria-label="消息时间线"]')
@@ -242,7 +253,11 @@ it('keeps Thread and Main reading anchors through history and arrivals in real W
   const pinnedAfter = await positionOf(mainRoot, mainAnchor)
   expect(pinnedAfter.distanceFromBottom).toBeLessThanOrEqual(2)
   evidence.push({ surface: 'Main', viewport: '390x844', event: 'bottom follow', before: pinnedBefore, after: pinnedAfter })
+}
 
+async function preserveThreadReadingAnchor(history: SeededHistory) {
+  const { page, threadAnchor, evidence, team, workspaceId, agent, threadRef, consoleWatch } = history
+  let { threadRevision } = history
   await page.setViewportSize({ width: 1440, height: 960 })
   await settleLayout(page)
   await page.getByRole('button', { name: /^打开讨论：THREAD-ANCHOR/ }).click()
@@ -303,7 +318,7 @@ it('keeps Thread and Main reading anchors through history and arrivals in real W
 
   console.log(JSON.stringify({ browser: browser!.version(), evidence }))
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 300_000)
+}
 
 it('keeps four same-origin Team pages responsive and independently subscribed', async () => {
   let localScaffold: WebScaffold | undefined
@@ -370,6 +385,12 @@ it('keeps four same-origin Team pages responsive and independently subscribed', 
 }, 120_000)
 
 it('reaches Team mode, its three global faces, and the shortcut reference from the keyboard', async () => {
+  const { page, snapshot, mode, consoleWatch } = await enterTeamAndTraverseProjectByKeyboard()
+  await visitGlobalFacesAndReturnWithShortcuts(page, snapshot)
+  await inspectShortcutReferenceAndLeaveTeam(page, mode, consoleWatch)
+}, 180_000)
+
+async function enterTeamAndTraverseProjectByKeyboard() {
   const { page, consoleWatch } = await openTeamPage({ stayInOrdinaryMode: true, platform: 'MacIntel' })
   const mode = (): Promise<string | null> => page.evaluate(() => document.documentElement.dataset.agentTeamMode ?? null)
   expect(await mode()).toBeNull()
@@ -408,7 +429,13 @@ it('reaches Team mode, its three global faces, and the shortcut reference from t
   await page.keyboard.press('Meta+Alt+ArrowLeft')
   await page.locator('main[data-team-thread]').waitFor({ state: 'detached' })
   await page.locator('[data-team-project]').waitFor()
+  return { page, snapshot, mode, consoleWatch }
+}
 
+async function visitGlobalFacesAndReturnWithShortcuts(
+  page: Page,
+  snapshot: Awaited<ReturnType<typeof enterTeamAndTraverseProjectByKeyboard>>['snapshot'],
+) {
   await page.keyboard.press('Meta+Alt+Digit1')
   await page.locator('[data-team-inbox]').waitFor()
   await page.screenshot({ path: join(UI09_SHOTS, 'shortcut-inbox.png'), fullPage: true })
@@ -438,7 +465,13 @@ it('reaches Team mode, its three global faces, and the shortcut reference from t
   await page.keyboard.press('Meta+Alt+ArrowLeft')
   await page.locator('[data-team-conversation]').waitFor()
   expect(await snapshot()).toEqual(welcome)
+}
 
+async function inspectShortcutReferenceAndLeaveTeam(
+  page: Page,
+  mode: Awaited<ReturnType<typeof enterTeamAndTraverseProjectByKeyboard>>['mode'],
+  consoleWatch: Awaited<ReturnType<typeof enterTeamAndTraverseProjectByKeyboard>>['consoleWatch'],
+) {
   await page.keyboard.press('Meta+Alt+KeyT')
   await expect.poll(mode).toBeNull()
 
@@ -465,4 +498,4 @@ it('reaches Team mode, its three global faces, and the shortcut reference from t
   expect(narrow.scrollWidth).toBeLessThanOrEqual(narrow.clientWidth)
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 180_000)
+}
