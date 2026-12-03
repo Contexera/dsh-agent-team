@@ -23,11 +23,24 @@ import {
   taskEntryLineSelector,
   waitForMemberAgent,
 } from './__external-agent-team-support.ts'
-import type { Locator } from './__external-agent-team-support.ts'
+import type { Locator, Page } from './__external-agent-team-support.ts'
 
 afterEach(async () => { await closeScenario() })
 
 it('drives the human inbox, offline recovery, consecutive messages, and keyboard navigation', async () => {
+  const project = await seedInboxProjectAndTask()
+  const { page, consoleWatch, projectComposer, teamCurrentPage, globalPanelsNav } = project
+  const delivery = await deliverNamedAndOrdinaryReplies(project)
+  await openInboxFromSidebarAndRail(page, delivery)
+  const { plainRow, edgeLeft, clusterWidth } = await inspectInboxRowsAtBothWidths(project, delivery)
+  await drainInboxByOpeningItsRows(page, delivery, plainRow, edgeLeft)
+  await renderTaskOwnersInInboxRow(project, clusterWidth, delivery.inboxRow)
+  await recoverFromOfflineDelivery(page, consoleWatch)
+  await groupConsecutiveMainMessages(page, projectComposer)
+  await navigateInboxFromAgentOverlay(page, teamCurrentPage, globalPanelsNav, consoleWatch)
+}, 120_000)
+
+async function seedInboxProjectAndTask() {
   const { page, consoleWatch } = await openTeamPage()
   const activeScaffold = scaffold!
   const inboxWorkspace = activeScaffold.ctx.workspaceRegistry.list()[0]!
@@ -93,7 +106,12 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   await page.getByRole('button', { name: '返回项目' }).click()
   await page.getByRole('heading', { name: '# delivery' }).waitFor()
   await page.getByRole('tab', { name: '主对话' }).click()
+  return { page, activeScaffold, inboxWorkspace, projectComposer, deliveryProject, inboxAgent, unreadCapsule, inboxReviewer, consoleWatch, teamCurrentPage, globalPanelsNav }
+}
 
+type InboxProject = Awaited<ReturnType<typeof seedInboxProjectAndTask>>
+
+async function deliverNamedAndOrdinaryReplies({ page, activeScaffold, inboxWorkspace, projectComposer, deliveryProject, inboxAgent }: InboxProject) {
   // Human Inbox: a mention, or an Agent's ordinary reply on a followed Thread,
   // raises the badge and an Inbox row; opening the Thread clears both.
   const inboxCard = page.locator('button[class*="inboxCard"]')
@@ -176,7 +194,12 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   expect(plainReply.kind).toBe('committed')
   expect(activeScaffold.ctx.agentTeam.inbox({ workspaceId: inboxWorkspace.id }).totalUnreadCount).toBe(baseUnread + 3)
   await expectSidebarUnread(String(baseUnread + 3))
+  return { inboxCard, baseUnread, expectSidebarUnread, railInboxButton, inboxRow, inboxThreadRef }
+}
 
+type InboxDelivery = Awaited<ReturnType<typeof deliverNamedAndOrdinaryReplies>>
+
+async function openInboxFromSidebarAndRail(page: Page, { inboxCard, baseUnread, expectSidebarUnread, railInboxButton }: InboxDelivery) {
   await inboxCard.click()
   await page.locator('[data-team-inbox]').waitFor()
   const currentCardFill = await inboxCard.evaluate(card => ({
@@ -210,7 +233,12 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   await railInboxButton.click()
   await page.locator('[data-sidebar-collapsed]').waitFor({ state: 'detached' })
   await settleLayout(page)
+}
 
+async function inspectInboxRowsAtBothWidths(
+  { page, activeScaffold, inboxWorkspace, unreadCapsule }: InboxProject,
+  { expectSidebarUnread, baseUnread, inboxRow }: InboxDelivery,
+) {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-sidebar-collapsed="true"]').waitFor()
   await openSidebar(page)
@@ -370,6 +398,15 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   }
   expect(await edgeRight(inboxRow.locator('time'))).toBe(await edgeRight(plainRow.locator('time')))
   await page.screenshot({ path: join(UI07_SHOTS, 'inbox-page-desktop.png'), fullPage: true })
+  return { plainRow, edgeLeft, clusterWidth }
+}
+
+async function drainInboxByOpeningItsRows(
+  page: Page,
+  { inboxRow, inboxThreadRef, expectSidebarUnread, baseUnread }: InboxDelivery,
+  plainRow: Locator,
+  edgeLeft: Awaited<ReturnType<typeof inspectInboxRowsAtBothWidths>>['edgeLeft'],
+) {
   await page.keyboard.press('Tab')
   await inboxRow.focus()
   await inboxRow.scrollIntoViewIfNeeded()
@@ -409,7 +446,13 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   await expect.poll(async () => await plainRow.locator('[data-team-count-badge]').count()).toBe(0)
   await page.screenshot({ path: join(UI07_SHOTS, 'inbox-page-recent.png'), fullPage: true })
   await expect.poll(async () => await page.locator('button[class*="inboxCard"]').getAttribute('aria-current')).toBe('page')
+}
 
+async function renderTaskOwnersInInboxRow(
+  { page, activeScaffold, inboxWorkspace, deliveryProject, inboxReviewer, inboxAgent }: InboxProject,
+  clusterWidth: Awaited<ReturnType<typeof inspectInboxRowsAtBothWidths>>['clusterWidth'],
+  inboxRow: Locator,
+) {
   const stackOwnerIds = () => activeScaffold.ctx.agentTeam.view({ workspaceId: inboxWorkspace.id }).owners
     .filter((owner: { projectRef: string }) => owner.projectRef === deliveryProject.projectRef)
     .map((owner: { memberId: string }) => owner.memberId)
@@ -480,8 +523,12 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   expect(await stackRow.locator('[data-team-task-state]').textContent()).toBe('进行中')
   expect(await inboxRow.locator('[data-team-task-state]').count()).toBe(0)
   await page.screenshot({ path: join(UI07_SHOTS, 'inbox-row-owners-desktop.png'), fullPage: true })
+}
 
-  // Offline / Online recovery
+async function recoverFromOfflineDelivery(
+  page: Page,
+  consoleWatch: Awaited<ReturnType<typeof seedInboxProjectAndTask>>['consoleWatch'],
+) {
   await page.getByRole('button', { name: '新建项目' }).click()
   const probeDialog = page.getByRole('dialog', { name: '新建项目' })
   await probeDialog.getByLabel('名称').fill('recovery')
@@ -535,8 +582,12 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   acknowledgeReloadConnectionLoss(consoleWatch, offlineWarningStart)
   await settleAnimations(page)
   await page.screenshot({ path: join(UI08_SHOTS, 'sidebar-recovered-online.png'), fullPage: true })
+}
 
-  // Consecutive entries in the Main stream
+async function groupConsecutiveMainMessages(
+  page: Page,
+  projectComposer: Awaited<ReturnType<typeof seedInboxProjectAndTask>>['projectComposer'],
+) {
   await page.getByRole('button', { name: '# delivery' }).click()
   await page.getByRole('heading', { name: '# delivery' }).waitFor()
   for (const body of ['连续消息之一', '连续消息之二', '连续消息之三']) {
@@ -567,8 +618,14 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
     expect(row.seatLeft).toBeGreaterThanOrEqual(0)
   }
   expect(new Set(consecutive.map(row => row.seatLeft)).size).toBe(1)
+}
 
-  // Inbox under Agent overlay and keyboard navigation
+async function navigateInboxFromAgentOverlay(
+  page: Page,
+  teamCurrentPage: Locator,
+  globalPanelsNav: Awaited<ReturnType<typeof seedInboxProjectAndTask>>['globalPanelsNav'],
+  consoleWatch: Awaited<ReturnType<typeof seedInboxProjectAndTask>>['consoleWatch'],
+) {
   await page.getByRole('button', { name: '# delivery' }).click()
   await page.getByRole('heading', { name: '# delivery' }).waitFor()
   await page.locator('button[class*="inboxCard"]').focus()
@@ -613,9 +670,15 @@ it('drives the human inbox, offline recovery, consecutive messages, and keyboard
   await expect.poll(() => page.locator('[data-team-project]').count()).toBe(0)
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 120_000)
+}
 
 it('distinguishes an expired attachment from a broken image and rereads it by keyboard', async () => {
+  const { page, longName, cache, broken, consoleWatch } = await seedBrokenAndExpiredAttachments()
+  const { retry, row } = await inspectUnavailableAttachmentStates(page, longName)
+  await rereadAttachmentWithKeyboard(page, cache, broken, retry, row, consoleWatch)
+}, 60_000)
+
+async function seedBrokenAndExpiredAttachments() {
   const { page, consoleWatch } = await openTeamPage()
   const team = scaffold!.ctx.agentTeam
   const workspaceId = scaffold!.ctx.workspaceRegistry.list()[0]!.id
@@ -635,7 +698,10 @@ it('distinguishes an expired attachment from a broken image and rereads it by ke
   expect(sent.kind).toBe('committed')
   const cache = join(scenarioHome(), 'agent-team', 'attachments', 'v1')
   await rm(join(cache, expired.attachmentId), { recursive: true })
+  return { page, longName, cache, broken, consoleWatch }
+}
 
+async function inspectUnavailableAttachmentStates(page: Page, longName: string) {
   await page.getByRole('button', { name: '# attachment-recovery', exact: true }).click()
   await page.getByRole('tab', { name: '主对话' }).click()
   const row = page.locator('[data-team-project] article').filter({ hasText: '附件恢复验收' })
@@ -660,7 +726,17 @@ it('distinguishes an expired attachment from a broken image and rereads it by ke
   const timeline = page.locator('[data-team-project] section[aria-label="消息时间线"]')
   expect(await timeline.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
   await page.screenshot({ path: join(shots, 'unavailable-narrow.png'), fullPage: true })
+  return { retry, row }
+}
 
+async function rereadAttachmentWithKeyboard(
+  page: Page,
+  cache: string,
+  broken: Awaited<ReturnType<typeof seedBrokenAndExpiredAttachments>>['broken'],
+  retry: Locator,
+  row: Locator,
+  consoleWatch: Awaited<ReturnType<typeof seedBrokenAndExpiredAttachments>>['consoleWatch'],
+) {
   await writeFile(join(cache, broken.attachmentId, 'broken.png'), Buffer.from(ONE_PIXEL_PNG, 'base64'))
   await retry.press('Enter')
   const zoom = row.getByRole('button', { name: '查看大图 broken.png' })
@@ -671,4 +747,4 @@ it('distinguishes an expired attachment from a broken image and rereads it by ke
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   expect(consoleWatch.pageErrors).toEqual([])
-}, 60_000)
+}

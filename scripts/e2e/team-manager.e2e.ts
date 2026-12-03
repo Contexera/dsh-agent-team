@@ -75,6 +75,15 @@ async function waitForSession(page: import('playwright').Page, sessionId: string
 }
 
 it('drives the manager through shipped Conversation, replacement, reload, and ordinary Session restoration', async () => {
+  const replay = await prepareManagerReplay()
+  const manager = await openManagerAndReadShippedConversation(replay)
+  const replacement = await replaceManagerAndCreateOrdinarySibling(replay, manager)
+  const { currentHistoryRow } = await reloadAndInspectManagerHistory(replay, manager.firstManagerId, replacement)
+  const { thirdManagerId } = await archiveAndReplaceManager(replay, currentHistoryRow, replacement.secondManagerId)
+  await restoreOrdinarySessionOnMobile(replay, thirdManagerId)
+}, 240_000)
+
+async function prepareManagerReplay() {
   replayDir = await mkdtemp(join(tmpdir(), 'dsh-team-manager-'))
   const fixture = join(replayDir, 'session.jsonl')
   const override = join(replayDir, 'replay.override.json')
@@ -108,7 +117,12 @@ it('drives the manager through shipped Conversation, replacement, reload, and or
   await initialOrdinaryComposer.fill('先保留一条普通对话')
   await initialOrdinaryComposer.press('Enter')
   await page.getByText('普通 DSH 会话已就绪。', { exact: true }).waitFor({ timeout: 30_000 })
+  return { page, presetPicker, presetLabel, permissionControl, ordinaryId, consoleWatch }
+}
 
+type ManagerReplay = Awaited<ReturnType<typeof prepareManagerReplay>>
+
+async function openManagerAndReadShippedConversation({ page, presetPicker, presetLabel, permissionControl }: ManagerReplay) {
   await page.getByRole('button', { name: '团队', exact: true }).click()
   const managerEntry = page.locator('button[data-team-action="manager"]')
   await managerEntry.focus()
@@ -163,7 +177,13 @@ it('drives the manager through shipped Conversation, replacement, reload, and or
   await page.keyboard.press('Enter')
   await page.getByText('已收到选择：只读检查。', { exact: true }).waitFor({ timeout: 30_000 })
   expect(JSON.stringify(firstAgent!.session.ownEvents().filter(event => event.type === 'tool/result'))).toContain('只读检查')
+  return { firstManagerId, managerEntry }
+}
 
+async function replaceManagerAndCreateOrdinarySibling(
+  { page, ordinaryId }: ManagerReplay,
+  { firstManagerId, managerEntry }: Awaited<ReturnType<typeof openManagerAndReadShippedConversation>>,
+) {
   await page.getByRole('button', { name: '新开对话', exact: true }).click()
   await expect.poll(async () => {
     const id = await currentSessionId(page)
@@ -193,7 +213,14 @@ it('drives the manager through shipped Conversation, replacement, reload, and or
   await page.getByText('第二代管理会话已就绪。', { exact: true }).waitFor({ timeout: 30_000 })
   expect(scaffold!.ctx.workspaceRegistry.archivedSessionIds).toContain(firstManagerId)
   expect(await scaffold!.ctx.agentTeam.openManagerSession({})).toMatchObject({ status: 'ready', sessionId: secondManagerId })
+  return { secondManagerId, newestOrdinaryId }
+}
 
+async function reloadAndInspectManagerHistory(
+  { page, consoleWatch, presetPicker, ordinaryId, presetLabel, permissionControl }: ManagerReplay,
+  firstManagerId: string,
+  { secondManagerId, newestOrdinaryId }: Awaited<ReturnType<typeof replaceManagerAndCreateOrdinarySibling>>,
+) {
   const warningStart = consoleWatch.warnings.length
   await page.reload()
   await settleLayout(page)
@@ -243,6 +270,14 @@ it('drives the manager through shipped Conversation, replacement, reload, and or
   await expect.poll(() => currentHistoryRow.count()).toBe(1)
 
   // Archiving the current manager through the same ordinary-list action is replacement-eligible.
+  return { currentHistoryRow }
+}
+
+async function archiveAndReplaceManager(
+  { page, ordinaryId, presetPicker }: ManagerReplay,
+  currentHistoryRow: Awaited<ReturnType<typeof reloadAndInspectManagerHistory>>['currentHistoryRow'],
+  secondManagerId: string,
+) {
   await currentHistoryRow.click()
   await waitForSession(page, secondManagerId)
   await currentHistoryRow.hover()
@@ -278,6 +313,13 @@ it('drives the manager through shipped Conversation, replacement, reload, and or
   await page.screenshot({ path: join(MANAGER_SHOTS, 'manager-collapsed-rail.png'), fullPage: true })
 
   // The narrow drawer keeps the same destination and the shipped composer stays inside the viewport.
+  return { thirdManagerId }
+}
+
+async function restoreOrdinarySessionOnMobile(
+  { page, presetPicker, ordinaryId, consoleWatch }: ManagerReplay,
+  thirdManagerId: string,
+) {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-sidebar-collapsed="true"]').waitFor()
   await settleLayout(page)
@@ -302,9 +344,15 @@ it('drives the manager through shipped Conversation, replacement, reload, and or
   await waitForSession(page, ordinaryId!)
   await page.getByText('普通 DSH 会话仍可继续。', { exact: true }).waitFor()
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 240_000)
+}
 
 it('keeps failures retryable and ignores a manager resolution that arrives after the reader leaves', async () => {
+  const { page, team, original, consoleWatch } = await renderRetryableManagerFailure()
+  await retryManagerResolution(page, team, original)
+  await ignoreLateManagerReplacement(page, team, original, consoleWatch)
+}, 120_000)
+
+async function renderRetryableManagerFailure() {
   replayDir = await mkdtemp(join(tmpdir(), 'dsh-team-manager-'))
   const fixture = join(replayDir, 'session.jsonl')
   const override = join(replayDir, 'replay.override.json')
@@ -348,6 +396,14 @@ it('keeps failures retryable and ignores a manager resolution that arrives after
   expect(pageOverflow.scroll).toBeLessThanOrEqual(pageOverflow.client)
   expect(await page.locator('[data-composer-input]').count()).toBe(0)
   await settleLayout(page)
+  return { page, team, original, consoleWatch }
+}
+
+async function retryManagerResolution(
+  page: Awaited<ReturnType<typeof renderRetryableManagerFailure>>['page'],
+  team: Awaited<ReturnType<typeof renderRetryableManagerFailure>>['team'],
+  original: Awaited<ReturnType<typeof renderRetryableManagerFailure>>['original'],
+) {
   await page.screenshot({ path: join(MANAGER_SHOTS, 'manager-open-failure.png'), fullPage: true })
 
   team.openManagerSession = original
@@ -364,6 +420,14 @@ it('keeps failures retryable and ignores a manager resolution that arrives after
   await page.getByText('管理会话已就绪。', { exact: true }).waitFor({ timeout: 30_000 })
   await page.locator('[data-content-phase="active"]').waitFor({ timeout: 10_000 })
   await page.getByRole('button', { name: '新开对话', exact: true }).waitFor({ timeout: 10_000 })
+}
+
+async function ignoreLateManagerReplacement(
+  page: Awaited<ReturnType<typeof renderRetryableManagerFailure>>['page'],
+  team: Awaited<ReturnType<typeof renderRetryableManagerFailure>>['team'],
+  original: Awaited<ReturnType<typeof renderRetryableManagerFailure>>['original'],
+  consoleWatch: Awaited<ReturnType<typeof renderRetryableManagerFailure>>['consoleWatch'],
+) {
   const originalReplacement = team.newManagerSession
   team.newManagerSession = async () => ({
     status: 'unavailable',
@@ -400,9 +464,14 @@ it('keeps failures retryable and ignores a manager resolution that arrives after
   expect(await page.locator('[data-team-manager-gate]').count()).toBe(0)
   team.openManagerSession = original
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 120_000)
+}
 
 it('projects manager-written Member and Project owner into the Sidebar and Project dialog', async () => {
+  const { page, responsibility, consoleWatch } = await persistManagerWrittenMemberAndOwner()
+  await inspectProjectedMemberAndOwner(page, responsibility, consoleWatch)
+}, 120_000)
+
+async function persistManagerWrittenMemberAndOwner() {
   const { page, consoleWatch } = await openTeamPage()
   await page.locator('button[data-team-action="manager"]').click()
   await expect.poll(async () => (await currentSessionId(page))?.startsWith('agent-team-manager-') ?? false, { timeout: 30_000 }).toBe(true)
@@ -435,7 +504,14 @@ it('projects manager-written Member and Project owner into the Sidebar and Proje
     action: 'add', workspaceId, projectRef: projectValue.projectRef, memberRef: memberValue.memberRef,
     responsibility, requestId: 'manager-write-owner-1',
   })
+  return { page, responsibility, consoleWatch }
+}
 
+async function inspectProjectedMemberAndOwner(
+  page: Awaited<ReturnType<typeof persistManagerWrittenMemberAndOwner>>['page'],
+  responsibility: Awaited<ReturnType<typeof persistManagerWrittenMemberAndOwner>>['responsibility'],
+  consoleWatch: Awaited<ReturnType<typeof persistManagerWrittenMemberAndOwner>>['consoleWatch'],
+) {
   await page.getByText('Iris', { exact: true }).first().waitFor({ timeout: 20_000 })
   await page.getByRole('button', { name: '# Parser v2', exact: true }).hover()
   await page.getByRole('button', { name: 'Parser v2 的操作' }).click()
@@ -464,4 +540,4 @@ it('projects manager-written Member and Project owner into the Sidebar and Proje
   await page.screenshot({ path: join(MANAGER_SHOTS, 'manager-writes-mobile.png'), fullPage: true, animations: 'disabled' })
   await narrowEditor.getByRole('button', { name: '关闭', exact: true }).click()
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-}, 120_000)
+}

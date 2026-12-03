@@ -7,18 +7,28 @@ import {
   scaffold,
   settleLayout,
 } from './__external-agent-team-support.ts'
+import type { Page, Locator } from 'playwright'
 
 const SMOKE_SHOTS = join(BROWSER_ARTIFACTS, 'team-journey-smoke')
 
 afterEach(async () => { await closeScenario() })
 
 it('installs the bundle, crosses the Team surface, survives reload, and restores ordinary DSH', async () => {
+  const { page, ordinaryComposer, consoleWatch } = await bootOrdinaryConversation()
+  const { projectEntry } = await postMessageAndCreateTask(page)
+  await restoreTaskAndReturnToConversation(page, projectEntry, ordinaryComposer, consoleWatch)
+})
+
+async function bootOrdinaryConversation() {
   const { page, consoleWatch } = await openTeamPage({ stayInOrdinaryMode: true })
   const ordinaryComposer = page.locator('[data-composer-input][contenteditable="true"]')
   await ordinaryComposer.waitFor()
   expect(scaffold!.ctx.clientModules.graph().entries.some(entry => entry.id === '@contexera/dsh-agent-team')).toBe(true)
   await page.screenshot({ path: join(SMOKE_SHOTS, 'ordinary-before-team.png'), fullPage: true })
+  return { page, ordinaryComposer, consoleWatch }
+}
 
+async function postMessageAndCreateTask(page: Page) {
   await page.getByRole('button', { name: '团队', exact: true }).click()
   await page.getByRole('button', { name: '新建项目' }).click()
   const projectDialog = page.getByRole('dialog', { name: '新建项目' })
@@ -50,7 +60,15 @@ it('installs the bundle, crosses the Team surface, survives reload, and restores
   await page.getByRole('button', { name: '打开 Task #1', exact: true }).waitFor()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
   await page.screenshot({ path: join(SMOKE_SHOTS, 'team-task-narrow.png'), fullPage: true })
+  return { projectEntry }
+}
 
+async function restoreTaskAndReturnToConversation(
+  page: Page,
+  projectEntry: Locator,
+  ordinaryComposer: Locator,
+  consoleWatch: Awaited<ReturnType<typeof bootOrdinaryConversation>>['consoleWatch'],
+) {
   await page.setViewportSize({ width: 1440, height: 960 })
   await settleLayout(page)
 
@@ -71,4 +89,4 @@ it('installs the bundle, crosses the Team surface, survives reload, and restores
   await page.screenshot({ path: join(SMOKE_SHOTS, 'ordinary-after-team.png'), fullPage: true })
 
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
-})
+}

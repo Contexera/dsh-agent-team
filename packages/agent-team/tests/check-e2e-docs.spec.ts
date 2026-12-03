@@ -44,3 +44,11 @@ it('reports a nonexistent alias target and a missing alias translation', async (
   expect(result.stderr).toContain("target 'retired-lane' (from 'example-alias') does not exist")
   expect(result.stderr).toContain("e2e-lanes.zh.md: missing documented alias 'example-alias'")
 })
+
+it('reports missing and retired lanes in the translated catalog even when the alias is valid', async () => {
+  const result = await check('team-example', '`team-retired.e2e.ts` `example-alias`')
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('e2e-lanes.zh.md: missing entry for scripts/e2e/team-example.e2e.ts')
+  expect(result.stderr).toContain('e2e-lanes.zh.md: references nonexistent scripts/e2e/team-retired.e2e.ts')
+  expect(result.stderr).toContain('e2e-lanes.md and e2e-lanes.zh.md do not cover the exact same set of lanes')
+})

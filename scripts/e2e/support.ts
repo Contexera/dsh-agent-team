@@ -1,23 +1,7 @@
 /**
- * Shared plumbing for the Team browser scenarios.
- *
- * Every scenario stages the bundle the way `dsh plugin add` installs it, boots
- * the real Web scaffold in a real Chromium, and drives the assembled Client.
- * That arrangement — the staged copy, the artifact directories, the animation
- * and layout settling, the measurement probes — is identical in each scenario,
- * so it lives here once. A scenario owns its own `scaffold`/`browser` handles
- * and its own `afterEach`, because vitest lifecycle is per-file.
- *
- * `run-browser-test.mjs` stages the bundle and its dependency tree once into a
- * read-only template directory (`BUNDLE_TEMPLATE`). Each scenario's
- * `installLocalBundle` creates its own isolated per-scenario `HOME` and links
- * that template inside it, so writable state (profiles, settings, DB, logs,
- * Member memory, Worker artifacts) stays isolated per scenario without
- * repeating the full copy. The artifact directories belong to the run instead:
- * `run-browser-test.mjs` clears them once before the first scenario, and no
- * scenario may remove them, because vitest decides which scenario runs last
- * and a late clear would delete screenshots an earlier scenario already
- * produced.
+ * Each lane registers its own teardown because Vitest hooks are scoped to the file.
+ * Screenshot directories belong to the runner: clearing them from one lane
+ * could delete another lane's evidence.
  */
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -33,16 +17,9 @@ import { connectFreshWorkspaceZh } from './support.ts'
  */
 export const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4Oo/7PwAGyAKe4yFCTgAAAABJRU5ErkJggg=='
 
-/**
- * The opening every scenario repeats: the scaffold and browser handles a
- * scenario owns for its own run, and the teardown that releases them. Each
- * scenario declares these itself — vitest lifecycle is per-file — so they live
- * here as the one text a scenario's own header matches against.
- */
 export type { Browser, Locator, Page } from 'playwright'
 export { launchWebScaffold, acknowledgeReloadConnectionLoss, watchConsole } from './scaffold.ts'
 export { connectFreshWorkspaceZh } from './support.ts'
-export { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 export type { WebScaffold } from './scaffold.ts'
 
 /** Name a route in the create dialog: creation requires one and the picker lists routes only. */
@@ -57,7 +34,7 @@ export async function chooseMemberModel(page: Page, dialog: Locator): Promise<vo
   await expect.poll(() => page.locator('[role="menu"]').count()).toBe(0)
 }
 
-export async function setScenarioPhase(phase: 'harness-boot' | 'page-action' | 'host-projection'): Promise<void> {
+async function setScenarioPhase(phase: 'harness-boot' | 'page-action'): Promise<void> {
   const phaseFile = process.env.DSH_E2E_PHASE_FILE
   if (!phaseFile) return
   try {
@@ -67,15 +44,6 @@ export async function setScenarioPhase(phase: 'harness-boot' | 'page-action' | '
   }
 }
 
-/**
- * Boot one scenario: stage the bundle, launch the scaffold, open a Chromium
- * page, connect a fresh Workspace and enter Team mode.
- *
- * Every scenario starts from exactly this arrangement, so it is written once.
- * The returned `page` and `consoleWatch` are the scenario's own handles; the
- * module-level `scaffold`/`browser` pair each scenario declares is filled in
- * here so its `afterEach` can release them.
- */
 export async function openTeamPage(options: {
   readonly stayInOrdinaryMode?: boolean
   readonly webhookOrigin?: string
@@ -179,8 +147,7 @@ export function scenarioHome(): string {
 /** Throwaway directories this scenario owns; `closeScenario` removes them. */
 const scenarioTempDirs: string[] = []
 
-/** A throwaway directory that `closeScenario` removes with the rest of the scenario. */
-export async function scenarioTempDir(prefix: string): Promise<string> {
+async function scenarioTempDir(prefix: string): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), prefix))
   scenarioTempDirs.push(directory)
   return directory
@@ -205,8 +172,7 @@ export async function closeScenario(): Promise<void> {
   }
 }
 
-/** A Member record as the Host currently reports it. */
-export type MemberRecord = ReturnType<WebScaffold['ctx']['agentTeam']['members']>[number]['member']
+type MemberRecord = ReturnType<WebScaffold['ctx']['agentTeam']['members']>[number]['member']
 
 /** The Workspace a Member-scoped lookup names. */
 type MemberWorkspace = Parameters<WebScaffold['ctx']['agentTeam']['members']>[0]['workspaceId']
@@ -250,7 +216,7 @@ Promise<NonNullable<ReturnType<WebScaffold['ctx']['agents']['get']>>> {
 }
 
 export const TEAM_ROOT = '__TEAM_ROOT__'
-export const BUNDLE_TEMPLATE = '__BUNDLE_TEMPLATE__'
+const BUNDLE_TEMPLATE = '__BUNDLE_TEMPLATE__'
 export const CHROME = '__CHROME__'
 export const BROWSER_ARTIFACTS = join(TEAM_ROOT, 'artifacts/browser')
 export const UI01_SHOTS = join(BROWSER_ARTIFACTS, 'ui-01')
@@ -348,13 +314,11 @@ export async function settleLayout(page: Page): Promise<void> {
   await settleAnimations(page)
 }
 
-/** The board card is its own control: the unread and plain spellings both match exactly one card number. */
 /** One Task's board card, matched by its exact accessible name in both the unread and plain spellings. */
 export function taskEntryLineSelector(taskNumber: number): string {
   return `[data-team-project] button[class*="boardCard"]:is([aria-label^="打开 Task #${taskNumber}（"], [aria-label^="打开 Task #${taskNumber} "], [aria-label="打开 Task #${taskNumber}"])`
 }
 
-/** One Task's board card: the locator form of {@link taskEntryLineSelector}. */
 export function taskEntryRow(page: Page, taskNumber: number) {
   return page.locator(taskEntryLineSelector(taskNumber))
 }

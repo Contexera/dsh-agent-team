@@ -91,6 +91,15 @@ describe('browser-runner', () => {
     expect(listText).toContain('team-settings-and-tools [aliases: team-settings-nav-icon]')
   })
 
+  it('combines alias and filename filters without duplicating or reordering lanes', () => {
+    const allE2eFiles = ['team-manager.e2e.ts', 'team-settings-and-tools.e2e.ts', 'team-subscriptions.e2e.ts']
+    const { fileFilters, vitestFlags } = parseRunnerArgs([
+      'team-settings-nav-icon', 'team-settings-and-tools.e2e.ts', 'team-manager.e2e.ts', '--config', 'vitest.config.ts',
+    ])
+    expect(vitestFlags).toEqual(['--config', 'vitest.config.ts'])
+    expect(resolveLanes({ allE2eFiles, fileFilters }).matchedE2eFiles).toEqual(allE2eFiles.slice(0, 2))
+  })
+
   it('builds and formats passed and failed summaries with phases and nextAction', () => {
     const selectedLanes = [
       { name: 'team-manager', file: 'team-manager.e2e.ts', contract: 'Manager preset and restore' },
@@ -139,7 +148,9 @@ describe('browser-runner', () => {
       { name: 'serial-heavy', lanes: ['team-journey', 'team-manager'], flags: [] },
       { name: 'parallel-light', lanes: ['team-inbox-and-recovery'], flags: ['--fileParallelism', '--maxWorkers=2'] },
     ])
-    expect(planLaneBatches(selected, { shard: false })).toHaveLength(1)
+    expect(planLaneBatches(selected, { shard: false })).toEqual([
+      { name: 'default', lanes: selected, vitestFlags: [] },
+    ])
 
     expect(planLaneBatches([
       { name: 'team-journey-deep', file: 'team-journey-deep.e2e.ts', contract: '' },
