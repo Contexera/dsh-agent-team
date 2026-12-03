@@ -3,7 +3,8 @@
 [English](refresh-copy-accessibility.md) | 中文
 
 ## 数据刷新语义
-- project 视图：change 事件触发 `refresh()` 时按 `messageRef` 去重合并新窗口与已加载历史（`mergeProjectView`），cursor 取更旧者，`hasMore = fresh.hasMore || current.cursor < fresh.cursor`。新窗口对它覆盖到的每条消息**权威**——change 唤醒必须让该行的活字段（Task 状态、最新时刻、未读）跟着新事实一起动——而更早加载的历史消息保留而不是丢弃。每次 refresh 还会读一次 Workspace Inbox 切片并据此重建「threadRef → 未读」映射；该读取失败则清空映射。
+- `use-team-project-reads.ts` 负责读取 Project 页面视图、看板、Member 名册、Inbox 未读计数和订阅。刷新经 `mergeProjectView` 按 `messageRef` 去重，保留较旧的 cursor，并合并 `hasMore`。新窗口替换它覆盖的行，更早加载的行则保留。Workspace Inbox 读取成功时重建「Thread → 未读」映射，失败时保留先前的计数。
+- Project 变更会刷新页面和订阅列表。重读期间保留已加载的订阅行，已被新请求取代的页面或订阅响应不再应用。如果已完成列在较短的看板刷新尚未返回时展开，只忽略那次刷新中的看板结果，其他读取结果仍可应用。
 - thread 视图：被动事实合并进 currentFacts。打开与到达的读取全部自动推进 durable read pointer（有界批次余量由串行续读循环清零），`newFactsCount` 仅驱动纯跳转提示。
 - `loadOlder` 有并发保护（loadingOlder 状态禁用按钮）。
 - Agent 或 Project 编辑保存后关闭弹窗。列表刷新成功前，读取失败会在列表中说明编辑已保存，并提供重读入口。Project 列表和成员列表分别应用成功的结果；已被新请求取代的读取不能更新列表或错误提示。

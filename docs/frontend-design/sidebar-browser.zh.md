@@ -130,7 +130,7 @@ Inbox 页作为屏上面孔时卡片/图标携带 `aria-current='page'`。窄轨
 
 ### 两片与合并顺序
 
-对每个可见 Workspace 发一次 Inbox 调用，合并成 **Host 自己的行序**：先提及、再最新、Thread ref 破平。合并不能另起一套顺序。靠提及挤进截断线的行，合进来之后不能沉到更新、但没被提及的行下面。各 Workspace 切片本来就是这个顺序发到的。
+`TeamInboxPage` 为每个可见 Workspace 读取一份 Inbox 切片。`inbox-rows.ts` 的 `mergeInboxRows` 合并切片，先按直接通知数、再按最新 sequence 排序，最后以 Thread 或 Project ref 破平。Host 因直接通知而保留的行不能排在仅仅更新的行后面。
 
 页面按 Host 的两片渲染。上段「需要我」是未读队列，页头那段计数只数上段。下段「最近活跃」是读者写过 Message 的 Thread：按最新活跃降序，跨 Workspace 合计上限 5，与上段不重复。两段共用同一个行组件。下段的行没有未读计数：零意味着不渲染胶囊，而不是渲染一枚写着 0 的胶囊。下段的行保留每一行都有的那条领起簇。打开页不确认任何内容（见 [Thread Attention 与 Inbox](../team-collaboration/)）。点开行的 durable Thread read 才清 marker 与徽标。
 

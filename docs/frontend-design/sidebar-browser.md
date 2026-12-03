@@ -136,7 +136,7 @@ Spacing alone separates the segments, so a squeezed seat can wrap this line with
 
 ### The two slices and the merge order
 
-It merges one Inbox call per visible Workspace into one list in the Host's own order — mentions first, then newest, the Thread ref breaking ties — because the merge must keep the Host's truncation order rather than invent a second one. A row that survived the cut on mentions must not sink below a merely newer row after the merge (a Workspace slice arrives in that same order).
+`TeamInboxPage` reads one Inbox slice per visible Workspace. `mergeInboxRows` in `inbox-rows.ts` merges the slices, ordering by direct notification count, then newest sequence, then Thread or Project ref. A row kept by the Host for a direct notification must not sink below a merely newer row.
 
 The page renders the Host's two slices: 「需要我」, the unread queue the header totals above describe, and 「最近活跃」, the Threads this reader has written a Message in — newest activity first, at most five across every Workspace, never one the queue already holds. The tail is drawn by the same row component with its count capsule absent: zero is the absence of a badge rather than a badge reading zero, and such a row keeps the leading cluster every counted row opens on.
 

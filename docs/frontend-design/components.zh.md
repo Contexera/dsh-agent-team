@@ -118,6 +118,7 @@
 - 从 composer 发起 Task 会把 Project 切到看板，焦点落在新 Task 卡片上；卡片不可用时才聚焦「看板」页签。输入框随切换卸载，焦点必须落定；读者刚创建的卡就是落点，回车即打开该 Task。鼠标发送时卡片获得焦点但不显示环；落点沿用看板卡共用的 `:focus-visible` 焦点环，不再给页签加环。
 - 同一卡片家族也服务唯一的跨 Workspace 看板（`TeamTaskBoardPage`，从侧栏「任务看板」入口进入，见 [sidebar-browser.zh.md](sidebar-browser.zh.md)）：所有可见 Workspace 的 open Task 摆进三个未完结状态列，每张卡带 Project 名前缀，空态同一条规则（空态文案独站，列头不并立），不带未读徽标——那仍是 Project 面上按 Thread 计的未读事实。
 - 第一个页签是 `主对话`，即 Project 的 Main stream（`TeamMainStream`）：从 `mainStreamHistory` 先读最新一页，更早的页用 `beforeSequence`。
+- `TeamMainStream.tsx` 排布时间线，`main-stream-entries.tsx` 按种类渲染条目。负责人变更与订阅生命周期行同属 `activity`。
 
 - Thread 卡片是 feed 里唯一的大号目标：静息落在页面底色上、发丝描边、md 圆角，与 composer 卡同一套 10px/12px 内缩。指针应答落在表面本身——收件箱行那一档交互填充——而不是只把描边变淡：原先的写法既没动底色，又让唯一会反应的那条边在指针下更浅。时间线按 ledger 顺序有五类条目：Main 消息（同一个 `TeamMessage` 行，保留悬停引用与复制）、owner 活动行、订阅生命周期行、Thread 卡片、已发布的订阅事件。owner 活动行点明自己是哪一种事实——授权、撤回，还是替换该负责人责任的编辑——因此编辑不会读成撤回。
 - 卡片是一个按钮，展示 Thread 的当前状态，不按状态跃迁逐条追加：讨论卡片显示首行、回复数与参与人数；Task 卡片显示编号、状态、谁持有它，以及（未了结时的）现有 Claim 持有者后接「认领」，或「待认领」。讨论卡片打开 Thread 侧面板；Task 卡片打开该 Task 的 Thread 页。
