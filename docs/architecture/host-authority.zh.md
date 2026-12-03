@@ -444,9 +444,11 @@ Composer attachments 是有界 cache，不是 archive，也不是 ledger bytes�
 
 Human 的显示名与头像引用存放在 Team Host row 自己的 Config。settings namespace 就是这个 row 的 id，user layer。头像 bytes 存放在持久的 `$DSH_HOME/agent-team/human/v1/` store，从不进入带 TTL 的 attachment cache。
 
-改名前的 profile 把整个 row Config 存在旧 id `wowyuarm-agent-team-host` 下：显示名、头像引用，以及 `wakeRecycle`、`memberCompaction` 两组 operational 配置。那一行不再挂载，这些值全部悄悄回落到 schema 默认——运维关掉的 Member compaction 会自己回来。
+改名前的 profile 将 Host Config 存在旧行 `wowyuarm-agent-team-host` 下，该行不再挂载。启动时 Host 读取 profile patch，可将显示名、头像引用、`wakeRecycle`、`memberCompaction`、`worker`、`webhook`、`sidebarOrder` 和 `extraToolGrants` 迁入新 namespace。新 user 层已存的值优先，即使等于 schema 默认。
 
-所以启动时 Host 从 profile 自己的 patch 文档把它们读出来，只把当前 namespace 的 user 层还没有存过的字段逐个写进去；Human 升级后在那边设过的值优先，即使等于 schema 默认。含 `!!js` 表达式的字段留 schema 默认，不把表达式源码当值写回；头像引用只在 bytes 还在 store 里时才搬；与活跃 Member handle 撞名的显示名丢掉不写。
+`host-row-settings.ts` 以每字段一条有类型的规则生成迁移计划。Worker schema 校验迁入的 Worker 配置，并用 Worker 默认值补齐缺失字段。启动时，`index.ts` 中的 `writeHostRowValues` 保存计划中的所有运行配置字段，并单独检查显示名和头像引用。
+
+迁移跳过含 `!!js` 表达式的字段，以及与活跃 Member handle 冲突的显示名。头像可正常读取时才迁移其引用；显式的无头像值则原样迁移。
 
 已退役的 `agent-team-human` section 不再是权威。rc.1 的 settings importer 通过一份封闭的内置映射搬运 section。第三方 section 会留在改名后的 legacy document 里。启动时某个字段在当前 namespace 里没存过，就从那里收养它，走设置页同一条写入路径；该 section 只带名字与头像引用，已经重新填过的值优先。
 
@@ -457,6 +459,8 @@ Human 的显示名与头像引用存放在 Team Host row 自己的 Config。sett
 设置页由五个 Agent Team typed Remote 服务。`humanProfile` 提供名字、头像引用与版本脚注 facts，以及绑定本次 Host 实例和设置版本的写入令牌。`putHumanAvatar`/`getHumanAvatar`/`removeHumanAvatar` 只收图片，与 attachments 共用 10 MB 上限。已删除的条目读取时抛错，Client 回退到首字母。`toolCatalog` 提供 Host 全局与 live Member scope 注册的工具名发现视图，不读取普通 Agent scope。
 
 改名、更换和移除都要求令牌。旧窗口或重连到新 Host 的窗口须先重读。头像读取只接受存储生成的引用，且只读取头像目录内的普通文件。图片与附件共用 10 MB 上传上限。
+
+头像存储遇到无法解析的 JSON 或无效的元数据结构时，报告元数据无效，而不是头像缺失。
 
 Host 先保存完整图片，再提交替换引用。移除写入显式空值，防止继承层或旧配置迁移恢复头像。被替换或移除的图片仍供共用存储的其他 profile 读取。只可清理确认从未提交的新文件；设置写入结果不确定时保留图片。
 
