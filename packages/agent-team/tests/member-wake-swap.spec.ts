@@ -133,4 +133,89 @@ describe('Agent Team wake-slot generation swap (ticket 05)', () => {
       vi.useRealTimers()
     }
   })
+
+  it('swaps an oversized generation even though the idle gap is far under the cache TTL', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-10-20T08:00:00Z'))
+      const adapter = new ScriptedAdapter()
+      // The ceiling is driven down instead of writing twenty thousand real
+      // events: the decision reads the same ladder either way.
+      const h = await realHarness(adapter, 'jsonl', undefined, false, undefined, 'memory', { wakeRecycle: { maxEvents: 3 } })
+      const project = await h.human.createProject('engineering')
+      const builder = await h.human.addMember('builder', { description: 'Builds changes', projects: [project] })
+      const memberId = builder.memberId
+      const sessionId = builder.sessionId
+      adapter.enqueue(textResponse('First look done.'))
+      builder.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Take a first look.' }], source: { kind: 'user' } }))
+      await builder.waitForIdle()
+      // One answered turn is already several durable events, well past the
+      // test ceiling; the idle gap is only minutes, deep inside the warm window.
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+      adapter.enqueue(textResponse('Woken into the fresh generation.'))
+      const sent = await h.ctx.agentTeam.startThread({ kind: 'discussion', requestId: requestId('oversized-wake'), workspaceId: h.workspaceId,
+        projectRef: project.projectRef, body: '@builder Please pick this up now' })
+      expect(sent.kind).toBe('committed')
+
+      const successor = await vi.waitFor(() => {
+        const current = h.ctx.agentTeam.members().find(entry => entry.member.memberId === memberId)
+        if (current === undefined || current.member.sessionId === sessionId) throw new Error('oversized generation was not recycled')
+        return current.member.sessionId
+      }, { timeout: 20_000 })
+      await waitForArchive(h.ctx, sessionId)
+      await vi.waitFor(() => {
+        if (!adapter.requests.some(request => request.sessionId === successor)) throw new Error('the successor has not asked the model yet')
+      }, { timeout: 20_000 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('recycles a generation on operator demand, and refuses when the switch is off', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-10-20T08:00:00Z'))
+      const adapter = new ScriptedAdapter()
+      const h = await realHarness(adapter)
+      const project = await h.human.createProject('engineering')
+      const builder = await h.human.addMember('builder', { description: 'Builds changes', projects: [project] })
+      const memberId = builder.memberId
+      const sessionId = builder.sessionId
+      adapter.enqueue(textResponse('First look done.'))
+      builder.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Take a first look.' }], source: { kind: 'user' } }))
+      await builder.waitForIdle()
+
+      // Idle at a turn boundary with nothing queued: the explicit swap runs
+      // immediately, long before any idle or size trigger could fire.
+      adapter.enqueue(textResponse('Fresh generation answering.'))
+      const recycled = await h.ctx.agentTeam.recycleMember({ requestId: requestId('operator-recycle'), workspaceId: h.workspaceId, memberId })
+      expect(recycled.outcome).toBe('recycled')
+      const current = h.ctx.agentTeam.members().find(entry => entry.member.memberId === memberId)
+      expect(current?.member.sessionId).not.toBe(sessionId)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the generation on operator demand when wake recycling is disabled', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-10-20T08:00:00Z'))
+      const adapter = new ScriptedAdapter()
+      const h = await realHarness(adapter, 'jsonl', undefined, false, undefined, 'memory', { wakeRecycle: { enabled: false } })
+      const project = await h.human.createProject('engineering')
+      const builder = await h.human.addMember('builder', { description: 'Builds changes', projects: [project] })
+      adapter.enqueue(textResponse('First look done.'))
+      builder.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Take a first look.' }], source: { kind: 'user' } }))
+      await builder.waitForIdle()
+
+      const kept = await h.ctx.agentTeam.recycleMember({ requestId: requestId('operator-disabled'), workspaceId: h.workspaceId, memberId: builder.memberId })
+      expect(kept.outcome).toBe('kept')
+      expect(kept.reason).toContain('disabled')
+      expect(h.ctx.agentTeam.members().find(entry => entry.member.memberId === builder.memberId)?.member.sessionId).toBe(builder.sessionId)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

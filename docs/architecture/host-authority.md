@@ -147,11 +147,13 @@ Carried-input replay is bounded and keyed by Message id. A swap records `inputFr
 
 A canceled inbox splice does not identify who removed the message. Replay must preserve input cleared by disposal, so an explicit queue removal or replacement racing this swap can also be replayed. Ordinary Session cancel retains pending input by design; this limitation concerns queue editing during the transition.
 
-An unreadable retired previous Session fails open with a warning for two bounded classes — log corruption (`corrupt session log`, whose torn tail the Host repairs) and a deterministic released-format refusal (`SessionFormatUnsupportedError`, which no retry can change) — while missing, IO, and unknown causes stay fail-closed. A wake swap with an input boundary keeps this check even after its successor has run.
+An unreadable retired previous Session fails open with a warning for three bounded classes — log corruption (`corrupt session log`, whose torn tail the Host repairs), a missing artifact (deleted or moved away, exactly as unrecoverable as corruption), and a deterministic released-format refusal (`SessionFormatUnsupportedError`, which no retry can change) — while IO and unknown causes stay fail-closed. A wake swap with an input boundary keeps this check even after its successor has run.
 
 Whether a Member Session has durable persisted content is decided through session-persistence inspection (which awaits in-flight retirement drains), never a bare metadata listing that races a suspend's final flush.
 
-The wake decision itself is a pure gate ladder in `wake-recycle.ts`: disabled, no prior generation, unreadable activity time, a cache possibly still warm, and a context below the waterline each answer resume, and only a cold gap over a large enough context recycles. [`memory-and-context.md`](../team-collaboration/memory-and-context.md) owns the thresholds and the configuration group.
+The wake decision itself is a pure gate ladder in `wake-recycle.ts`: disabled, no prior generation, unreadable activity time, a cache possibly still warm, and a context below the waterline each answer resume, and only a cold gap over a large enough context recycles.
+
+The size ceiling outranks cache warmth. A generation past `maxEvents` of its own durable events recycles regardless of the idle gap, because resident memory grows with the log itself rather than the compacted context. `recycleMember` commits the same transition on operator demand, gated by the master switch and the same runtime guards. [`memory-and-context.md`](../team-collaboration/memory-and-context.md) owns the thresholds and the configuration group.
 
 ## Private memory, archival, and identity effects
 - The Member preset derives identity, Project ownership, Workspace participation, and private-memory context from current Host facts and the current Session surface. Classification and memory-update rules are defined in [Member context injection](../team-collaboration/memory-and-context.md#member-context-injection); this creates no second durable state store.

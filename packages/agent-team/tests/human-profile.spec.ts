@@ -255,7 +255,7 @@ describe('pre-rename host row document', () => {
 })
 
 describe('host row migration precedence', () => {
-  const operational = { wakeRecycle: { enabled: false, idleMs: 123, minContextTokens: 456 }, memberCompaction: { enabled: false, tokens: 12345 } }
+  const operational = { wakeRecycle: { enabled: false, idleMs: 123, minContextTokens: 456, maxEvents: 20_000 }, memberCompaction: { enabled: false, tokens: 12345 } }
 
   it('fills an empty namespace from the carried values', () => {
     expect(planHostRowWrite({}, { name: 'YuCreate', avatarRef: 'ref-1', ...operational }))
@@ -290,7 +290,7 @@ describe('host row migration precedence', () => {
     // Writing the partial object would leave the row resolving schema defaults
     // for the rest, mixing a carried setting with a stale default.
     expect(planHostRowWrite({}, { wakeRecycle: { enabled: false } })).toEqual({
-      wakeRecycle: { enabled: false, idleMs: DEFAULT_WAKE_RECYCLE.idleMs, minContextTokens: DEFAULT_WAKE_RECYCLE.minContextTokens },
+      wakeRecycle: { enabled: false, idleMs: DEFAULT_WAKE_RECYCLE.idleMs, minContextTokens: DEFAULT_WAKE_RECYCLE.minContextTokens, maxEvents: DEFAULT_WAKE_RECYCLE.maxEvents },
     })
   })
 
@@ -468,7 +468,7 @@ describe('host row migration on boot', () => {
       expect(mutations[0]).toEqual({
         namespace: HUMAN_PROFILE_SETTINGS_NAMESPACE,
         ops: [
-          { op: 'set', path: ['wakeRecycle'], value: { enabled: false, idleMs: 123, minContextTokens: 456 } },
+          { op: 'set', path: ['wakeRecycle'], value: { enabled: false, idleMs: 123, minContextTokens: 456, maxEvents: 20_000 } },
           { op: 'set', path: ['memberCompaction'], value: { enabled: false, tokens: 12345 } },
         ],
       })

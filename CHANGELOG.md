@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Added**
+
+- Wake recycling gains a hard event-count ceiling (`maxEvents`, default 20000): a generation whose own durable log grows past it is recycled at the next wake even if the idle gap is still short, because resident Host memory grows with the log itself rather than the compacted context. A new `recycleMember` Remote action swaps one Member's generation on demand, honoring the master switch, the idle turn boundary, queued input, and owned-job guards. The Team settings page exposes the wake-recycle group and the Member editor offers the explicit recycle action.
+
 **Fixed**
 
 - A Member whose previous Session log was deleted or moved away no longer stays permanently unavailable: the carried-input replay treats a missing artifact like a corrupt one and is skipped, instead of failing the generation transition.

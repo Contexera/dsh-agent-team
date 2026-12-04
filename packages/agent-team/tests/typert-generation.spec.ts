@@ -51,6 +51,7 @@ const EXPECTED_REMOTE_METHODS = [
   'readMessage',
   'readThread',
   'recoverMember',
+  'recycleMember',
   'removeHumanAvatar',
   'removeProjectOwner',
   'replaySubscriptionDelivery',

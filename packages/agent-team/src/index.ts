@@ -179,6 +179,8 @@ import type {
   AgentTeamPutAttachmentResult,
   AgentTeamRecoverMemberRequest,
   AgentTeamRecoverMemberResult,
+  AgentTeamRecycleMemberRequest,
+  AgentTeamRecycleMemberResult,
   AgentTeamDmRequest,
   AgentTeamDmResult,
   AgentTeamOperationId,
@@ -785,19 +787,32 @@ export default class AgentTeam extends TypertRemoteService {
   private async planWakeForMember(member: AgentTeamAgentMember, agent: Agent | undefined): Promise<WakeRecyclePlan> {
     const stored = agent === undefined ? await this.sessionReader.read(member.sessionId) : undefined
     const events = agent !== undefined ? agent.session.ownEvents() : stored?.ok === true ? stored.inspection.events : undefined
-    const plan = this.cheapWakePlan(events)
+    // A stored read covers the inherited prefix too; the ceiling counts only
+    // what this generation wrote, because the inherited cost was already
+    // charged against the generation that produced it.
+    const eventCount = agent !== undefined ? events?.length ?? null
+      : stored?.ok === true ? Math.max(0, (stored.inspection.events?.length ?? 0) - stored.inspection.inheritedEventCount) : null
+    const plan = this.cheapWakePlan(events, eventCount)
     if (plan.action !== 'measure-context') return plan
     const contextTokens = agent !== undefined
       ? this.measureLiveContext(agent)
       : stored?.ok === true ? this.measureStoredContext(member.sessionId, stored.inspection) : null
-    return decideWakeRecycle({ config: this.wakeRecycleConfig(), facts: { hasPriorGeneration: true, lastActivityAtMs: lastActivityTime(events ?? []), contextTokens }, nowMs: Date.now() })
+    return decideWakeRecycle({ config: this.wakeRecycleConfig(), facts: { hasPriorGeneration: true, lastActivityAtMs: lastActivityTime(events ?? []), contextTokens, eventCount }, nowMs: Date.now() })
   }
 
-  private cheapWakePlan(events: readonly SessionEvent[] | undefined): WakeRecyclePlan {
+  private cheapWakePlan(events: readonly SessionEvent[] | undefined, eventCount?: number | null): WakeRecyclePlan {
     if (events === undefined || events.length === 0) return { action: 'resume', reason: 'no_prior_generation' }
     return decideWakeRecycle({
       config: this.wakeRecycleConfig(),
-      facts: { hasPriorGeneration: true, lastActivityAtMs: lastActivityTime(events), contextTokens: null },
+      facts: {
+        hasPriorGeneration: true,
+        lastActivityAtMs: lastActivityTime(events),
+        contextTokens: null,
+        // The live path counts exactly what ownEvents returns; callers that
+        // cannot subtract the inherited prefix pass nothing and the ceiling
+        // simply does not apply on that path.
+        eventCount: eventCount === undefined ? (events === undefined ? null : events.length) : eventCount,
+      },
       nowMs: Date.now(),
     })
   }
@@ -889,6 +904,13 @@ export default class AgentTeam extends TypertRemoteService {
     })
   }
 
+  /** One readable reason line for either recycle decision shape. */
+  private wakeRecycleLogText(plan: Extract<WakeRecyclePlan, { action: 'recycle' }>): string {
+    return plan.reason === 'oversized_log'
+      ? `its oversized generation: ${plan.eventCount} own events over the ${plan.thresholds.maxEvents} ceiling (idle ${plan.idleMs}ms)`
+      : `its cold generation: idle ${plan.idleMs}ms over ${plan.thresholds.idleMs}ms, context ${plan.contextTokens} over ${plan.thresholds.minContextTokens}`
+  }
+
   private async recycleColdGeneration(member: AgentTeamAgentMember, agent: Agent): Promise<Error | undefined> {
     const queued = this.queuedInputOf(agent)
     if (queued.length > 0) {
@@ -897,7 +919,7 @@ export default class AgentTeam extends TypertRemoteService {
     }
     const plan = await this.planWakeForMember(member, agent)
     if (plan.action !== 'recycle') return undefined
-    this.ctx.logger.info(`agent-team: waking ${this.memberScope(member.memberId, agent.id)} swaps its cold generation: idle ${plan.idleMs}ms over ${plan.thresholds.idleMs}ms, context ${plan.contextTokens} over ${plan.thresholds.minContextTokens}`)
+    this.ctx.logger.info(`agent-team: waking ${this.memberScope(member.memberId, agent.id)} swaps ${this.wakeRecycleLogText(plan)}`)
     await this.contextManagement.requestRecycle(member.memberId, { ...member, sessionId: agent.session.id })
     if (this.handles.has(member.memberId)) return undefined
     return new Error('the generation swap did not finish; the recorded Session transition is finished by the next wake or by Member recovery')
@@ -1957,6 +1979,41 @@ export default class AgentTeam extends TypertRemoteService {
       await this.activateMember(current, { knownSessions: new Set([current.sessionId]) })
       return Object.freeze({ receipt: result.value.receipt, status: this.memberStatus(current) })
     })
+  }
+
+  /**
+   * Operator-forced generation swap: the same transition a wake decision
+   * commits, without waiting for the idle gap or the size ceiling. The
+   * mechanism's master switch still applies — an operator who disabled wake
+   * recycling chose continuity over memory, and a button must not override
+   * that. The swap itself re-checks every runtime guard (running turn,
+   * queued input, owned jobs) inside the lifecycle section, so a refusal
+   * there is reported, never forced through.
+   */
+  @Remote('recycleMember')
+  async recycleMember(request: AgentTeamRecycleMemberRequest): Promise<AgentTeamRecycleMemberResult> {
+    this.requireAccepting()
+    const member = this.requireLedger().getMember(request.memberId)
+    if (member === undefined || !this.requireLedger().participatesIn(request.memberId, request.workspaceId)) throw new Error(`unknown Member '${request.memberId}' in workspace '${request.workspaceId}'`)
+    if (member.state !== 'enabled') throw new Error(`Agent Member '${member.handle}' is ${member.state}; only enabled Members can be recycled`)
+    if (!this.wakeRecycleConfig().enabled) return Object.freeze({ outcome: 'kept', reason: 'wake recycling is disabled in the Team settings' })
+    if (this.contextManagement.isTransitioning(request.memberId)) return Object.freeze({ outcome: 'kept', reason: 'a generation swap is already in flight' })
+    const handle = this.handles.get(request.memberId)
+    if (handle !== undefined && handle.agent.status !== 'idle') return Object.freeze({ outcome: 'kept', reason: 'the Member is mid-turn; the swap can only run at an idle boundary' })
+    if (handle !== undefined) {
+      const queued = this.queuedInputOf(handle.agent)
+      if (queued.length > 0) return Object.freeze({ outcome: 'kept', reason: `this generation still owes ${queued.length} queued message(s)` })
+      const blockingJobs = this.ownedJobsBlockingRecycle(handle.agent)
+      if (blockingJobs.length > 0) return Object.freeze({ outcome: 'kept', reason: `the Member owns jobs that would not survive the switch (${blockingJobs.join(', ')})` })
+    }
+    // requestRecycle serializes against itself; the swap's re-checks inside
+    // the lifecycle section are the authoritative guards, and a failure there
+    // is logged rather than thrown past the durable commit.
+    await this.contextManagement.requestRecycle(request.memberId, member)
+    await this.contextManagement.whenSettled(request.memberId)
+    const settled = this.requireLedger().getMember(request.memberId)
+    if (settled !== undefined && settled.sessionId !== member.sessionId) return Object.freeze({ outcome: 'recycled' })
+    return Object.freeze({ outcome: 'kept', reason: 'the generation swap did not finish; see the Host log for the guard that kept it' })
   }
 
   /**
@@ -4322,7 +4379,7 @@ export default class AgentTeam extends TypertRemoteService {
     if (options.forkedFrom === undefined && persisted && options.skipColdRecycle !== true) {
       const plan = await this.planWakeForMember(member, undefined)
       if (plan.action === 'recycle') {
-        this.ctx.logger.info(`agent-team: activating ${this.memberScope(member.memberId, member.sessionId)} swaps its cold generation: idle ${plan.idleMs}ms over ${plan.thresholds.idleMs}ms, context ${plan.contextTokens} over ${plan.thresholds.minContextTokens}`)
+        this.ctx.logger.info(`agent-team: activating ${this.memberScope(member.memberId, member.sessionId)} swaps ${this.wakeRecycleLogText(plan)}`)
         await this.contextManagement.requestRecycle(member.memberId, member)
         return true
       }
@@ -7123,8 +7180,12 @@ export default class AgentTeam extends TypertRemoteService {
       return
     }
     const events = agent.status === 'idle' ? logEventsOf(agent) : undefined
+    // A certain swap (the oversize ceiling needs no measurement) must run the
+    // wake gate exactly like a generation that still needs pricing: both are
+    // decided before anything is delivered into the Session they retire.
+    const cheapAction = this.cheapWakePlan(events).action
     const atWake = agent.status === 'idle' && (this.contextManagement.isTransitioning(member.memberId)
-      || this.cheapWakePlan(events).action === 'measure-context')
+      || cheapAction === 'measure-context' || cheapAction === 'recycle')
     if (atWake) {
       void this.notifyMemberAtWake(member.memberId, agent, cause, sequenced)
       return

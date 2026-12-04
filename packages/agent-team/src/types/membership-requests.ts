@@ -181,6 +181,25 @@ export interface AgentTeamRecoverMemberResult {
   readonly status: AgentTeamAgentMemberStatus
 }
 
+/**
+ * Operator intent to swap one Member's generation now, ahead of any idle or size trigger.
+ * `requestId` is for call tracing only: the swap is serialized per Member but not replay-deduplicated,
+ * so a caller retrying after an uncertain outcome must re-read the Member first and not retry when the
+ * generation already changed.
+ */
+export interface AgentTeamRecycleMemberRequest {
+  readonly requestId: AgentTeamRequestId
+  readonly workspaceId: WorkspaceId
+  readonly memberId: AgentTeamMemberId
+}
+
+/** How an explicit recycle request ended: the swap ran, or a guard kept the generation with the reason. */
+export interface AgentTeamRecycleMemberResult {
+  readonly outcome: 'recycled' | 'kept'
+  /** Why the generation was kept; absent when the swap ran. */
+  readonly reason?: string
+}
+
 /** Human intent to remove one Agent Member from one Project. */
 export interface AgentTeamRemoveProjectMemberRequest {
   readonly requestId: AgentTeamRequestId

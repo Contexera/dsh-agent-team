@@ -253,7 +253,7 @@ describe('Agent Team shipping contract', () => {
     const rowFields = TEAM_HOST_ROW_SETTINGS_SCHEMA.dict ?? {}
     expect(Object.keys(rowFields).sort()).toEqual(['avatarRef', 'extraToolGrants', 'memberCompaction', 'name', 'sidebarOrder', 'wakeRecycle', 'webhook', 'worker'])
     expect(rowFields.wakeRecycle?.meta.volatile).toBe(true)
-    expect(Object.keys(rowFields.wakeRecycle?.dict ?? {}).sort()).toEqual(['enabled', 'idleMs', 'minContextTokens'])
+    expect(Object.keys(rowFields.wakeRecycle?.dict ?? {}).sort()).toEqual(['enabled', 'idleMs', 'maxEvents', 'minContextTokens'])
     expect(Object.values(rowFields.wakeRecycle?.dict ?? {}).every(child => child.meta.default !== undefined)).toBe(true)
     // The experimental Worker switch is volatile for the same reason every
     // other group is: flipping it must reach the running Host without a remount.

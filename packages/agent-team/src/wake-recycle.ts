@@ -14,13 +14,22 @@ export interface WakeRecycleConfig {
   readonly idleMs: number
   /** Below this the context is cheap to resume, so continuity wins. */
   readonly minContextTokens: number
+  /**
+   * Hard ceiling on the generation's own durable events. Resident memory
+   * grows with the log itself — every event stays loaded and the tool-history
+   * projection keeps one schema entry per request header — so a Member that
+   * never goes idle would otherwise grow without bound. Past this ceiling the
+   * idle gate is waived: continuity no longer outweighs the host's survival.
+   */
+  readonly maxEvents: number
 }
 
-/** Schema defaults: the fleet-measured TTL and the cost-insensitive waterline. */
+/** Schema defaults: the fleet-measured TTL, the cost-insensitive waterline, and the event count at which resident logs passed a gigabyte in the field report. */
 export const DEFAULT_WAKE_RECYCLE: WakeRecycleConfig = Object.freeze({
   enabled: true,
   idleMs: 60 * 60_000,
   minContextTokens: 128_000,
+  maxEvents: 20_000,
 })
 
 export interface WakeRecycleFacts {
@@ -30,6 +39,8 @@ export interface WakeRecycleFacts {
   readonly lastActivityAtMs: number | null
   /** Measured context of that generation; null when it has not been priced yet. */
   readonly contextTokens: number | null
+  /** Events this generation wrote itself (excluding any inherited prefix); null when unreadable. */
+  readonly eventCount: number | null
 }
 
 export type WakeRecycleResumeReason =
@@ -53,6 +64,14 @@ export type WakeRecyclePlan =
       readonly contextTokens: number
       readonly thresholds: WakeRecycleConfig
     }
+  | {
+      readonly action: 'recycle'
+      /** The generation's own log passed the hard event ceiling: resident memory, not price, is what forces the swap. */
+      readonly reason: 'oversized_log'
+      readonly idleMs: number
+      readonly eventCount: number
+      readonly thresholds: WakeRecycleConfig
+    }
 
 export interface WakeRecycleInput {
   readonly config: WakeRecycleConfig
@@ -67,6 +86,19 @@ export function decideWakeRecycle(input: WakeRecycleInput): WakeRecyclePlan {
   if (!facts.hasPriorGeneration) return { action: 'resume', reason: 'no_prior_generation' }
   if (facts.lastActivityAtMs === null) return { action: 'resume', reason: 'facts_unavailable' }
   const idleMs = input.nowMs - facts.lastActivityAtMs
+  // The memory ceiling outranks cache warmth: a warm cache is a price
+  // argument, and no price argument survives the host running out of heap.
+  // An unreadable count takes the conservative resume path like every other
+  // missing fact.
+  if (facts.eventCount !== null && facts.eventCount > config.maxEvents) {
+    return {
+      action: 'recycle',
+      reason: 'oversized_log',
+      idleMs,
+      eventCount: facts.eventCount,
+      thresholds: config,
+    }
+  }
   if (idleMs <= config.idleMs) return { action: 'resume', reason: 'cache_possibly_warm' }
   if (facts.contextTokens === null) return { action: 'measure-context' }
   if (facts.contextTokens <= config.minContextTokens) return { action: 'resume', reason: 'context_below_threshold' }

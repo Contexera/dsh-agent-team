@@ -54,6 +54,7 @@ const WAKE_RECYCLE_VALUE = z.object({
   enabled: z.boolean().default(DEFAULT_WAKE_RECYCLE.enabled),
   idleMs: z.number().min(0).default(DEFAULT_WAKE_RECYCLE.idleMs),
   minContextTokens: z.number().min(0).default(DEFAULT_WAKE_RECYCLE.minContextTokens),
+  maxEvents: z.number().min(0).default(DEFAULT_WAKE_RECYCLE.maxEvents),
 })
 
 /** Member input budget, checked before each request; a tool result can exceed it between requests. */

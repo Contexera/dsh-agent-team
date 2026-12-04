@@ -215,6 +215,8 @@ export interface RealHarnessOptions {
   readonly memberShellTool?: boolean
   /** Add a stub file-reading tool of this name to the `team-member` preset, without a shell. */
   readonly memberReadTool?: 'read' | 'read_image'
+  /** Override the wake-recycle thresholds for tests that drive the size ceiling without writing tens of thousands of real events. */
+  readonly wakeRecycle?: Partial<{ enabled: boolean; idleMs: number; minContextTokens: number; maxEvents: number }>
 }
 
 export async function realHarness(
@@ -473,7 +475,9 @@ export async function realHarness(
     ctx.provide('workspaceController', workspaceController)
     // A spec that replays a ledger an older build wrote seeds the domain here, before Team boots over it.
     if (seed !== undefined) await seed(ctx, workspaceId)
-    teamFiber = await ctx.plugin(AgentTeam)
+    teamFiber = await ctx.plugin(AgentTeam, options?.wakeRecycle === undefined ? undefined : {
+      wakeRecycle: { ...options.wakeRecycle },
+    })
     return { ctx, workspaceId, root, checkout, workspaces, workspaceStatus, workspaceController, teamFiber, archived, archiveFailures, presets: ctx.agentPresets as TestablePresets, pressureState, jobsState, human: new TestHuman(ctx, workspaceId), close }
   } catch (initError) {
     try {

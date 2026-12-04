@@ -75,7 +75,9 @@ This is a trigger, not a physical ceiling: tool output can cross it before the n
 
 A notification, DM, or explicit resume aimed at an idle Member can trigger a swap. By default, both conditions are strict: idle longer than 60 minutes and measured context greater than 128000 tokens. Unknown facts choose resume. Host startup does not create a swap just because it restarted, but finishes an already committed one.
 
-`wakeRecycle` is a volatile Host-row group with `enabled`, `idleMs`, and `minContextTokens`. No Team settings form exposes it; `enabled: false` disables new swaps. Pending ordinary input and owned-job guards can defer a swap even when the thresholds pass.
+`wakeRecycle` is a volatile Host-row group with `enabled`, `idleMs`, `minContextTokens`, and `maxEvents`, editable in the Team settings page; `enabled: false` disables new swaps. Pending ordinary input and owned-job guards can defer a swap even when the thresholds pass.
+
+Past `maxEvents` own durable events the idle gate is waived: resident memory grows with the log itself — the tool-history projection keeps one schema entry per request header — rather than with the compacted context, so a Member that never idles long enough would otherwise grow without bound. `recycleMember` swaps one Member's generation on operator demand; it still honors the master switch, the idle turn boundary, queued input, and owned-job guards.
 
 A swap commits `team/member-session-recycled`, archives rather than deletes the old Session, and activates a fresh binding. The successor is not a Harness subagent: lineage comes from the Team transition, not a Session `parentSession` header. [Host authority](../architecture/host-authority.md#generation-swaps-and-input-replay) owns commit ordering, crash completion, and bounded input replay.
 

@@ -131,6 +131,8 @@ const operationalRow = preRenameRow(
 )
 const carriedCompaction = { enabled: false, tokens: 12345 }
 const carriedWakeRecycle = { enabled: false, idleMs: 123, minContextTokens: 456 }
+// The migration's group schema backfills fields the older row never had, so the written value carries the current default.
+const migratedWakeRecycle = { ...carriedWakeRecycle, maxEvents: 20_000 }
 
 describe('operational Host settings survive the identity rename', () => {
   it('emits the stored thresholds into the current namespace', async () => {
@@ -144,7 +146,7 @@ describe('operational Host settings survive the identity rename', () => {
     expect(migration.namespace).toBe(HUMAN_PROFILE_SETTINGS_NAMESPACE)
     const ops = migration.ops as readonly SettingsOp[]
     expect(ops).toContainEqual({ op: 'set', path: ['memberCompaction'], value: carriedCompaction })
-    expect(ops).toContainEqual({ op: 'set', path: ['wakeRecycle'], value: carriedWakeRecycle })
+    expect(ops).toContainEqual({ op: 'set', path: ['wakeRecycle'], value: migratedWakeRecycle })
   })
 
   it('leaves the thresholds in effect instead of resetting them to defaults', async () => {
@@ -158,7 +160,7 @@ describe('operational Host settings survive the identity rename', () => {
     await vi.waitFor(() => {
       expect(host.config.memberCompaction.get()).toEqual(carriedCompaction)
     })
-    expect(host.config.wakeRecycle.get()).toEqual(carriedWakeRecycle)
+    expect(host.config.wakeRecycle.get()).toEqual(migratedWakeRecycle)
     expect(host.config.memberCompaction.get()).not.toEqual(DEFAULT_MEMBER_COMPACTION)
     expect(host.config.wakeRecycle.get()).not.toEqual(DEFAULT_WAKE_RECYCLE)
   })
