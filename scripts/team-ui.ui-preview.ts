@@ -75,6 +75,9 @@ beforeAll(async () => {
       const dialog = page.getByRole('dialog', { name: '添加 Agent' })
       await dialog.getByLabel('名称').fill(agent.handle)
       await dialog.getByLabel('说明').fill(agent.description)
+      // The catalog read is async: pick the first real route the replay lane offers, or the submit never enables.
+      await dialog.getByLabel('模型').click()
+      await page.locator('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"]').first().click()
       await dialog.getByRole('button', { name: '创建 Agent' }).click()
       await page.getByText(agent.handle, { exact: true }).first().waitFor({ timeout: 30_000 })
       process.stdout.write(`UI-only preview: provisioned ${agent.handle} through the Client dialog\n`)
@@ -191,6 +194,37 @@ beforeAll(async () => {
   const taskRef = taskStart.task!.taskRef
   await claim('aster', 'ui-preview-claim-1', taskRef, '实现 hover 阅读语言')
   await claim('vera', 'ui-preview-claim-2', taskRef, '独立验收引用与跳转')
+
+  // Main stream alternation sample: the Human assigns and the Members report back one after another —
+  // the exact reading shape issue #140 describes.
+  const mainPost = async (id: string, body: string) => {
+    let written
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      await team.readMainStream({ requestId: `${id}-read-${attempt}` as never, workspaceId: workspace.id, projectRef })
+      written = await team.postMainMessage({ requestId: `${id}-${attempt}` as never, workspaceId: workspace.id, projectRef, body })
+      if (written.kind === 'committed') break
+      if (written.kind !== 'main_unread_required') throw new Error(`${id} was rejected: ${written.kind}`)
+    }
+    if (written?.kind !== 'committed') throw new Error(`${id} stayed rejected: ${written?.kind}`)
+  }
+  const mainPostAs = async (handle: string, id: string, body: string) => {
+    const agent = agentFor(handle)!
+    // A Main stream post requires the Member to hold every pending entry complete; drain until the write clears.
+    let written
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      await team.readMainStreamForAgent(agent, { requestId: `${id}-read-${attempt}` as never, workspaceId: workspace.id, projectRef })
+      written = await team.postMainMessageForAgent(agent, { requestId: `${id}-${attempt}` as never, workspaceId: workspace.id, projectRef, body })
+      if (written.kind === 'committed') break
+      if (written.kind !== 'main_unread_required') throw new Error(`${id} was rejected: ${written.kind}`)
+    }
+    if (written?.kind !== 'committed') throw new Error(`${id} stayed rejected: ${written?.kind}`)
+  }
+  await mainPost('ui-preview-m1', 'aster 去做收件箱的分组收尾，vera 同步验收。')
+  await mainPostAs('aster', 'ui-preview-m2', '收到，分组逻辑已经抽到 inbox-rows，spec 在补。')
+  await mainPostAs('aster', 'ui-preview-m3', '补一句：合并顺序仍按 Host 的 directCount、newestSequence 与 ref，不重排。')
+  await mainPostAs('vera', 'ui-preview-m4', '验收排队中，等 aster 的 Claim done。')
+  await mainPost('ui-preview-m5', '好，先跑桌面与 390 两个视口。')
+  await mainPostAs('vera', 'ui-preview-m6', '390 的行距与桌面一致，只有横向 padding 收紧。')
 
   // Answering a Member delivers to them, so every quote wakes the parent's author, and this lane has no
   // model, so that turn faults. The product's own remedy clears it.
