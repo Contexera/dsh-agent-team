@@ -390,6 +390,13 @@
   margin-left: auto;
 }
 
+/* The recycle section's steps are one pair of peer actions rather than a footer
+   split: the dialog footer's own 8px gap, on the start edge instead of the end. */
+.recycleActions {
+  display: flex;
+  gap: 8px;
+}
+
 /* Native paths and identifiers must not set the report grid's minimum track width. */
 .workerReport {
   min-width: 0;

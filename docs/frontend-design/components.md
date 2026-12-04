@@ -127,6 +127,12 @@ Only a save writes, and it writes leaf paths (`worker.engines.codex.executable`,
 
 The engine list lives in one dependency-free module both halves import (`worker-settings`), because the Client bundle must not pull in the Host's engine code; the page therefore cannot offer an engine the Host would not run.
 
+The wake-recycling group is the row's third, and it shares the Worker group's disclosure: closed it costs one line — its 13px/600 title, a phrase derived from the staged group (`Off`, `On · idle 60 min · ceiling 20K`), and a chevron — and opening it reveals the sentence that says when a wake swaps the generation, then the switch and three ceilings. Both collapsible groups render the same toggle and body, so the page has one disclosure language rather than three group treatments.
+
+The summary drops a ceiling whose draft the field cannot read, rather than echoing a broken draft back as if it were a setting. The switch keeps the Worker row's 14px/22px title over a 12px/18px description and stays beside its copy at every width — a lone switch under its own sentence reads as an orphan control.
+
+The ceilings are the shipped `SettingsValueField`. The idle span is typed in minutes and stored as `idleMs` milliseconds by the scope; both counts use the capacity spelling the compaction threshold already taught. Turning the switch off disables all three, the one dependency this group has.
+
 Because the nav lists that entry among the Harness's own pages, a 13px tertiary intro under the heading names what owns the page and where a change applies. That header renders in every state — including a failed read — so the page never leaves "whose Team is this?" open. The name row is a form: a 36×200px field whose primary Save button owns the submit, so Enter saves a dirty field and Tab reaches that button as the next stop.
 
 The avatar row draws a 40px identity circle (`border-radius: 50%` with `corner-shape: round`) carrying the image or the initial, a 更换头像 button driving a visually hidden `input[type="file"] accept="image/*"` capped at 10MB, and 移除头像 only while a stored `avatarRef` exists.

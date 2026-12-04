@@ -38,10 +38,19 @@ export interface WorkerSection {
   } | undefined
 }
 
+/** The row's wake-recycling group: the master switch and the three ceilings a wake is judged against. */
+export interface WakeRecycleSection {
+  enabled?: boolean | undefined
+  idleMs?: number | undefined
+  minContextTokens?: number | undefined
+  maxEvents?: number | undefined
+}
+
 /** The Host row fields this form reads. */
 export interface TeamConfigSection {
   memberCompaction?: { tokens?: number | undefined } | undefined
   worker?: WorkerSection | undefined
+  wakeRecycle?: WakeRecycleSection | undefined
 }
 
 /** The group flattened to the one field the form edits. */
@@ -371,5 +380,189 @@ export class WorkerConfigController implements WorkerConfigFace {
 
 /** Subscribe one rendered settings page to the staged Worker group. */
 export function useWorkerConfig(face: WorkerConfigFace): WorkerConfigState {
+  return useSyncExternalStore(face.subscribe, face.getSnapshot, face.getSnapshot)
+}
+
+/* ---- The wake-recycling group ---- */
+
+/** The group flattened to the fields the form stages: the idle span in minutes, both ceilings as capacities. */
+export interface WakeRecycleConfigValues {
+  enabled?: boolean | undefined
+  idleMinutes?: number | undefined
+  minContextTokens?: number | undefined
+  maxEvents?: number | undefined
+}
+
+/** One staged field of the wake-recycling group. */
+type WakeRecycleField = keyof WakeRecycleConfigValues
+
+/** The Host path each staged field writes: a leaf, never a sibling. */
+const WAKE_RECYCLE_PATHS: Readonly<Record<WakeRecycleField, readonly string[]>> = {
+  enabled: ['wakeRecycle', 'enabled'],
+  idleMinutes: ['wakeRecycle', 'idleMs'],
+  minContextTokens: ['wakeRecycle', 'minContextTokens'],
+  maxEvents: ['wakeRecycle', 'maxEvents'],
+}
+
+/** Every staged field, in the order the page reads them. */
+const WAKE_RECYCLE_FIELDS = Object.keys(WAKE_RECYCLE_PATHS) as readonly WakeRecycleField[]
+
+function numberOf(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined
+}
+
+/**
+ * One field's effective value in a layer. The idle span is stored in
+ * milliseconds and staged in minutes, so its read divides before the form ever
+ * sees the stored number; a sub-minute remainder means the value was written
+ * outside this control and is floored rather than rounded up past what the
+ * operator typed elsewhere.
+ */
+function wakeRecycleValuesOf(layer: unknown): WakeRecycleConfigValues {
+  const idleMs = numberOf(leafAt(layer, WAKE_RECYCLE_PATHS.idleMinutes))
+  return {
+    enabled: booleanOf(leafAt(layer, WAKE_RECYCLE_PATHS.enabled)),
+    idleMinutes: idleMs === undefined ? undefined : Math.floor(idleMs / 60_000),
+    minContextTokens: numberOf(leafAt(layer, WAKE_RECYCLE_PATHS.minContextTokens)),
+    maxEvents: numberOf(leafAt(layer, WAKE_RECYCLE_PATHS.maxEvents)),
+  }
+}
+
+/** Translate one flattened wake-recycling edit into the Host group's child path, converting the idle minutes back to the stored milliseconds. */
+function wakeRecycleOp(op: SettingsFormPathOp): SettingsPathOpView {
+  const field = op.path[0] as WakeRecycleField | undefined
+  const path = field === undefined ? undefined : WAKE_RECYCLE_PATHS[field]
+  if (path === undefined) throw new TypeError(`the wake-recycling group stages no field ${String(field)}`)
+  if (op.op !== 'set') return { op: 'unset', path: [...path] }
+  const value = field === 'idleMinutes' && typeof op.value === 'number' ? op.value * 60_000 : op.value as JsonValue
+  return { op: 'set', path: [...path], value }
+}
+
+/**
+ * Wrap the Host row's shared form as the wake-recycling group's flattened
+ * scope. Presence is judged on the stored leaf itself, while the value the
+ * control shows is the conversion of it, so an override badge never depends on
+ * the staged unit.
+ * @param form - the Host row's configuration form.
+ * @returns the same document seen as the group's fields.
+ */
+export function wakeRecycleConfigScope(form: ConfigForm<TeamConfigSection>, onSaved?: () => void): SettingsFormScope<WakeRecycleConfigValues> {
+  return {
+    getSnapshot: () => {
+      const snapshot = form.getSnapshot()
+      const stored: Partial<Record<WakeRecycleField, unknown>> = {}
+      for (const field of WAKE_RECYCLE_FIELDS) {
+        if (!ownAt(snapshot.user, WAKE_RECYCLE_PATHS[field])) continue
+        // Presence belongs to the stored leaf; the staged value is the same
+        // conversion the resolved document went through.
+        stored[field] = wakeRecycleValuesOf(snapshot.user)[field]
+      }
+      return {
+        status: snapshot.status,
+        value: snapshot.value === undefined ? undefined : wakeRecycleValuesOf(snapshot.value),
+        base: wakeRecycleValuesOf(snapshot.base),
+        user: stored as WakeRecycleConfigValues,
+        writable: snapshot.writable,
+        revision: snapshot.revision,
+      }
+    },
+    subscribe: listener => form.subscribe(listener),
+    mutate: async (ops, expectedRevision) => {
+      const accepted = await form.mutate(ops.map(wakeRecycleOp), expectedRevision)
+      if (accepted) onSaved?.()
+      return accepted
+    },
+  }
+}
+
+/** The idle span staged as minutes: a blank draft inherits, anything else must be a whole number of minutes. */
+function minutesField(field: WakeRecycleField): SettingsFieldSpec {
+  return {
+    field,
+    format: value => typeof value === 'number' ? String(value) : '',
+    parse: (text) => {
+      const trimmed = text.trim()
+      if (trimmed === '') return { kind: 'clear' }
+      const parsed = Number(trimmed)
+      return Number.isSafeInteger(parsed) && parsed > 0 ? { kind: 'set', value: parsed } : undefined
+    },
+  }
+}
+
+/** A count staged with the capacity spelling the context threshold already taught. */
+function capacityField(field: WakeRecycleField): SettingsFieldSpec {
+  return {
+    field,
+    format: value => typeof value === 'number' ? formatCapacity(value) : '',
+    parse: (text) => {
+      const parsed = parseCapacity(text)
+      if (parsed === undefined) return { kind: 'clear' }
+      return Number.isSafeInteger(parsed) && parsed > 0 && !Object.is(parsed, -0)
+        ? { kind: 'set', value: parsed }
+        : undefined
+    },
+  }
+}
+
+/** The wake-recycling group's staged state as the page renders it. */
+export interface WakeRecycleConfigState extends SettingsFormShell {
+  enabled: SettingsFieldState
+  idleMinutes: SettingsFieldState
+  minContextTokens: SettingsFieldState
+  maxEvents: SettingsFieldState
+}
+
+/** The wake-recycling group's whole outward face. */
+export interface WakeRecycleConfigFace extends SettingsFormActions {
+  getSnapshot(): WakeRecycleConfigState
+  subscribe(listener: () => void): () => void
+  /** Stage the master switch from the control's boolean, so the page never spells the field's text. */
+  setSwitch(next: boolean): void
+}
+
+/** Stage the wake-recycling group over the Host row and publish what the page renders. */
+export class WakeRecycleConfigController implements WakeRecycleConfigFace {
+  private readonly form: SettingsFormModel<WakeRecycleConfigValues>
+  private readonly store: SnapshotStore<WakeRecycleConfigState>
+  private readonly actions: SettingsFormActions
+
+  /** @param scope - the Host row seen through {@link wakeRecycleConfigScope}. */
+  constructor(scope: SettingsFormScope<WakeRecycleConfigValues>) {
+    this.form = new SettingsFormModel(scope, [
+      switchField('enabled'),
+      minutesField('idleMinutes'),
+      capacityField('minContextTokens'),
+      capacityField('maxEvents'),
+    ])
+    this.actions = this.form.actions()
+    this.store = this.form.bind(() => ({
+      ...this.form.shell(),
+      enabled: this.form.field('enabled'),
+      idleMinutes: this.form.field('idleMinutes'),
+      minContextTokens: this.form.field('minContextTokens'),
+      maxEvents: this.form.field('maxEvents'),
+    }))
+  }
+
+  readonly getSnapshot = (): WakeRecycleConfigState => this.store.getSnapshot()
+
+  readonly subscribe = (listener: () => void): (() => void) => this.store.subscribe(listener)
+
+  readonly edit = (field: string, text: string): void => { this.actions.edit(field, text) }
+
+  readonly resetField = (field: string): void => { this.actions.resetField(field) }
+
+  readonly setSwitch = (next: boolean): void => { this.actions.edit('enabled', next ? 'true' : 'false') }
+
+  readonly save = (): void => { this.actions.save() }
+
+  readonly discard = (): void => { this.actions.discard() }
+
+  /** Release the form's accepted-value subscription. */
+  dispose(): void { this.form.dispose() }
+}
+
+/** Subscribe one rendered settings page to the staged wake-recycling group. */
+export function useWakeRecycleConfig(face: WakeRecycleConfigFace): WakeRecycleConfigState {
   return useSyncExternalStore(face.subscribe, face.getSnapshot, face.getSnapshot)
 }

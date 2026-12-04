@@ -8,8 +8,8 @@ import type { ExtraToolGrantsFace } from './extra-tool-grants.ts'
 import { ExtraToolGrantsSettings } from './ExtraToolGrantsSettings.tsx'
 import { EnvironmentCheck } from './EnvironmentCheck.tsx'
 import type { TeamEnvironmentSource } from './environment-check.ts'
-import type { TeamConfigFace, WorkerConfigFace } from './team-config.ts'
-import { ContextSettings, WorkerSettings } from './TeamConfigurationSettings.tsx'
+import type { TeamConfigFace, WorkerConfigFace, WakeRecycleConfigFace } from './team-config.ts'
+import { ContextSettings, WorkerSettings, WakeRecycleSettings } from './TeamConfigurationSettings.tsx'
 import { HumanProfileSettings } from './HumanProfileSettings.tsx'
 import css from './team-settings.module.css'
 
@@ -28,6 +28,8 @@ export interface TeamSettingsInjected {
   teamConfig?: TeamConfigFace | undefined
   /** The Host row's Worker delegation group; absent when the settings service is. */
   workerConfig?: WorkerConfigFace | undefined
+  /** The Host row's wake-recycling group; absent when the settings service is. */
+  wakeRecycleConfig?: WakeRecycleConfigFace | undefined
   /** The profile-wide exact tool-name grants; absent when either Remote is. */
   extraToolGrants?: ExtraToolGrantsFace | undefined
 }
@@ -47,6 +49,7 @@ export function TeamSettingsSection(props: TeamSettingsProps) {
     <HumanProfileSettings profile={profile} identity={identity} t={t} saveName={props.saveName} uploadAvatar={props.uploadAvatar} removeAvatar={props.removeAvatar} />
     {props.extraToolGrants === undefined ? null : <ExtraToolGrantsSettings t={t} face={props.extraToolGrants} />}
     {props.teamConfig === undefined ? null : <ContextSettings t={t} face={props.teamConfig} />}
+    {props.wakeRecycleConfig === undefined ? null : <WakeRecycleSettings t={t} face={props.wakeRecycleConfig} />}
     {props.workerConfig === undefined ? null : <WorkerSettings t={t} face={props.workerConfig} />}
     <div className={css.environment}>
       <EnvironmentCheck t={t} environment={props.environment} />

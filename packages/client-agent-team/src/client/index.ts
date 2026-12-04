@@ -28,6 +28,7 @@ import type {
   AgentTeamPromoteThreadRequest,
   AgentTeamPutAttachmentRequest,
   AgentTeamRecoverMemberRequest,
+  AgentTeamRecycleMemberRequest,
   AgentTeamReplyRequest,
   AgentTeamResolveMessageRefsRequest,
   AgentTeamResolveTaskRefsRequest,
@@ -68,7 +69,8 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { TeamSettingsSection } from './TeamSettingsSection.tsx'
 import {
-  TeamConfigController, WorkerConfigController, teamConfigScope, workerConfigScope, type TeamConfigSection,
+  TeamConfigController, WorkerConfigController, WakeRecycleConfigController,
+  teamConfigScope, workerConfigScope, wakeRecycleConfigScope, type TeamConfigSection,
 } from './team-config.ts'
 import { TeamHumanIdentity, TeamHumanProfileWriter } from './human-identity.ts'
 import { ExtraToolGrantsController } from './extra-tool-grants.ts'
@@ -351,6 +353,7 @@ function teamSharedRemotes(
     // inspect mode uses, so the Human and the initiator see one report.
     inspectWorker: (request: AgentTeamWorkerInspectRequest) => ctx.remote.agentTeam.inspectWorker(request),
     recoverMember: (request: AgentTeamRecoverMemberRequest) => ctx.remote.agentTeam.recoverMember(request),
+    recycleMember: (request: AgentTeamRecycleMemberRequest) => ctx.remote.agentTeam.recycleMember(request),
     archiveMember: (request: AgentTeamArchiveMemberRequest) => ctx.remote.agentTeam.archiveMember(request),
     joinWorkspace: (request: AgentTeamJoinWorkspaceRequest) => ctx.remote.agentTeam.joinWorkspace(request),
     leaveWorkspace: (request: AgentTeamLeaveWorkspaceRequest) => ctx.remote.agentTeam.leaveWorkspace(request),
@@ -514,6 +517,7 @@ function prepareTeamSettings(ctx: ClientContext) {
   const rowForm = ctx.configForms?.get<TeamConfigSection>(HUMAN_PROFILE_SETTINGS_NAMESPACE)
   const teamConfig = rowForm === undefined ? undefined : new TeamConfigController(teamConfigScope(rowForm, refreshSettingsRowFence))
   const workerConfig = rowForm === undefined ? undefined : new WorkerConfigController(workerConfigScope(rowForm, refreshSettingsRowFence))
+  const wakeRecycleConfig = rowForm === undefined ? undefined : new WakeRecycleConfigController(wakeRecycleConfigScope(rowForm, refreshSettingsRowFence))
   // The extra-tool editor writes the settings namespace directly. The shared
   // ConfigForm loses the conflict/rejection distinction and also reloads before
   // the Human can review a stale draft.
@@ -534,12 +538,14 @@ function prepareTeamSettings(ctx: ClientContext) {
       environment.dispose()
       teamConfig?.dispose()
       workerConfig?.dispose()
+      wakeRecycleConfig?.dispose()
     },
     inject: () => ({
       identity: humanIdentity,
       environment,
       teamConfig,
       workerConfig,
+      wakeRecycleConfig,
       extraToolGrants,
       saveName: async (name: string) => humanProfileWriter.setName(name, await currentSettingsFence()),
       uploadAvatar: async (file: File) => {

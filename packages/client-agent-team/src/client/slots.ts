@@ -37,6 +37,8 @@ import type {
   AgentTeamWorkerStopRequest,
   AgentTeamWorkerStopResult,
   AgentTeamRecoverMemberRequest,
+  AgentTeamRecycleMemberRequest,
+  AgentTeamRecycleMemberResult,
   AgentTeamRecoverMemberResult,
   AgentTeamMembersRequest,
   AgentTeamReplyRequest,
@@ -170,6 +172,8 @@ export type TeamSidebarProps = PropsRuntime<'sidebar.workspaces'>
     /** One run's diagnostic by its Team-owned number: the Thread's summary plus what the engine's own record still answers. */
     inspectWorker: (request: AgentTeamWorkerInspectRequest) => Promise<RemoteResult<AgentTeamWorkerInspection>>
     recoverMember: (request: AgentTeamRecoverMemberRequest) => Promise<RemoteResult<AgentTeamRecoverMemberResult>>
+    /** The operator's explicit generation swap for one Member; the answer says whether the swap ran or a guard kept it, with the reason. */
+    recycleMember: (request: AgentTeamRecycleMemberRequest) => Promise<RemoteResult<AgentTeamRecycleMemberResult>>
     archiveMember: (request: AgentTeamArchiveMemberRequest) => Promise<RemoteResult<AgentTeamArchiveMemberResult>>
     joinWorkspace: (request: AgentTeamJoinWorkspaceRequest) => Promise<RemoteResult<AgentTeamJoinWorkspaceResult>>
     leaveWorkspace: (request: AgentTeamLeaveWorkspaceRequest) => Promise<RemoteResult<AgentTeamLeaveWorkspaceResult>>

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Button, IconChevronDownOutlineRegular, Input, SettingsForm, SettingsValueField, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import { WORKER_ENGINES } from '@contexera/dsh-agent-team/worker-settings'
 import { formLabels } from './locales.ts'
-import { useTeamConfig, useWorkerConfig, type TeamConfigFace, type WorkerConfigFace } from './team-config.ts'
+import { useTeamConfig, useWorkerConfig, useWakeRecycleConfig, type TeamConfigFace, type WakeRecycleConfigState, type WorkerConfigFace, type WakeRecycleConfigFace } from './team-config.ts'
 import type { TeamSettingsProps } from './TeamSettingsSection.tsx'
 import { WORKER_ENGINE_COPY, workerEngineName } from './worker-copy.ts'
 import css from './team-settings.module.css'
@@ -42,6 +42,118 @@ export function ContextSettings(props: { t: TeamSettingsProps['t']; face: TeamCo
         />
       </div>
     </SettingsForm>
+  </section>
+}
+
+/**
+ * The one phrase a closed wake-recycling row states: whether recycling is on,
+ * and — while it is — the two ceilings a reader would otherwise have to open the
+ * group to see. A field whose draft is not a readable value is left out rather
+ * than echoed back as typed, so the summary never repeats a broken draft.
+ * @param state - the staged group.
+ * @param t - the page's locale reader.
+ * @returns the closed row's summary.
+ */
+function wakeRecycleSummary(state: WakeRecycleConfigState, t: TeamSettingsProps['t']): string {
+  if (state.enabled.text !== 'true') return t('wakeRecycleCollapsedOff')
+  const details = [
+    state.idleMinutes.invalid ? undefined : t('wakeRecycleCollapsedIdle', { minutes: state.idleMinutes.text }),
+    state.maxEvents.invalid ? undefined : t('wakeRecycleCollapsedCeiling', { events: state.maxEvents.text }),
+  ].filter((part): part is string => part !== undefined)
+  return details.length === 0 ? t('wakeRecycleCollapsedOn') : t('wakeRecycleCollapsedOnWith', { details: details.join(' · ') })
+}
+
+/**
+ * The Host row's wake-recycling group, staged by the shared settings form.
+ *
+ * A disclosure like the Worker group, and for the page's sake rather than this
+ * group's: the values are tuned once and then left alone, so closed the group
+ * costs one line that still says whether recycling is on, and opening it is what
+ * reveals the switch and the three ceilings. The ceilings are the shipped value
+ * fields — the idle span typed in minutes, both counts in the capacity spelling
+ * the compaction threshold already taught.
+ * @param props - the page's locale reader and the configuration group's face.
+ * @returns the group's summary row and, open, its switch, fields and save.
+ */
+export function WakeRecycleSettings(props: { t: TeamSettingsProps['t']; face: WakeRecycleConfigFace }) {
+  const { t, face } = props
+  const state = useWakeRecycleConfig(face)
+  const headingId = useId()
+  const bodyId = useId()
+  const [open, setOpen] = useState(false)
+  const on = state.enabled.text === 'true'
+  const locked = !state.writable || state.saving
+  const fieldLocked = locked || !on
+  return <section className={css.wakeRecycle} aria-labelledby={headingId} data-wake-recycle-settings>
+    <button type="button" className={css.groupToggle} aria-expanded={open} aria-controls={bodyId}
+      onClick={() => { setOpen(value => !value) }}>
+      <span className={css.groupHeading} id={headingId}>{t('wakeRecycleTitle')}</span>
+      <span className={css.groupToggleSummary}>{wakeRecycleSummary(state, t)}</span>
+      <span className={`${css.chevron} ${open ? css.chevronOpen : ''}`} aria-hidden><IconChevronDownOutlineRegular /></span>
+    </button>
+    <div id={bodyId} hidden={!open} className={css.groupBody}>
+      <p className={css.groupIntro}>{t('wakeRecycleIntro')}</p>
+      <SettingsForm labels={formLabels(t)} state={state} onSave={face.save} onDiscard={face.discard}>
+        <div className={css.fieldStack}>
+          <div className={css.row}>
+            <div className={css.rowText}>
+              <div className={css.title}>{t('wakeRecycleEnabled')}</div>
+              <div className={css.desc}>{t('wakeRecycleEnabledHint')}</div>
+            </div>
+            <div className={css.controls}>
+              <Switch
+                checked={on}
+                label={t('wakeRecycleEnabled')}
+                disabled={locked}
+                onChange={(next) => { face.setSwitch(next) }}
+              />
+            </div>
+          </div>
+          <SettingsValueField
+            id="plugin-config-team-wake-recycle-idle-minutes"
+            label={t('wakeRecycleIdleMinutes')}
+            hint={t('wakeRecycleIdleMinutesHint')}
+            placeholder="60"
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('wakeRecycleIdleMinutesInvalid')}
+            numeric
+            disabled={fieldLocked}
+            {...state.idleMinutes}
+            onEdit={(text) => { face.edit('idleMinutes', text) }}
+            onReset={() => { face.resetField('idleMinutes') }}
+          />
+          <SettingsValueField
+            id="plugin-config-team-wake-recycle-min-context-tokens"
+            label={t('wakeRecycleMinContextTokens')}
+            hint={t('wakeRecycleMinContextTokensHint')}
+            placeholder="128K"
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('wakeRecycleMinContextTokensInvalid')}
+            numeric
+            disabled={fieldLocked}
+            {...state.minContextTokens}
+            onEdit={(text) => { face.edit('minContextTokens', text) }}
+            onReset={() => { face.resetField('minContextTokens') }}
+          />
+          <SettingsValueField
+            id="plugin-config-team-wake-recycle-max-events"
+            label={t('wakeRecycleMaxEvents')}
+            hint={t('wakeRecycleMaxEventsHint')}
+            placeholder="20K"
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('wakeRecycleMaxEventsInvalid')}
+            numeric
+            disabled={fieldLocked}
+            {...state.maxEvents}
+            onEdit={(text) => { face.edit('maxEvents', text) }}
+            onReset={() => { face.resetField('maxEvents') }}
+          />
+        </div>
+      </SettingsForm>
+    </div>
   </section>
 }
 
@@ -95,13 +207,13 @@ export function WorkerSettings(props: { t: TeamSettingsProps['t']; face: WorkerC
       ? t('workerCollapsedOnNoEngine')
       : t('workerCollapsedOnEngines', { engines: enabled.map(engine => workerEngineName(t, engine)).join(' · ') })
   return <section className={css.worker} aria-labelledby={headingId} data-worker-settings>
-    <button type="button" className={css.workerToggle} aria-expanded={open} aria-controls={bodyId}
+    <button type="button" className={css.groupToggle} aria-expanded={open} aria-controls={bodyId}
       onClick={() => { setOpen(value => !value) }}>
       <span className={css.groupHeading} id={headingId}>{t('workerTitle')}</span>
-      <span className={css.workerToggleSummary}>{summary}</span>
+      <span className={css.groupToggleSummary}>{summary}</span>
       <span className={`${css.chevron} ${open ? css.chevronOpen : ''}`} aria-hidden><IconChevronDownOutlineRegular /></span>
     </button>
-    <div id={bodyId} hidden={!open} className={css.workerBody}>
+    <div id={bodyId} hidden={!open} className={css.groupBody}>
       <p className={css.groupIntro}>{t('workerIntro')}</p>
       <SettingsForm labels={formLabels(t)} state={state} onSave={face.save} onDiscard={face.discard}>
         <div className={css.workerFields}>

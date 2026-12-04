@@ -122,6 +122,29 @@
   margin: 0;
 }
 
+/* The wake-recycling group. It opens on the same hairline as its siblings and
+ * keeps the same disclosure rhythm the Worker group has: one line closed, a
+ * 12px step between the sentence and the form when open. */
+.wakeRecycle {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+}
+
+/* The switch governs the three ceilings below it, so it closes on the same
+ * hairline the form's own fields separate themselves with, and keeps their 12px
+ * step rather than the identity list's 16px row. It also keeps its pair on one
+ * line at every width: the phone seat stacks a row because a text field wants
+ * the whole column, while a lone switch under its own sentence reads as an
+ * orphan control with nothing to say which way it turns. */
+.wakeRecycle .row {
+  align-items: center;
+  flex-direction: row;
+  padding: 0 0 12px;
+}
+
 /* The field's own query container: it answers the width the group actually
  * gets, not the width of the page section around it. */
 .fieldStack {
@@ -169,11 +192,11 @@
   margin: 0;
 }
 
-/* The group is a disclosure: closed it is one line, open it holds the switch and
- * one nested surface for the engines. The nesting is drawn by that surface's fill
- * and its padding, so nothing inside the group needs a rule to say what it
- * belongs to — the page's own group separators stay the only lines here. */
-.workerToggle {
+/* A group is a disclosure: closed it is one line — title, a phrase derived from
+ * what is stored, a chevron — open it holds its own controls. Both collapsible
+ * groups share this toggle and body so the page has one disclosure language; the
+ * Worker group adds a nested layer-2 panel, the wake group does not. */
+.groupToggle {
   align-items: baseline;
   background: none;
   border: 0;
@@ -187,7 +210,7 @@
   width: 100%;
 }
 
-.workerToggleSummary {
+.groupToggleSummary {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 1.5;
@@ -209,7 +232,7 @@
   transform: rotate(180deg);
 }
 
-.workerBody {
+.groupBody {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -218,7 +241,7 @@
 /* The UA stylesheet's `[hidden] { display: none }` loses to the `display` above,
  * so the collapsed body has to say it itself; jsdom loads no stylesheet and
  * would have called the closed group hidden either way. */
-.workerBody[hidden] {
+.groupBody[hidden] {
   display: none;
 }
 
