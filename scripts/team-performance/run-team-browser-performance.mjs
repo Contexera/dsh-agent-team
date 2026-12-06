@@ -45,9 +45,22 @@ try {
     .replaceAll('__TEAM_ROOT__', quote(root))
     .replaceAll('__HOME__', quote(home))
     .replaceAll('__CHROME__', quote(chrome)))
-  await run('corepack', ['pnpm', 'exec', 'vitest', 'run', '--config', 'vitest.web-stress.config.ts', 'apps/web/stress-tests/__external-agent-team-performance.stress.ts', '--reporter=verbose', ...process.argv.slice(2)], harness, {
-    DSH_TEAM_COMMIT: teamCommit, DSH_HARNESS_COMMIT: harnessCommit,
-  })
+  const runPnpm = async (args) => {
+    try {
+      await run('corepack', ['pnpm', ...args], harness, {
+        DSH_TEAM_COMMIT: teamCommit, DSH_HARNESS_COMMIT: harnessCommit,
+      })
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+        await run('pnpm', args, harness, {
+          DSH_TEAM_COMMIT: teamCommit, DSH_HARNESS_COMMIT: harnessCommit,
+        })
+        return
+      }
+      throw error
+    }
+  }
+  await runPnpm(['exec', 'vitest', 'run', '--config', 'vitest.web-stress.config.ts', 'apps/web/stress-tests/__external-agent-team-performance.stress.ts', '--reporter=verbose', ...process.argv.slice(2)])
 } finally {
   await Promise.all([rm(renderedScenario, { force: true }), rm(renderedSupport, { force: true }), rm(temporary, { recursive: true, force: true })])
 }

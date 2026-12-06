@@ -235,4 +235,50 @@ describe('useTimelineScroll', () => {
     await changeContent()
     expect(layout.anchorTop - layout.scrollTop).toBe(before)
   })
+
+  it('does not snap scrollTop backward when a message appends between coalesced unpinned scrolls', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      frames.push(cb)
+      return frames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+
+    render(<TimelineHarness />)
+    const timeline = document.querySelector<HTMLElement>('section[aria-label="test timeline"]')!
+    layout.scrollTop = 120
+    fireEvent.scroll(timeline)
+    layout.scrollTop = 145
+    fireEvent.scroll(timeline)
+    expect(frames.length).toBeGreaterThan(0)
+
+    layout.scrollHeight += 100
+    await changeContent()
+
+    expect(layout.scrollTop).toBe(145)
+  })
+
+  it('compensates prepended history relative to the latest coalesced unpinned scrollTop', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      frames.push(cb)
+      return frames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+
+    render(<TimelineHarness />)
+    const timeline = document.querySelector<HTMLElement>('section[aria-label="test timeline"]')!
+    layout.scrollTop = 120
+    fireEvent.scroll(timeline)
+    layout.scrollTop = 145
+    fireEvent.scroll(timeline)
+    const offsetAfterSecondScroll = layout.anchorTop - layout.scrollTop
+
+    layout.scrollHeight += 100
+    layout.anchorTop += 100
+    await changeContent()
+
+    expect(layout.scrollTop).toBe(245)
+    expect(layout.anchorTop - layout.scrollTop).toBe(offsetAfterSecondScroll)
+  })
 })

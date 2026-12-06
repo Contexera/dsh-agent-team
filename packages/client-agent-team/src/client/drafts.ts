@@ -57,14 +57,19 @@ function readStored(): Map<TeamDraftKey, StoredDraft> {
   }
 }
 
-function persistStored(entries: ReadonlyMap<TeamDraftKey, StoredDraft>): void {
+function persistStored(payload: Record<string, StoredDraft>): void {
   if (typeof localStorage === 'undefined') return
   try {
-    const payload = Object.fromEntries([...entries].map(([key, entry]) => [key, entry]))
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
   } catch {
     // Private mode and quota failures do not block composing.
   }
+}
+
+function toPayload(entries: ReadonlyMap<TeamDraftKey, StoredDraft>): Record<string, StoredDraft> {
+  const payload: Record<string, StoredDraft> = {}
+  for (const [key, entry] of entries) payload[key] = entry
+  return payload
 }
 
 /** One instance per Client context (created in `applyUi`), never a module singleton. */
@@ -72,16 +77,33 @@ export class TeamDraftStore {
   readonly replies = new ComposerSends<ReplyAddress, AgentTeamReplyResult>(this)
   readonly projectSends = new ComposerSends<ProjectAddress, AgentTeamPostMainMessageResult | AgentTeamStartThreadResult>(this)
   private entries = readStored()
+  private payload: Record<string, StoredDraft> = toPayload(this.entries)
   private readonly snapshots = new Map<TeamDraftKey, TeamDraftState>()
   private readonly listeners = new Set<() => void>()
+  private readonly keyListeners = new Map<TeamDraftKey, Set<() => void>>()
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
 
+  /** Subscribe to a single draft key so typing in one composer does not wake sibling composers. */
+  readonly subscribeKey = (key: TeamDraftKey, listener: () => void): (() => void) => {
+    let bucket = this.keyListeners.get(key)
+    if (bucket === undefined) {
+      bucket = new Set()
+      this.keyListeners.set(key, bucket)
+    }
+    bucket.add(listener)
+    return () => {
+      bucket!.delete(listener)
+      if (bucket!.size === 0) this.keyListeners.delete(key)
+    }
+  }
+
   dispose(): void {
     this.listeners.clear()
+    this.keyListeners.clear()
     this.replies.dispose()
     this.projectSends.dispose()
   }
@@ -103,23 +125,26 @@ export class TeamDraftStore {
 
   clear(key: TeamDraftKey): void {
     if (!this.entries.delete(key)) return
+    delete this.payload[key]
     this.snapshots.delete(key)
-    persistStored(this.entries)
-    for (const listener of this.listeners) listener()
+    persistStored(this.payload)
+    this.notify(key)
   }
 
   /** Test seam: forget everything, including what localStorage still holds. */
   reset(): void {
     this.entries = new Map()
+    this.payload = {}
     this.snapshots.clear()
     if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY)
-    for (const listener of this.listeners) listener()
+    this.notifyAll()
   }
 
   reload(): void {
     this.entries = readStored()
+    this.payload = toPayload(this.entries)
     this.snapshots.clear()
-    for (const listener of this.listeners) listener()
+    this.notifyAll()
   }
 
   private write(key: TeamDraftKey, patch: Partial<Pick<StoredDraft, 'draft'>>): void {
@@ -134,13 +159,16 @@ export class TeamDraftStore {
       return
     }
     this.entries.set(key, next)
-    this.evict()
+    this.payload[key] = next
+    const evicted = this.evict()
     this.snapshots.delete(key)
-    persistStored(this.entries)
-    for (const listener of this.listeners) listener()
+    persistStored(this.payload)
+    this.notify(key)
+    for (const evictedKey of evicted) this.notifyKey(evictedKey)
   }
 
-  private evict(): void {
+  private evict(): readonly TeamDraftKey[] {
+    const evicted: TeamDraftKey[] = []
     while (this.entries.size > LIMIT) {
       let oldestKey: TeamDraftKey | undefined
       let oldestSavedAt = Number.POSITIVE_INFINITY
@@ -150,9 +178,31 @@ export class TeamDraftStore {
           oldestKey = key
         }
       }
-      if (oldestKey === undefined) return
+      if (oldestKey === undefined) break
       this.entries.delete(oldestKey)
+      delete this.payload[oldestKey]
       this.snapshots.delete(oldestKey)
+      evicted.push(oldestKey)
+    }
+    return evicted
+  }
+
+  private notifyKey(key: TeamDraftKey): void {
+    const bucket = this.keyListeners.get(key)
+    if (bucket !== undefined) {
+      for (const listener of bucket) listener()
+    }
+  }
+
+  private notify(key: TeamDraftKey): void {
+    for (const listener of this.listeners) listener()
+    this.notifyKey(key)
+  }
+
+  private notifyAll(): void {
+    for (const listener of this.listeners) listener()
+    for (const bucket of this.keyListeners.values()) {
+      for (const listener of bucket) listener()
     }
   }
 }

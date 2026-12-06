@@ -376,3 +376,70 @@ describe('a failed consumption write rederives the notice instead of silencing i
     expect(() => ctx.agentTeam.validateLedger()).not.toThrow()
   })
 })
+
+describe('reminder evaluation coalescing recovers after a write failure', () => {
+  it('re-enters member reminder evaluation after a queued schedule fails in flight', async () => {
+    const { ctx, ledger, memberId, actor } = await boot('member-eval-failure-recovery')
+    await dueOnce(ledger, actor, memberId, 'recover', 'retry after failure')
+    const candidate = ledger.planMemberReminders(Date.now())[0]!
+    let rejectFirst!: (error: Error) => void
+    let startedFirst!: () => void
+    const firstStarted = new Promise<void>(resolve => { startedFirst = resolve })
+
+    const plan = vi.spyOn(ledger, 'planMemberReminders').mockReturnValue([candidate])
+    const raise = vi.spyOn(ledger, 'raiseMemberReminder')
+      .mockImplementationOnce(() => new Promise((_, reject) => {
+        rejectFirst = reject
+        startedFirst()
+      }))
+      .mockResolvedValueOnce(undefined)
+
+    // Burst synchronous calls coalesce into a single pass.
+    ctx.agentTeam['scheduleMemberReminderEvaluation']()
+    ctx.agentTeam['scheduleMemberReminderEvaluation']()
+    ctx.agentTeam['scheduleMemberReminderEvaluation']()
+    await firstStarted
+    // Queue another schedule while the failing write is still in flight.
+    ctx.agentTeam['scheduleMemberReminderEvaluation']()
+    rejectFirst(new Error('transient storage failure'))
+    await ctx.agentTeam['reminderEvaluationTail']
+    expect(plan).toHaveBeenCalledTimes(1)
+    expect(raise).toHaveBeenCalledTimes(1)
+
+    // Subsequent scheduling must run rather than staying wedged on the stale requested flag.
+    ctx.agentTeam['scheduleMemberReminderEvaluation']()
+    await ctx.agentTeam['reminderEvaluationTail']
+    expect(plan).toHaveBeenCalledTimes(2)
+    expect(raise).toHaveBeenCalledTimes(2)
+  })
+
+  it('re-enters task reminder evaluation after a queued schedule fails in flight', async () => {
+    const { ctx, ledger } = await boot('task-eval-failure-recovery')
+    let rejectFirst!: (error: Error) => void
+    let startedFirst!: () => void
+    const firstStarted = new Promise<void>(resolve => { startedFirst = resolve })
+
+    const fakeCandidate = { kind: 'stalled' } as never
+    const plan = vi.spyOn(ledger, 'planReminders').mockReturnValue([fakeCandidate])
+    const raise = vi.spyOn(ledger, 'raiseReminder')
+      .mockImplementationOnce(() => new Promise((_, reject) => {
+        rejectFirst = reject
+        startedFirst()
+      }))
+      .mockResolvedValueOnce(undefined)
+
+    ctx.agentTeam['scheduleTaskReminderEvaluation']()
+    ctx.agentTeam['scheduleTaskReminderEvaluation']()
+    await firstStarted
+    ctx.agentTeam['scheduleTaskReminderEvaluation']()
+    rejectFirst(new Error('transient task reminder write failure'))
+    await ctx.agentTeam['reminderEvaluationTail']
+    expect(plan).toHaveBeenCalledTimes(1)
+    expect(raise).toHaveBeenCalledTimes(1)
+
+    ctx.agentTeam['scheduleTaskReminderEvaluation']()
+    await ctx.agentTeam['reminderEvaluationTail']
+    expect(plan).toHaveBeenCalledTimes(2)
+    expect(raise).toHaveBeenCalledTimes(2)
+  })
+})
