@@ -25,6 +25,7 @@
 
 | 月 | 工作项 | 一句话结论 | 链接 |
 | --- | --- | --- | --- |
+| 2026-12 | ax-context-overhaul | Agent Experience 上下文治理与两轮盲评消融（30 组隔离运行）：新增 `check:guardrails`（7 类静态护栏 + 9/9 红→绿变异单测，接入 `npm test` 与 CI）、根 `AGENTS.md` 压减 `60.6%`（`8218→3235 B`）、三组包 README 去重 `89.5%`（`122.5→12.8 KB`）、四大双语文档瘦身 `76.4%`（`406.8→96.0 KB`，收紧块上限并加整篇字节上限），两轮累计减重 `422.7 KB`（`−79.1%`）；Round-2 必读文档对决 12/12 探针全过且精简版中位盲评分 `97.0` 反超旧长文 `95.5`。 | [README](archive/2026-12/ax-context-overhaul/README.md) |
 | 2026-11 | manager-evidence-judgment | manager 获得当前 Member Session 的权威定位与安装版 canonical 只读 reader，并补强开放的管理诊断方法；实际 pack、输出边界、分段续读和权限拒绝经独立验收，未声称真实模型质量提升。 | [README](archive/2026-11/manager-evidence-judgment/README.md) |
 | 2026-11 | e2e-runtime-optimization | 全量 E2E 按重/轻 lane 分组：`team-journey` 与 `team-manager` 串行，其余 7 条 lane 限制为 2 Worker；3 次全量 21/21、200 截图通过，均值 `151.51s`，相对 `193.35s` 串行基线下降约 21.6%。 | [README](archive/2026-11/e2e-runtime-optimization/README.md) |
 | 2026-11 | e2e-agent-test-routing | E2E 测试选择与反馈闭环：根 `AGENTS.md` 加 Test selection、新增中英文 `e2e-lanes` 目录与 `check:e2e-docs`、`run-browser-test.mjs` 支持 `--list`/阶段耗时/`summary.json`、下沉 bundle toggle 与 Settings 重复项（24→21 tests / 200 screenshots），3 次全量均 `193.58s`、单 lane 均 `14.44s` 全绿。 | [README](archive/2026-11/e2e-agent-test-routing/README.md) |
