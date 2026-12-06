@@ -64,12 +64,15 @@ interface TeamProjectPageProps {
 }
 
 export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvatarUrl, loadProjects, loadTaskBoard, loadSubscriptions, loadSubscriptionLogs, pauseSubscription, resumeSubscription, deleteSubscription, subscribeChanges, loadMembers, loadInbox, drafts, putAttachment, getAttachment, openAttachment, loadAttachmentApplications, postMainMessage, startThread, readMainStream, mainStreamHistory, readThread, loadThreadHistory, threadObservations, reply, promoteThread, changeAttention, selectThread, selectDiscussion, closeDiscussion, selectProject, discussionRef, discussionAnchor, resolveTaskRefs, resolveThreadRefs, resolveMessageRefs, openMemberSession, t }: TeamProjectPageProps) {
+  const [tab, setTab] = useState<'main' | 'board' | 'subscriptions'>('main')
   const {
     view, members, unreadByThread, loadError, loading, refresh, handlePanelRead,
     taskBoard, expandingFinished, expandFinished, finishedHasMore,
     subscriptions, subscriptionsLoading, subscriptionsError, refreshSubscriptions,
-  } = useTeamProjectReads({ workspaceId, projectRef, loadProjects, loadTaskBoard, loadSubscriptions, subscribeChanges, loadMembers, loadInbox })
-  const [tab, setTab] = useState<'main' | 'board' | 'subscriptions'>('main')
+  } = useTeamProjectReads({
+    workspaceId, projectRef, subscriptionsActive: tab === 'subscriptions',
+    loadProjects, loadTaskBoard, loadSubscriptions, subscribeChanges, loadMembers, loadInbox,
+  })
   // The surface owns the panel-width variable; a drag writes it there so this page never re-renders.
   const [panelSurface, setPanelSurface] = useState<HTMLElement | null>(null)
   const tabIdPrefix = useId()
@@ -102,15 +105,18 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
   // One destination rule for every `thread:` ref: a loaded row names its own Task, and a ref outside the window resolves
   // through the Host. The resolved ref carries the Project it lives in, so a cross-Project discussion opens beside that
   // Project's feed instead of this page's.
-  const openThreadRef = resolvedThreadDestination(selectThread, selectDiscussion)
+  const openThreadRef = useMemo(() => resolvedThreadDestination(selectThread, selectDiscussion), [selectThread, selectDiscussion])
+  const viewRef = useRef(view)
+  viewRef.current = view
   // Unresolvable refs never become links (see TeamMessage), so only Host-confirmed refs reach here.
-  const openRef = (ref: string): void => {
+  const openRef = useCallback((ref: string): void => {
+    const items = viewRef.current?.items
     if (ref.startsWith('project:')) {
       if (ref !== projectRef) selectProject(ref as AgentTeamProjectRef)
       return
     }
     if (ref.startsWith('thread:')) {
-      const match = view?.items.find(item => item.thread.threadRef === ref)
+      const match = items?.find(item => item.thread.threadRef === ref)
       if (match !== undefined) {
         openThreadRef(match.task === undefined
           // The row came from this Project's feed, so its own Project is the page's.
@@ -122,17 +128,17 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
       return
     }
     if (ref.startsWith('task:')) {
-      const match = view?.items.find(item => item.task?.taskRef === ref)
+      const match = items?.find(item => item.task?.taskRef === ref)
       if (match !== undefined) {
         selectThread(match.thread.threadRef, projectRef, match.task?.taskRef, match.taskNumber)
         return
       }
       jumpToTaskThread(resolveTaskRefs, workspaceId, ref as AgentTeamTaskRef, selectThread)
     }
-  }
+  }, [openThreadRef, projectRef, resolveTaskRefs, resolveThreadRefs, selectProject, selectThread, workspaceId])
 
-  const lookupTaskRefs = hostTaskRefLookup(resolveTaskRefs, workspaceId)
-  const lookupThreadRefs = hostThreadRefLookup(resolveThreadRefs, workspaceId)
+  const lookupTaskRefs = useMemo(() => hostTaskRefLookup(resolveTaskRefs, workspaceId), [resolveTaskRefs, workspaceId])
+  const lookupThreadRefs = useMemo(() => hostThreadRefLookup(resolveThreadRefs, workspaceId), [resolveThreadRefs, workspaceId])
   // Keyed on roster content, not array identity, so memoized rows survive change bursts that leave the roster untouched.
   const rosterKey = useMemo(() => [
     (view?.projects ?? []).map(project => `${project.projectRef}=${project.name}=${project.state}`).join(','),
@@ -196,8 +202,14 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
     return () => { observer.disconnect() }
   }, [panelSurface, discussionRef])
   const project = view?.projects.find(item => item.projectRef === projectRef)
-  const projectMemberIds = new Set(view?.members.filter(item => item.projectRef === projectRef).map(item => item.memberId) ?? [])
-  const projectOwnerIds = new Set((view?.owners ?? []).filter(item => item.projectRef === projectRef).map(item => item.memberId))
+  const projectMemberIds = useMemo(
+    () => new Set(view?.members.filter(item => item.projectRef === projectRef).map(item => item.memberId) ?? []),
+    [view, projectRef],
+  )
+  const projectOwnerIds = useMemo(
+    () => new Set((view?.owners ?? []).filter(item => item.projectRef === projectRef).map(item => item.memberId)),
+    [view, projectRef],
+  )
 
   useEffect(() => { setTab('main') }, [workspaceId, projectRef])
 

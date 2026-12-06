@@ -1,0 +1,19 @@
+# Review Response — Active Scratch Changes (2026-12-06)
+
+- **Review source:** [Review Active Scratch Changes](t3-thread://v2/39d2bfb3-598f-4498-bdc8-322a9b4e49b7/a84a3163-9364-4423-be14-a42d181655f8)
+- **Disposition:** All 4 findings accepted as valid and resolved in full with regression tests and full gate re-verification.
+
+| # | Severity | Finding | Resolution | Regression Test |
+| --- | --- | --- | --- | --- |
+| 1 | **P1** | `scheduleTaskReminderEvaluation` / `scheduleMemberReminderEvaluation` (`packages/agent-team/src/index.ts`) permanently wedged after an in-flight write threw while a second schedule had set `*Requested = true`. | Removed `alreadyRequested \|\|` short-circuit (guard only on `*Active`) and reset both `*Active = false` and `*Requested = false` in `finally` for both task and member reminder evaluators. | [`packages/agent-team/tests/member-reminder-delivery.spec.ts`](../../../../../packages/agent-team/tests/member-reminder-delivery.spec.ts) (`reminder evaluation coalescing recovers after a write failure`) |
+| 2 | **P1** | Browser Remote slimming (`packages/client-agent-team/tsdown.config.ts`) replaced `codec.create` with `() => z.unknown()` and dropped `strictCodec`, breaking both normal (`input().create().parse(...)`) and strict (`input({ strict: true }).create().parse(...)`) parameter validation. | Replaced stub projection with AST-based [`scripts/slim-browser-remote.mjs`](../../../../../scripts/slim-browser-remote.mjs) (applied only on `platform === 'browser'`), which strips only `.describe(...)` calls and `jsonSchema` / `description` / `sourceLocation` metadata inside `createTypertRemoteInfo(...)`, keeping 100% of normal, strict, and result Zod validators intact. | [`packages/client-agent-team/tests/slim-browser-remote.spec.ts`](../../../../../packages/client-agent-team/tests/slim-browser-remote.spec.ts) |
+| 3 | **P2** | `useTimelineScroll` (`packages/client-agent-team/src/client/timeline-scroll.ts`) deferred `captureAnchor()` on rapid unpinned scroll to `rAF`; a message arriving before `rAF` compared against the stale anchor and snapped `scrollTop` backward. | Recorded `scrollTop` on `Anchor`; in `onScroll`, synchronously shifted `anchor.top -= (element.scrollTop - anchor.scrollTop)` (0 `getBoundingClientRect` calls) and kept `anchor.scrollTop` synchronized in `preserveAnchor`. | [`packages/client-agent-team/tests/timeline-scroll.client.spec.tsx`](../../../../../packages/client-agent-team/tests/timeline-scroll.client.spec.tsx) (both bottom-append and top-prepend mid-burst cases) |
+| 4 | **Doc** | `spec.md` and `before-after-evidence.md` overstated or left unresolved discrepancies against initial targets (`>85%` first-load cut, `>60%` total JS cut, `>15×` `taskBoard()`, hypothetical `148 KB` example, unmeasured real browser first-paint). | Re-aligned `spec.md`, `validation/before-after-evidence.md`, and `README.md` to separate original goals, final post-review actuals, unmet goals (with platform/contract rationale), and unmeasured items. | Verified by `npm run check:scratch` and manual audit |
+
+## Post-fix verification
+
+- `npm run build && npm run check:artifact`: PASS (`lib/client.js` `655.7 KiB` raw / `129.7 KiB` gzip / `100.7 KiB` brotli; 649 entries, 172 runtime relative imports resolved)
+- `npm run typecheck`: PASS
+- `npm test`: PASS (**3,152 passed / 1 skipped / 0 failed** across 244 test files + all 9 repo checks)
+- `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm run test:browser`: PASS (**21/21 tests, 9/9 lanes, 101 screenshots, 0 failed**, 102.93s)
+- Re-run Host & Client probes: `bootReplayMs` p50 `170.9 ms`, `taskBoardMs` p50 `0.218 ms`, `inboxZeroUnreadMs` p50 `0.195 ms`, `viewPagedMs` p50 `0.028 ms`, `visibleSurfaceRepeatMs` p50/p95 `0.000 / 0.002 ms`, `pinnedArrivalsRectCalls = 0`, `unpinnedScroll20RectCalls = 22`.

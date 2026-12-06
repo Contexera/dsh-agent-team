@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import type { AgentTeamClientMemberStatus, AgentTeamMemberId } from '@contexera/dsh-agent-team/types'
 import { IconPaperclipOutlineMedium, IconSendOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -57,8 +57,9 @@ export function TeamComposer({ members, followerMemberIds, projectMemberIds, own
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const rootRef = useRef<HTMLFormElement>(null)
   const composingRef = useRef(false)
-  // Subscribing here, not in the hosting page, keeps a keystroke off the timeline.
-  const { draft } = useSyncExternalStore(drafts.subscribe, () => drafts.getSnapshot(draftKey))
+  // Subscribing per key keeps a keystroke off both the timeline and sibling composers.
+  const subscribeDraft = useCallback((listener: () => void) => drafts.subscribeKey(draftKey, listener), [drafts, draftKey])
+  const { draft } = useSyncExternalStore(subscribeDraft, () => drafts.getSnapshot(draftKey))
   const writeDraft = (nextDraft: string): void => {
     drafts.writeDraft(draftKey, nextDraft)
     onEdit?.()
@@ -98,9 +99,9 @@ export function TeamComposer({ members, followerMemberIds, projectMemberIds, own
   const { fileInputRef, dropHover, onPickerChange, onPaste, dropHandlers } = useComposerFiles(pending, pendingFiles, onFilesChange)
   const canSubmit = !pending && draft.trim() !== ''
 
-  const memberHandles = new Map(members.map(status => [status.member.memberId, status.member.handle]))
+  const memberHandles = useMemo(() => new Map(members.map(status => [status.member.memberId, status.member.handle])), [members])
 
-  const notifiedIds = deliverableRecipients(draft, members, replyTo)
+  const notifiedIds = useMemo(() => deliverableRecipients(draft, members, replyTo), [draft, members, replyTo])
 
   const groupLabel = (key: MentionGroupKey): string =>
     key === 'owner' ? t('mentionGroupOwner')
