@@ -319,6 +319,23 @@
   padding: 12px;
 }
 
+/* The one stable content node inside the panel's scroll box, so the timeline's observer watches every row rather than
+   whichever row happens to render first. Rows keep the plain block flow, where adjacent `.messageRun` margins collapse; only
+   the reading state needs the wrapper to hand the free space over instead, which `panelContentState` does. */
+.panelContent {
+  min-height: 100%;
+}
+
+/* The scroll box's height reaches a child as a percentage only through a parent with a definite height, and this wrapper's
+   height is its content's — so `.emptySurface`'s `min-height: 100%` resolves to auto and its auto margin has no vertical
+   authority in block flow, leaving the reading state against the top edge. While the box holds nothing but that state, the
+   wrapper takes the free space itself and the auto margin centres the state, as it already does in the flex-column reading
+   surfaces. Rows never see this rule, so their pitch is untouched. */
+.panelContentState {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Below the shared 600px breakpoint the panel covers the feed: a 360px column beside it leaves neither readable. Both take
    the one column so the band and seam stay visible; `auto` would open a second implicit column and squeeze the feed.
    The band's width override lives beside the rule it replaces, in the conversation module. */

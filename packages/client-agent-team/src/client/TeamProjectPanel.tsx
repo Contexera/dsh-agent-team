@@ -270,6 +270,13 @@ export function TeamProjectPanel({ surface, workspaceId, projectRef, threadRef, 
   }
 
   const currentFactsWithAnchor = mergeFacts(projection === undefined ? [] : [messageFact(projection.anchor, projection.anchorMentions)], currentFacts)
+  // The scroll box's height reaches a child as a percentage only through a parent with a definite height, and the content
+  // wrapper has none, so a whole-surface state fills and centres only when that wrapper is the flex column taking the
+  // space. Both states that fill the box that way are named here: the reading state and the failure that replaced the
+  // projection, which centres through the same `margin: auto` plus `min-height: 100%`.
+  const showsReadingState = loading && projection === undefined && error === undefined
+  const showsFailureState = projection === undefined && error !== undefined
+  const showsWholeSurfaceState = showsReadingState || showsFailureState
   const resolvedTaskNumber = task === undefined ? undefined : taskNumberOf(task.taskRef)
   const title = `${t('threadLabel')} · #${projectName}`
 
@@ -298,15 +305,17 @@ export function TeamProjectPanel({ surface, workspaceId, projectRef, threadRef, 
         one error this face can raise that the read surface below does not own. */}
     {follow.error !== undefined && <p className={css.actionError} role="alert">{follow.error}</p>}
     <section ref={timelineRef} onScroll={onTimelineScroll} className={projectCss.panelBody} aria-label={t('timelineLabel')}>
-      {loading && projection === undefined && error === undefined && <div className={css.emptySurface}><p className={css.loadingState}><span className={css.loadingMark} aria-hidden="true" />{t('loadingThread')}</p></div>}
-      {projection === undefined && error !== undefined && <div className={css.errorState} role="alert"><span>{error}</span><Button size="sm" variant="outline" onClick={() => { void readCurrent() }}>{t('retry')}</Button></div>}
-      {renderTimeline(olderFacts, taskCards.filter(card => card.sequence < (currentFactsWithAnchor[0]?.sequence ?? Number.POSITIVE_INFINITY)))}
-      {historyHasMore && <div className={css.timelineAction}><Button size="sm" onClick={() => { void loadOlder() }}>{t('loadOlder')}</Button></div>}
-      {renderTimeline(currentFactsWithAnchor, taskCards.filter(card => card.sequence >= (currentFactsWithAnchor[0]?.sequence ?? 0)))}
-      {autoReadExhausted && <div className={css.timelineAction} role="alert">
-        <span>{t('autoReadIncomplete')}</span>
-        <Button size="sm" onClick={retryAutoRead} disabled={loading}>{t('retry')}</Button>
-      </div>}
+      <div className={showsWholeSurfaceState ? `${projectCss.panelContent} ${projectCss.panelContentState}` : projectCss.panelContent}>
+        {showsReadingState && <div className={css.emptySurface}><p className={css.loadingState}><span className={css.loadingMark} aria-hidden="true" />{t('loadingThread')}</p></div>}
+        {showsFailureState && <div className={css.errorState} role="alert"><span>{error}</span><Button size="sm" variant="outline" onClick={() => { void readCurrent() }}>{t('retry')}</Button></div>}
+        {renderTimeline(olderFacts, taskCards.filter(card => card.sequence < (currentFactsWithAnchor[0]?.sequence ?? Number.POSITIVE_INFINITY)))}
+        {historyHasMore && <div className={css.timelineAction}><Button size="sm" onClick={() => { void loadOlder() }}>{t('loadOlder')}</Button></div>}
+        {renderTimeline(currentFactsWithAnchor, taskCards.filter(card => card.sequence >= (currentFactsWithAnchor[0]?.sequence ?? 0)))}
+        {autoReadExhausted && <div className={css.timelineAction} role="alert">
+          <span>{t('autoReadIncomplete')}</span>
+          <Button size="sm" onClick={retryAutoRead} disabled={loading}>{t('retry')}</Button>
+        </div>}
+      </div>
     </section>
     {projection !== undefined && thread !== undefined && <TeamComposer
       key={draftKey}

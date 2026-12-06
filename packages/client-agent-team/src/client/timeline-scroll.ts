@@ -209,7 +209,11 @@ export function useTimelineScroll(contentKey: string): TimelineScroll {
       if (previousOverflowAnchor === '') element.style.removeProperty('overflow-anchor')
       else element.style.setProperty('overflow-anchor', previousOverflowAnchor)
     }
-  }, [preserveAnchor])
+    // The contentKey dependency is load-bearing: the observed content node is
+    // `firstElementChild`, and a timeline without a stable wrapper (the Project
+    // panel's `.panelBody`) swaps that node when its projection arrives, so the
+    // observer must be rebuilt or it keeps watching a detached placeholder.
+  }, [contentKey, preserveAnchor])
 
   useLayoutEffect(() => {
     preserveAnchor()

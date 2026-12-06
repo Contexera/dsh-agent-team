@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { fireEvent, waitFor, within } from '@testing-library/react'
 import { usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
-import { runtimeWithTeam } from './harness.tsx'
+import { failNext, runtimeWithTeam } from './harness.tsx'
 
 usePinnedBrowserLanguages('zh-CN')
 
@@ -285,5 +285,59 @@ describe('Team Project discussion panel', () => {
     // closed the reading column takes the width back instead of standing beside
     // an empty band.
     expect(b.view.container.querySelector('[data-panel="closed"]')).toBeTruthy()
+  })
+
+  it('gives the panel timeline one stable content node inside its scroll box', async () => {
+    const b = await seedPanel()
+    fireEvent.click(await b.view.findByRole('button', { name: /^打开讨论：/ }))
+    const panel = await b.view.findByRole('complementary', { name: '讨论' })
+    // A second row, so the container's single child is the wrapper rather than an
+    // accident of a one-row timeline.
+    fireEvent.change(within(panel).getByRole('textbox', { name: '消息内容' }), { target: { value: '第二条消息' } })
+    fireEvent.click(within(panel).getByRole('button', { name: '发送' }))
+    await within(panel).findByText('第二条消息')
+    const timeline = await within(panel).findByRole('region', { name: '消息时间线' })
+    // The timeline hook watches `firstElementChild` of its scroll container, so a
+    // row list without a wrapper would leave every row but the first unobserved
+    // and a Message growing above the reader's anchor would move it. Every row
+    // must therefore sit inside one container. Asserting the child's identity
+    // matters: consecutive Messages share a `messageRun`, so a bare row list can
+    // also have exactly one child.
+    const content = timeline.firstElementChild!
+    expect(content.className).toContain('panelContent')
+    expect(content.querySelectorAll('[data-message-ref]').length).toBeGreaterThan(1)
+    await b.runtime.dispose()
+  })
+
+  it('hands the reading state the whole content node so it centres instead of sitting at the top edge', async () => {
+    const b = await seedPanel()
+    // A read that never answers holds the panel in its first frame, where the reading state is the whole box.
+    b.readThread.mockImplementation(() => new Promise<never>(() => {}))
+    fireEvent.click(await b.view.findByRole('button', { name: /^打开讨论：/ }))
+    const panel = await b.view.findByRole('complementary', { name: '讨论' })
+    const timeline = await within(panel).findByRole('region', { name: '消息时间线' })
+    const content = timeline.firstElementChild!
+    // The scroll box's height reaches a child as a percentage only through a parent with a definite height, and the content
+    // node's height is its content's — so the reading state fills and centres only while that node is the flex column
+    // taking the free space. Rows never take this class: their block flow collapses adjacent `messageRun` margins.
+    expect(content.className).toContain('panelContentState')
+    expect(content.children.length).toBe(1)
+    await b.runtime.dispose()
+  })
+
+  it('hands the failure state the whole content node too, since it centres the same way', async () => {
+    const b = await seedPanel()
+    // A refused read leaves the panel on the failure that replaced the projection, which centres through the same
+    // `margin: auto` plus `min-height: 100%` as the reading state — so it needs the same flex column.
+    failNext(b.readThread, 'thread read refused')
+    fireEvent.click(await b.view.findByRole('button', { name: /^打开讨论：/ }))
+    const panel = await b.view.findByRole('complementary', { name: '讨论' })
+    const timeline = await within(panel).findByRole('region', { name: '消息时间线' })
+    const alert = await within(panel).findByRole('alert')
+    expect(alert.textContent).toContain('thread read refused')
+    const content = timeline.firstElementChild!
+    expect(content.className).toContain('panelContentState')
+    expect(content.children.length).toBe(1)
+    await b.runtime.dispose()
   })
 })

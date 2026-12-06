@@ -8,9 +8,14 @@ All notable changes to this project are documented in this file. The format foll
 
 - Wake recycling gains a hard event-count ceiling (`maxEvents`, default 20000): a generation whose own durable log grows past it is recycled at the next wake even if the idle gap is still short, because resident Host memory grows with the log itself rather than the compacted context. A new `recycleMember` Remote action swaps one Member's generation on demand, honoring the master switch, the idle turn boundary, queued input, and owned-job guards. The Team settings page exposes the wake-recycle group and the Member editor offers the explicit recycle action.
 
+**Improved**
+
+- Team reads and the Web Client start faster: the browser bundle drops by about half by dropping LLM-only tool schema metadata from its copy while keeping every parameter validator, and Thread, Inbox, task board and timeline scrolling no longer re-scan facts they have already seen. A cold Team start and a pinned timeline scroll see the largest gains.
+
 **Fixed**
 
 - A Member whose previous Session log was deleted or moved away no longer stays permanently unavailable: the carried-input replay treats a missing artifact like a corrupt one and is skipped, instead of failing the generation transition.
+- Expanding a Message in the Project panel no longer moves the Message the reader is scrolled to: the timeline keeps watching its content after the panel's projection replaces the loading placeholder.
 - A fresh Thread reply uses the revision returned by the previous committed reply or Task action, even before another read succeeds. This applies to both the Task page and discussion panel; uncertain retries still replay their original request.
 - Opening Team manager still replaces an archived or missing Session, even if the Host discovers the loss during restore. Startup and stale new-conversation requests no longer create an unintended replacement.
 - An incoming webhook token whose hex hash is malformed or odd-length is refused instead of reaching the constant-time compare that could throw on it.
