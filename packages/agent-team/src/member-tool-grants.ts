@@ -12,7 +12,7 @@ import z from '@deepseek-ai/schemastery'
 export const EXTRA_TOOL_GRANTS_FIELD = 'extraToolGrants'
 
 /** Structural only: settings reconstructs and serializes this schema before the browser reads it. */
-export const EXTRA_TOOL_GRANTS_VALUE_SCHEMA = z.array(z.string().min(1))
+export const EXTRA_TOOL_GRANTS_VALUE_SCHEMA = /* @__PURE__ */ z.array(/* @__PURE__ */ z.string().min(1))
 
 /**
  * Validate and copy one stored or submitted list. Duplicates collapse in first
@@ -22,7 +22,15 @@ export const EXTRA_TOOL_GRANTS_VALUE_SCHEMA = z.array(z.string().min(1))
  * @returns one owned list of exact names.
  */
 export function sanitizeExtraToolGrants(names: readonly string[]): readonly string[] {
-  return Object.freeze([...new Set(EXTRA_TOOL_GRANTS_VALUE_SCHEMA([...names]))])
+  if (!Array.isArray(names)) throw new TypeError('extraToolGrants must be an array of non-empty strings')
+  const seen = new Set<string>()
+  for (const name of names) {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new TypeError('extraToolGrants entries must be non-empty strings')
+    }
+    seen.add(name)
+  }
+  return Object.freeze([...seen])
 }
 
 /**

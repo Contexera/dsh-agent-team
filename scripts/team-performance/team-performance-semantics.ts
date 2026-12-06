@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
-import type { UserMessage } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, type GenerateOptions, type StreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { mountTeamMemberHost, provideQuietTokenMeter } from '../../packages/agent-team/tests/helpers/team-host-fixture.ts'
 import { changeBaseline, nextChange } from '../../packages/agent-team/tests/helpers/change-stream.ts'
 import type { AgentTeamMemberActor, AgentTeamRequestId } from '../../packages/agent-team/src/types.ts'
@@ -21,6 +21,16 @@ const requestId = (value: string): AgentTeamRequestId => value as AgentTeamReque
 const runId = `${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`
 const outputRoot = resolve(root, 'artifacts/team-perf/semantics', runId)
 
+class EmptyAdapter extends LlmAdapter {
+  override resolveModel(provider: string, model: string) {
+    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: 320_000 } })
+  }
+
+  async *stream(_options: GenerateOptions): AsyncIterable<StreamChunk> {
+    yield* []
+  }
+}
+
 async function mount() {
   const cleanups: Array<() => Promise<void>> = []
   const host = await mountTeamMemberHost({
@@ -32,12 +42,14 @@ async function mount() {
     ],
     workingDirectory: 'stub',
   })
+  const release = host.ctx.llm.registerAdapter(['mock'], new EmptyAdapter())
+  cleanups.push(async () => { release() })
   return { ...host, dispose: async () => { await Promise.all(cleanups.splice(0).map(cleanup => cleanup())) } }
 }
 
 async function addMember(ctx: any, handle: string, projectRef: string): Promise<{ actor: AgentTeamMemberActor; agent: any }> {
   const result = await ctx.agentTeam.addMember({ requestId: requestId(`semantic:add:${handle}`), workspaceId, handle,
-    description: 'Semantic benchmark member', presetId: 'team-member', projectRefs: [projectRef] })
+    description: 'Semantic benchmark member', presetId: 'team-member', model: { provider: 'mock', model: 'mock' }, projectRefs: [projectRef] })
   const agent = ctx.agents.get(result.status.member.sessionId)
   if (agent === undefined) throw new Error(`Member ${handle} did not produce a live Agent`)
   return { actor: { kind: 'member', memberId: result.status.member.memberId, handle }, agent }

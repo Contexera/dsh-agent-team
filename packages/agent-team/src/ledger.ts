@@ -979,6 +979,37 @@ function emptyProjection(): Projection {
     subscriptionScriptHistory: new Map(), subscriptionResumeSequences: new Map(), workerExecutions: new Map(), workerSteerRequests: new Map() }
 }
 
+const EMPTY_READ_FACTS: readonly AgentTeamThreadReadFact[] = Object.freeze([])
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
+
+function firstIndexWithSequenceAtLeast<T extends { readonly sequence: number }>(items: readonly T[], target: number): number {
+  let low = 0
+  let high = items.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (items[mid]!.sequence < target) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
+function claimsForTaskWith(projection: Projection, taskRef: AgentTeamTaskRef, updated: AgentTeamClaim): readonly AgentTeamClaim[] {
+  const existing = projection.claimsByTask.get(taskRef)
+  if (existing === undefined || existing.length === 0) return [updated]
+  let replaced = false
+  const next: AgentTeamClaim[] = []
+  for (const claim of existing) {
+    if (claim.claimRef === updated.claimRef) {
+      next.push(updated)
+      replaced = true
+    } else {
+      next.push(claim)
+    }
+  }
+  if (!replaced) next.push(updated)
+  return next
+}
+
 /** Exhaustiveness guard for the closed operation union: adding a kind must update every dispatch. */
 function assertUnhandledKind(operation: never): never {
   throw new Error(`agent-team ledger does not handle operation kind '${(operation as AgentTeamOperation).kind}'`)
@@ -3643,8 +3674,7 @@ export class AgentTeamLedger {
         activityKind = request.action
       }
       const sequence = this.nextSequence()
-      const projected = new Map(this.state.claims).set(claim.claimRef, claim)
-      const nextTask: AgentTeamTask = Object.freeze({ ...task, status: this.deriveTaskStatus(task.taskRef, projected.values()) })
+      const nextTask: AgentTeamTask = Object.freeze({ ...task, status: this.deriveTaskStatus(task.taskRef, claimsForTaskWith(this.state, task.taskRef, claim)) })
       const nextThread: AgentTeamThread = Object.freeze({ ...thread, revision: sequence })
       const activity: AgentTeamClaimActivity = Object.freeze({
         activityRef: this.ref('activity'), kind: activityKind, taskRef: task.taskRef,
@@ -4037,7 +4067,7 @@ export class AgentTeamLedger {
   private inboxForWorkspaces(authorized: AgentTeamHumanActor | AgentTeamMemberActor, workspaceIds: readonly WorkspaceId[], requestedLimit?: number): AgentTeamInbox {
     const limit = requestedLimit ?? 50
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('inbox limit must be an integer between 1 and 100')
-    const taskNumbers = new Map(workspaceIds.flatMap(workspaceId => [...this.taskNumbers(workspaceId)]))
+    const taskNumbers = this.state.taskNumberByTask
     const unreadThreads = new Set<AgentTeamThreadRef>()
     // Candidates carry only what ranking and the totals need; a row's preview
     // text, actor and live Claim owners are materialized only for the rows
@@ -4120,9 +4150,26 @@ export class AgentTeamLedger {
       this.requireActiveProject(project.workspaceId, request.projectRef)
       if (authorized.kind === 'member' && !this.canReadProjectFrom(this.state, request.projectRef, memberId)) throw new Error(`Agent Member '${memberId}' is not authorized for Project '${request.projectRef}'`)
     }
-    const taskNumbers = new Map(workspaceIds.flatMap(workspaceId => [...this.taskNumbers(workspaceId)]))
     const open: AgentTeamTaskBoardItem[] = []
-    const finishedByProject = new Map<AgentTeamProjectRef, AgentTeamTaskBoardItem[]>()
+    interface FinishedCandidate {
+      readonly task: AgentTeamTask
+      readonly project: AgentTeamProject
+      readonly newest: AgentTeamThreadFact
+      readonly executor: boolean
+      readonly accountable: boolean
+    }
+    const finishedByProject = new Map<AgentTeamProjectRef, FinishedCandidate[]>()
+    const buildItem = (task: AgentTeamTask, project: AgentTeamProject, newest: AgentTeamThreadFact, executor: boolean, accountable: boolean): AgentTeamTaskBoardItem =>
+      Object.freeze({ workspaceId: project.workspaceId, projectRef: project.projectRef, projectName: project.name,
+        task, taskNumber: this.state.taskNumberByTask.get(task.taskRef) ?? 0, threadRef: task.threadRef,
+        subject: boundedOpeningLine(this.threadAnchor(task.threadRef).body, GIST_SOURCE_MAX_CHARACTERS),
+        liveClaimOwners: this.liveClaimOwners(task), accountableOwner: {
+          ...this.memberActor(task.accountable),
+          ...(this.state.members.get(task.accountable)?.state === undefined ? {} : { state: this.state.members.get(task.accountable)!.state }),
+        },
+        lastActivitySequence: newest.sequence, lastActivityAt: newest.occurredAt,
+        relation: accountable ? 'accountable' : executor ? 'executor' : authorized.kind === 'human' || this.isProjectOwnerFrom(this.state, task.projectRef, memberId) ? 'project-owner' : 'none',
+        needsAcceptance: task.status === 'in_review' && (authorized.kind === 'human' || this.canVerifyTaskFrom(this.state, task, memberId)) })
     for (const task of this.state.tasks.values()) {
       if (request.projectRef !== undefined && task.projectRef !== request.projectRef) continue
       const project = this.visibleProject(this.state.projects.get(task.projectRef))
@@ -4133,31 +4180,23 @@ export class AgentTeamLedger {
       if (request.mine === true && !executor && !accountable) continue
       const newest = (this.state.factsByThread.get(task.threadRef) ?? []).at(-1)
       if (newest === undefined) continue
-      const item: AgentTeamTaskBoardItem = Object.freeze({ workspaceId: project.workspaceId, projectRef: project.projectRef, projectName: project.name,
-        task, taskNumber: taskNumbers.get(task.taskRef) ?? 0, threadRef: task.threadRef,
-        subject: boundedOpeningLine(this.threadAnchor(task.threadRef).body, GIST_SOURCE_MAX_CHARACTERS),
-        liveClaimOwners: this.liveClaimOwners(task), accountableOwner: {
-          ...this.memberActor(task.accountable),
-          ...(this.state.members.get(task.accountable)?.state === undefined ? {} : { state: this.state.members.get(task.accountable)!.state }),
-        },
-        lastActivitySequence: newest.sequence, lastActivityAt: newest.occurredAt,
-        relation: accountable ? 'accountable' : executor ? 'executor' : authorized.kind === 'human' || this.isProjectOwnerFrom(this.state, task.projectRef, memberId) ? 'project-owner' : 'none',
-        needsAcceptance: task.status === 'in_review' && (authorized.kind === 'human' || this.canVerifyTaskFrom(this.state, task, memberId)) })
       if (task.status === 'done' || task.status === 'closed') {
         const finished = finishedByProject.get(task.projectRef) ?? []
-        finished.push(item)
+        finished.push({ task, project, newest, executor, accountable })
         finishedByProject.set(task.projectRef, finished)
       } else {
-        open.push(item)
+        open.push(buildItem(task, project, newest, executor, accountable))
       }
     }
     const newestFirst = (left: AgentTeamTaskBoardItem, right: AgentTeamTaskBoardItem) => right.lastActivitySequence - left.lastActivitySequence
-    const sortedByProject = [...finishedByProject.values()].map(items => items.sort(newestFirst))
+    const newestCandidateFirst = (left: FinishedCandidate, right: FinishedCandidate) => right.newest.sequence - left.newest.sequence
+    const sortedByProject = [...finishedByProject.values()].map(items => items.sort(newestCandidateFirst))
     // A full page is not proof of an older one, and a Client that cannot tell a
     // page that ends here from a page the Host cut will offer a control that
     // changes nothing. Only the Host knows which it was, so it says so.
     const finishedTruncated = sortedByProject.some(items => items.length > finishedLimit)
-    const finished = sortedByProject.flatMap(items => items.slice(0, finishedLimit)).sort(newestFirst)
+    const finished = sortedByProject.flatMap(items => items.slice(0, finishedLimit)
+      .map(candidate => buildItem(candidate.task, candidate.project, candidate.newest, candidate.executor, candidate.accountable))).sort(newestFirst)
     return Object.freeze({ humanMemberId: this.initialization().data.humanMemberId, open: Object.freeze(open.sort(newestFirst)),
       finished: Object.freeze(finished), finishedTruncated })
   }
@@ -4229,7 +4268,13 @@ export class AgentTeamLedger {
    */
   private recentInboxItems(memberId: AgentTeamMemberId, workspaceId: WorkspaceId,
     unreadThreads: ReadonlySet<AgentTeamThreadRef>, taskNumbers: ReadonlyMap<AgentTeamTaskRef, number>): readonly AgentTeamInboxItem[] {
-    const recent: AgentTeamInboxItem[] = []
+    interface RecentCandidate {
+      readonly projectRef: AgentTeamProjectRef
+      readonly projectName: string
+      readonly thread: AgentTeamThread
+      readonly newest: AgentTeamThreadFact
+    }
+    const candidates: RecentCandidate[] = []
     for (const threadRef of this.state.threadsByWriter.get(memberId) ?? []) {
       if (unreadThreads.has(threadRef)) continue
       const thread = this.state.threads.get(threadRef)
@@ -4239,21 +4284,21 @@ export class AgentTeamLedger {
       const project = this.state.projects.get(projectRef)
       if (project === undefined || project.workspaceId !== workspaceId) continue
       if (this.visibleProject(project) === undefined) continue
-      const facts = this.state.factsByThread.get(thread.threadRef) ?? []
-      const newest = facts.at(-1)
-      if (newest === undefined) continue
+      const facts = this.state.factsByThread.get(thread.threadRef)
+      if (facts === undefined || facts.length === 0) continue
+      candidates.push({ projectRef, projectName: project.name, thread, newest: facts[facts.length - 1]! })
+    }
+    candidates.sort((left, right) => right.newest.sequence - left.newest.sequence || left.thread.threadRef.localeCompare(right.thread.threadRef))
+    return Object.freeze(candidates.slice(0, RECENT_INBOX_LIMIT).map(({ projectRef, projectName, thread, newest }) => {
       const task = thread.taskRef === undefined ? undefined : this.state.tasks.get(thread.taskRef)
       const taskNumber = task === undefined ? undefined : taskNumbers.get(task.taskRef)
-      recent.push(Object.freeze({ workspaceId, projectRef,
-        projectName: this.state.projects.get(projectRef)?.name ?? '',
+      return Object.freeze({ workspaceId, projectRef, projectName,
         ...(task === undefined ? {} : { task }), ...(taskNumber === undefined ? {} : { taskNumber }), thread,
         unreadCount: 0, directCount: 0,
         previewText: boundedOpeningLine(this.threadAnchor(thread.threadRef).body, GIST_SOURCE_MAX_CHARACTERS),
         newestSequence: newest.sequence, newestOccurredAt: newest.occurredAt,
-        newestActor: this.inboxActorFor(newest), liveClaimOwners: this.liveClaimOwners(task), reminders: [] }))
-    }
-    recent.sort((left, right) => right.newestSequence - left.newestSequence || left.thread.threadRef.localeCompare(right.thread.threadRef))
-    return Object.freeze(recent.slice(0, RECENT_INBOX_LIMIT))
+        newestActor: this.inboxActorFor(newest), liveClaimOwners: this.liveClaimOwners(task), reminders: [] })
+    }))
   }
 
   /**
@@ -4427,13 +4472,15 @@ export class AgentTeamLedger {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('history limit must be an integer between 1 and 100')
     const before = request.beforeSequence ?? this.currentTail(thread.threadRef) + 1
     if (!Number.isInteger(before) || before < 1) throw new Error('beforeSequence must be a positive integer')
-    const all = this.threadFacts(thread.threadRef).filter(fact => fact.sequence < before)
-    const facts = all.slice(-limit)
+    const threadFacts = this.threadFacts(thread.threadRef)
+    const end = firstIndexWithSequenceAtLeast(threadFacts, before)
+    const start = Math.max(0, end - limit)
+    const facts = threadFacts.slice(start, end)
     const anchor = this.threadAnchor(thread.threadRef)
     return Object.freeze({ ...(task === undefined ? {} : { task }), thread, anchor, anchorMentions: this.state.mentionsByMessage.get(anchor.messageRef) ?? [],
       claims: task === undefined ? Object.freeze([]) : this.claimsForTask(task.taskRef), facts: Object.freeze(facts),
       ...(task === undefined ? { taskCards: this.derivedTaskCards(thread.threadRef) } : {}),
-      cursor: facts.length === 0 ? before : facts[0]!.sequence, hasMore: all.length > facts.length })
+      cursor: facts.length === 0 ? before : facts[0]!.sequence, hasMore: start > 0 })
   }
 
   /**
@@ -4653,17 +4700,22 @@ export class AgentTeamLedger {
     // of its same-sequence run are absorbed as well; when that match starts a
     // new sequence the page just carries one extra run. `hasMore` reports that
     // absorption, not that the next page is nonempty.
+    const source = threadRefFilter !== undefined
+      ? (this.state.factsByThread.get(threadRefFilter) ?? [])
+      : this.state.orderedFacts
     const step = direction === 'before' ? -1 : 1
-    const start = direction === 'before' ? this.state.orderedFacts.length - 1 : 0
-    for (let index = start; index >= 0 && index < this.state.orderedFacts.length; index += step) {
-      const fact = this.state.orderedFacts[index]!
+    const start = direction === 'before'
+      ? firstIndexWithSequenceAtLeast(source, before) - 1
+      : firstIndexWithSequenceAtLeast(source, cursor + 1)
+    for (let index = start; index >= 0 && index < source.length; index += step) {
+      const fact = source[index]!
       if (!matches(fact)) continue
       if (selected.length < limit) selected.push(fact)
       else {
         hasMore = true
         let run = index
-        while (run >= 0 && run < this.state.orderedFacts.length) {
-          const candidate = this.state.orderedFacts[run]!
+        while (run >= 0 && run < source.length) {
+          const candidate = source[run]!
           if (!matches(candidate) || candidate.sequence !== fact.sequence) break
           selected.push(candidate)
           run += step
@@ -4975,36 +5027,65 @@ export class AgentTeamLedger {
    * back to a full replay and reports the divergence it finds there.
    */
   validate(): void {
-    const records = this.rawSortedRecords()
-    let cursor = this.validationCursor ?? this.newValidationCursor()
-    let intact = cursor.processed.length <= records.length
-    if (intact) {
-      for (let index = 0; index < cursor.processed.length; index += 1) {
-        const [key, operation] = cursor.processed[index]!
-        if (records[index]![0] !== key || records[index]![1] !== operation) { intact = false; break }
+    const existing = this.validationCursor
+    if (existing !== undefined) {
+      const processed = existing.processed
+      const processedLength = processed.length
+      const iterator = this.table.entries()
+      let index = 0
+      let previousSequence = -Infinity
+      let intact = true
+      let mismatch: [AgentTeamOperationId, AgentTeamOperation] | undefined
+      const tail: Array<[AgentTeamOperationId, AgentTeamOperation]> = []
+      for (const [key, operation] of iterator) {
+        if (operation.sequence < previousSequence) {
+          intact = false
+          mismatch = [key, operation]
+          break
+        }
+        previousSequence = operation.sequence
+        if (index < processedLength) {
+          const prior = processed[index]!
+          if (prior[0] !== key || prior[1] !== operation) {
+            intact = false
+            mismatch = [key, operation]
+            break
+          }
+        } else {
+          tail.push([key, operation])
+        }
+        index += 1
       }
-    }
-    if (!intact) {
-      cursor = this.replayValidation(records).cursor
-      this.validationCursor = cursor
+      if (intact && index >= processedLength) {
+        if (tail.length === 0) return
+        try {
+          this.extendValidationMaps(existing, tail)
+          for (const [key, operation] of tail) this.validateRecord(existing, key, operation)
+        } catch (error) {
+          // The records after `processedLength` mutated the cursor before the throw
+          // (scratch projection, ref set, repair maps): it no longer describes
+          // any durable prefix, so the next check must rebuild it from scratch
+          // instead of trusting a poisoned incremental state.
+          this.validationCursor = undefined
+          throw error
+        }
+        return
+      }
+      // Reuse the single `entries()` pass when falling back to a full sorted replay.
+      const records: Array<[AgentTeamOperationId, AgentTeamOperation]> = []
+      const matchedPrefix = Math.min(index, processedLength)
+      for (let prefixIndex = 0; prefixIndex < matchedPrefix; prefixIndex += 1) {
+        const prior = processed[prefixIndex]!
+        records.push([prior[0], prior[1]])
+      }
+      for (const entry of tail) records.push(entry)
+      if (mismatch !== undefined) records.push(mismatch)
+      for (const [key, operation] of iterator) records.push([key, operation])
+      records.sort((left, right) => left[1].sequence - right[1].sequence)
+      this.validationCursor = this.replayValidation(records).cursor
       return
     }
-    const from = cursor.processed.length
-    try {
-      this.extendValidationMaps(cursor, records.slice(from))
-      for (let index = from; index < records.length; index += 1) {
-        const [key, operation] = records[index]!
-        this.validateRecord(cursor, key, operation)
-      }
-    } catch (error) {
-      // The records after `from` mutated the cursor before the throw
-      // (scratch projection, ref set, repair maps): it no longer describes
-      // any durable prefix, so the next check must rebuild it from scratch
-      // instead of trusting a poisoned incremental state.
-      this.validationCursor = undefined
-      throw error
-    }
-    this.validationCursor = cursor
+    this.validationCursor = this.replayValidation(this.rawSortedRecords()).cursor
   }
 
   validateAtMount(): void {
@@ -6262,13 +6343,14 @@ export class AgentTeamLedger {
       if (!creates && (previousClaim === undefined || previousClaim.state !== 'active' || !this.sameClaimIdentity(previousClaim, claim)
         || (operation.actor.kind === 'member' && previousClaim.owner !== operation.actor.memberId)
         || claim.state !== (operation.kind === 'team/claim-done' ? 'done' : 'released'))) throw new Error('invalid Claim transition')
-      if (task.status !== this.deriveResolvedTaskStatus(task, new Map(projection.claims).set(claim.claimRef, claim).values())) throw new Error('invalid Claim Task status')
+      const expectedStatus = this.deriveResolvedTaskStatus(task, claimsForTaskWith(projection, task.taskRef, claim))
+      if (task.status !== expectedStatus) throw new Error('invalid Claim Task status')
       this.addRef(refs, activity.activityRef)
       if (creates) this.addRef(refs, claim.claimRef)
       const expectedInbox = creates && !this.isFollowingFrom(projection, thread.threadRef, actorMemberId())
         ? this.inboxDelta([this.startAttention(actorMemberId(), thread.threadRef, operation.sequence, 'claim')])
         : this.inboxDelta()
-      const projectedTask = { ...task, status: this.deriveResolvedTaskStatus(task, new Map(projection.claims).set(claim.claimRef, claim).values()) }
+      const projectedTask = { ...task, status: expectedStatus }
       const withResponsibility = projection.rulesVersion >= 2
         ? this.inboxDelta(expectedInbox.attention.set, [], [], [], this.responsibilityActivityRecipientsFrom(projection, projectedTask, actorMemberId())
           .map(memberId => Object.freeze({ memberId, threadRef: thread.threadRef, activityRef: activity.activityRef, sequence: operation.sequence })))
@@ -8185,16 +8267,38 @@ export class AgentTeamLedger {
   }
 
   private unreadForFrom(projection: Projection, memberId: AgentTeamMemberId, threadRef: AgentTeamThreadRef): readonly AgentTeamThreadReadFact[] {
+    const facts = this.threadFactsFrom(projection, threadRef)
+    if (facts.length === 0) return EMPTY_READ_FACTS
     const attention = this.attentionForFrom(projection, memberId, threadRef)
-    const directKeys = new Set(this.frozenMarkerSnapshot(projection, memberId, threadRef).map(marker => this.directMarkerKey(marker)))
-    const activityKeys = new Set(this.activityMarkersForFrom(projection, memberId, threadRef).map(marker => this.activityMarkerKey(marker)))
+    const directMarkers = this.frozenMarkerSnapshot(projection, memberId, threadRef)
+    const activityMarkers = this.activityMarkersForFrom(projection, memberId, threadRef)
+    let minSequence = attention === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max(attention.startSequence, attention.readThroughSequence + 1)
+    for (const marker of directMarkers) {
+      if (marker.sequence < minSequence) minSequence = marker.sequence
+    }
+    for (const marker of activityMarkers) {
+      if (marker.sequence < minSequence) minSequence = marker.sequence
+    }
+    if (minSequence === Number.POSITIVE_INFINITY || facts[facts.length - 1]!.sequence < minSequence) {
+      return EMPTY_READ_FACTS
+    }
+    const directKeys = directMarkers.length === 0
+      ? EMPTY_STRING_SET
+      : new Set(directMarkers.map(marker => this.directMarkerKey(marker)))
+    const activityKeys = activityMarkers.length === 0
+      ? EMPTY_STRING_SET
+      : new Set(activityMarkers.map(marker => this.activityMarkerKey(marker)))
+    const startIndex = firstIndexWithSequenceAtLeast(facts, minSequence)
     const result: AgentTeamThreadReadFact[] = []
-    for (const fact of this.threadFactsFrom(projection, threadRef)) {
+    for (let index = startIndex; index < facts.length; index += 1) {
+      const fact = facts[index]!
       if (this.isUnreadFact(fact, memberId, threadRef, attention, directKeys, activityKeys)) {
         result.push(this.readFactFrom(projection, memberId, fact, true))
       }
     }
-    return Object.freeze(result)
+    return result.length === 0 ? EMPTY_READ_FACTS : Object.freeze(result)
   }
 
   /**
@@ -8212,9 +8316,9 @@ export class AgentTeamLedger {
     directKeys: ReadonlySet<string>,
     activityKeys: ReadonlySet<string>,
   ): boolean {
-    const marker = fact.kind === 'message' && directKeys.has(this.directMarkerKey({ memberId, threadRef,
+    const marker = fact.kind === 'message' && directKeys.size > 0 && directKeys.has(this.directMarkerKey({ memberId, threadRef,
       messageRef: fact.message.messageRef, sequence: fact.sequence }))
-    const activityMarker = fact.kind === 'activity' && activityKeys.has(this.activityMarkerKey({ memberId, threadRef,
+    const activityMarker = fact.kind === 'activity' && activityKeys.size > 0 && activityKeys.has(this.activityMarkerKey({ memberId, threadRef,
       activityRef: fact.activity.activityRef, sequence: fact.sequence }))
     const ordinary = attention !== undefined && fact.sequence >= attention.startSequence
       && fact.sequence > attention.readThroughSequence && this.visibleToFollower(fact, memberId)
@@ -8232,10 +8336,12 @@ export class AgentTeamLedger {
    */
   private remainingUnreadAfter(projection: Projection, memberId: AgentTeamMemberId, receipt: PreparedReadReceipt): number {
     const threadRef = receipt.thread.threadRef
-    const directKeys = new Set(this.frozenMarkerSnapshot(projection, memberId, threadRef).map(marker => this.directMarkerKey(marker)))
+    const priorDirect = this.frozenMarkerSnapshot(projection, memberId, threadRef)
+    const directKeys = new Set(priorDirect.map(marker => this.directMarkerKey(marker)))
     for (const marker of receipt.inbox.directMarkers.removed) directKeys.delete(this.directMarkerKey(marker))
     for (const marker of receipt.inbox.directMarkers.added) directKeys.add(this.directMarkerKey(marker))
-    const activityKeys = new Set(this.activityMarkersForFrom(projection, memberId, threadRef).map(marker => this.activityMarkerKey(marker)))
+    const priorActivity = this.activityMarkersForFrom(projection, memberId, threadRef)
+    const activityKeys = new Set(priorActivity.map(marker => this.activityMarkerKey(marker)))
     for (const marker of receipt.inbox.activityMarkers.removed) activityKeys.delete(this.activityMarkerKey(marker))
     for (const marker of receipt.inbox.activityMarkers.added) activityKeys.add(this.activityMarkerKey(marker))
     let count = this.liveReminderMarkersFrom(projection, memberId, threadRef)
@@ -8243,8 +8349,31 @@ export class AgentTeamLedger {
     for (const marker of receipt.inbox.reminderMarkers?.added ?? []) {
       if (!this.reminderMarkersForFrom(projection, memberId, threadRef).some(current => reminderMarkerKey(current) === reminderMarkerKey(marker))) count += 1
     }
-    for (const fact of this.threadFactsFrom(projection, threadRef)) {
-      if (this.isUnreadFact(fact, memberId, threadRef, receipt.attention, directKeys, activityKeys)) count += 1
+    const facts = this.threadFactsFrom(projection, threadRef)
+    if (facts.length === 0) return count
+    let minSequence = receipt.attention === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max(receipt.attention.startSequence, receipt.attention.readThroughSequence + 1)
+    if (directKeys.size > 0) {
+      for (const marker of priorDirect) {
+        if (marker.sequence < minSequence && directKeys.has(this.directMarkerKey(marker))) minSequence = marker.sequence
+      }
+      for (const marker of receipt.inbox.directMarkers.added) {
+        if (marker.sequence < minSequence) minSequence = marker.sequence
+      }
+    }
+    if (activityKeys.size > 0) {
+      for (const marker of priorActivity) {
+        if (marker.sequence < minSequence && activityKeys.has(this.activityMarkerKey(marker))) minSequence = marker.sequence
+      }
+      for (const marker of receipt.inbox.activityMarkers.added) {
+        if (marker.sequence < minSequence) minSequence = marker.sequence
+      }
+    }
+    if (minSequence === Number.POSITIVE_INFINITY || facts[facts.length - 1]!.sequence < minSequence) return count
+    const startIndex = firstIndexWithSequenceAtLeast(facts, minSequence)
+    for (let index = startIndex; index < facts.length; index += 1) {
+      if (this.isUnreadFact(facts[index]!, memberId, threadRef, receipt.attention, directKeys, activityKeys)) count += 1
     }
     return count
   }
@@ -8904,7 +9033,12 @@ export class AgentTeamLedger {
   }
 
   private mainHeadFrom(projection: Projection, projectRef: AgentTeamProjectRef): number {
-    return [...this.mainSourcesFrom(projection, projectRef).filter(source => source.kind !== 'thread' || source.hidden !== true).values()].at(-1)?.sequence ?? 0
+    const sources = this.mainSourcesFrom(projection, projectRef)
+    for (let index = sources.length - 1; index >= 0; index -= 1) {
+      const source = sources[index]!
+      if (source.kind !== 'thread' || source.hidden !== true) return source.sequence
+    }
+    return 0
   }
 
   private mainProducerFrom(projection: Projection, source: MainSource): AgentTeamMemberId | undefined {
@@ -9391,7 +9525,12 @@ export class AgentTeamLedger {
   }
 
   private hasActiveClaimFrom(projection: Projection, memberId: AgentTeamMemberId, taskRef: AgentTeamTaskRef): boolean {
-    return [...projection.claims.values()].some(claim => claim.owner === memberId && claim.taskRef === taskRef && claim.state === 'active')
+    const claims = projection.claimsByTask.get(taskRef)
+    if (claims === undefined) return false
+    for (const claim of claims) {
+      if (claim.owner === memberId && claim.state === 'active') return true
+    }
+    return false
   }
 
   private deriveResolvedTaskStatus(task: Pick<AgentTeamTask, 'taskRef' | 'resolution'>, claims: Iterable<AgentTeamClaim>): AgentTeamTask['status'] {
@@ -9399,10 +9538,13 @@ export class AgentTeamLedger {
   }
 
   private deriveTaskStatus(taskRef: AgentTeamTaskRef, claims: Iterable<AgentTeamClaim>): AgentTeamTask['status'] {
-    const relevant = [...claims].filter(claim => claim.taskRef === taskRef)
-    if (relevant.some(claim => claim.state === 'active')) return 'in_progress'
-    if (relevant.some(claim => claim.state === 'done')) return 'in_review'
-    return 'todo'
+    let hasDone = false
+    for (const claim of claims) {
+      if (claim.taskRef !== taskRef) continue
+      if (claim.state === 'active') return 'in_progress'
+      if (claim.state === 'done') hasDone = true
+    }
+    return hasDone ? 'in_review' : 'todo'
   }
 
   private setMemberState(request: AgentTeamAuthorizedSetMemberStateRequest, state: 'enabled' | 'suspended', options?: { readonly authorize?: () => void }): Promise<AgentTeamLedgerResult<AgentTeamDurableMemberResult>> {

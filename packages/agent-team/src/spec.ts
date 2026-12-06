@@ -129,7 +129,19 @@ const attachmentSchema = z.object({
   mediaType: z.string().min(1),
 }).strict()
 function omitUndefined<T extends Record<string, unknown>>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T
+  let hasUndefined = false
+  for (const key in value) {
+    if (Object.hasOwn(value, key) && value[key] === undefined) {
+      hasUndefined = true
+      break
+    }
+  }
+  if (!hasUndefined) return value
+  const next: Record<string, unknown> = {}
+  for (const key in value) {
+    if (Object.hasOwn(value, key) && value[key] !== undefined) next[key] = value[key]
+  }
+  return next as T
 }
 
 const messageSchema = z.object({
@@ -162,12 +174,15 @@ function stampMessage(occurredAt: string, message: StoredMessage): Omit<StoredMe
 /** Stamp every bare stored message that carries its instant inside the same operation; Thread reads resolve cross-operation instants in the ledger. */
 function stampOperationMessages(operation: z.output<typeof storedAgentTeamOperationSchema>): AgentTeamOperation {
   if (operation.kind === 'team/message-sent') {
+    if (operation.data.message.occurredAt !== undefined) return operation as AgentTeamOperation
     return { ...operation, data: { ...operation.data, message: stampMessage(operation.occurredAt, operation.data.message) } } as AgentTeamOperation
   }
   if (operation.kind === 'team/thread-replied') {
+    if (operation.data.message.occurredAt !== undefined) return operation as AgentTeamOperation
     return { ...operation, data: { ...operation.data, message: stampMessage(operation.occurredAt, operation.data.message) } } as AgentTeamOperation
   }
   if (operation.kind === 'team/thread-started') {
+    if (operation.data.anchor.occurredAt !== undefined) return operation as AgentTeamOperation
     return { ...operation, data: { ...operation.data, anchor: stampMessage(operation.occurredAt, operation.data.anchor) } } as AgentTeamOperation
   }
   return operation as AgentTeamOperation
@@ -851,14 +866,46 @@ const channelSpellingKeys: ReadonlyMap<string, string> = new Map([
 ])
 
 function projectSpellingKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(projectSpellingKeys)
+  if (Array.isArray(value)) {
+    let changed = false
+    let copy: unknown[] | undefined
+    for (let index = 0; index < value.length; index += 1) {
+      const item = value[index]
+      const next = projectSpellingKeys(item)
+      if (next !== item) {
+        if (!changed) {
+          changed = true
+          copy = value.slice(0, index)
+        }
+      }
+      if (changed) copy!.push(next)
+    }
+    return changed ? copy! : value
+  }
   if (value === null || typeof value !== 'object') return value
   const record = value as Record<string, unknown>
-  return Object.fromEntries(Object.entries(record).map(([key, entry]) => {
+  let changed = false
+  let copy: Record<string, unknown> | undefined
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue
+    const entry = record[key]
     const renamed = channelSpellingKeys.get(key)
     // An object holding both spellings keeps the Channel key, which the strict schema then rejects.
-    return [renamed === undefined || Object.hasOwn(record, renamed) ? key : renamed, projectSpellingKeys(entry)]
-  }))
+    const nextKey = renamed === undefined || Object.hasOwn(record, renamed) ? key : renamed
+    const nextEntry = projectSpellingKeys(entry)
+    if (nextKey !== key || nextEntry !== entry) {
+      if (!changed) {
+        changed = true
+        copy = {}
+        for (const priorKey in record) {
+          if (priorKey === key) break
+          if (Object.hasOwn(record, priorKey)) copy[priorKey] = record[priorKey]
+        }
+      }
+    }
+    if (changed) copy![nextKey] = nextEntry
+  }
+  return changed ? copy! : value
 }
 
 function projectSpelling(stored: unknown): unknown {

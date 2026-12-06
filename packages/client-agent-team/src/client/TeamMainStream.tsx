@@ -136,6 +136,8 @@ export function TeamMainStream({
     drafts.projectSends.changeSelection(draftKey)
     setPendingFiles(files)
   }, [drafts, draftKey])
+  const entriesRef = useRef(entries)
+  entriesRef.current = entries
   const handleReply = useCallback((messageRef: AgentTeamMessageRef | undefined): void => {
     drafts.projectSends.changeSelection(draftKey)
     setMode('main')
@@ -143,10 +145,10 @@ export function TeamMainStream({
       setReply(undefined)
       return
     }
-    const entry = findMessageEntry(entries, messageRef)
+    const entry = findMessageEntry(entriesRef.current, messageRef)
     if (entry === undefined) return
     setReply(replyFromMessage(entry, nameOf))
-  }, [drafts, draftKey, entries, nameOf])
+  }, [drafts, draftKey, nameOf])
   const handleToggleCard = useCallback((messageRef: AgentTeamMessageRef): void => {
     setOpenCard(current => current === messageRef ? undefined : messageRef)
   }, [])

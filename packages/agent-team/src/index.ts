@@ -671,7 +671,10 @@ export default class AgentTeam extends TypertRemoteService {
   private memberReminderTimer?: ReturnType<typeof setTimeout> | undefined
   private readonly memberIdle = new MemberIdleTracker()
   private reminderEvaluationTail: Promise<void> = Promise.resolve()
-  private reminderEvaluationRequested = false
+  private taskReminderEvaluationRequested = false
+  private taskReminderEvaluationActive = false
+  private memberReminderEvaluationRequested = false
+  private memberReminderEvaluationActive = false
   private readonly recovery = new RecoveryCoordinator({
     wake: memberId => { this.injectRecovery(memberId) },
     report: fact => { this.reportRecovery(fact) },
@@ -4699,23 +4702,30 @@ export default class AgentTeam extends TypertRemoteService {
   /** Coalesce event-driven checks; reminders themselves never recursively schedule another pass. */
   private scheduleTaskReminderEvaluation(): void {
     if (!this.accepting || this.ledger === undefined) return
-    this.reminderEvaluationRequested = true
+    this.taskReminderEvaluationRequested = true
+    if (this.taskReminderEvaluationActive) return
     void this.evaluateTaskReminders()
   }
 
   private evaluateTaskReminders(): Promise<void> {
+    this.taskReminderEvaluationActive = true
     this.reminderEvaluationTail = this.reminderEvaluationTail.then(async () => {
-      if (this.ledger === undefined) return
-      do {
-        this.reminderEvaluationRequested = false
-        const nowMs = Date.now()
-        const idleMs = (memberId: AgentTeamMemberId) => this.memberIdle.idleMs(memberId, nowMs)
-        const candidates = this.requireLedger().planReminders(nowMs, idleMs)
-        for (const candidate of candidates) {
-          const receipt = await this.requireLedger().raiseReminder(candidate, nowMs, idleMs)
-          if (receipt !== undefined) this.emitCommitted(receipt)
-        }
-      } while (this.reminderEvaluationRequested)
+      try {
+        if (this.ledger === undefined) return
+        do {
+          this.taskReminderEvaluationRequested = false
+          const nowMs = Date.now()
+          const idleMs = (memberId: AgentTeamMemberId) => this.memberIdle.idleMs(memberId, nowMs)
+          const candidates = this.requireLedger().planReminders(nowMs, idleMs)
+          for (const candidate of candidates) {
+            const receipt = await this.requireLedger().raiseReminder(candidate, nowMs, idleMs)
+            if (receipt !== undefined) this.emitCommitted(receipt)
+          }
+        } while (this.taskReminderEvaluationRequested)
+      } finally {
+        this.taskReminderEvaluationActive = false
+        this.taskReminderEvaluationRequested = false
+      }
     }).catch(error => {
       this.ctx.logger.warn(`agent-team: Task reminder evaluation failed: ${failureDetail(error)}`)
     })
@@ -6932,24 +6942,31 @@ export default class AgentTeam extends TypertRemoteService {
    */
   private scheduleMemberReminderEvaluation(): void {
     if (!this.accepting || this.ledger === undefined) return
-    this.reminderEvaluationRequested = true
+    this.memberReminderEvaluationRequested = true
+    if (this.memberReminderEvaluationActive) return
     void this.evaluateMemberReminders()
   }
 
   private evaluateMemberReminders(): Promise<void> {
+    this.memberReminderEvaluationActive = true
     this.reminderEvaluationTail = this.reminderEvaluationTail.then(async () => {
-      if (this.ledger === undefined) return
-      do {
-        this.reminderEvaluationRequested = false
-        const nowMs = Date.now()
-        for (const candidate of this.requireLedger().planMemberReminders(nowMs)) {
-          const receipt = await this.requireLedger().raiseMemberReminder(candidate)
-          // A baseline that moved while the write waited raises nothing; the
-          // rearmed timer brings the same occurrence back.
-          if (receipt !== undefined) this.emitCommitted(receipt)
-        }
-        this.armMemberReminderTimer(nowMs)
-      } while (this.reminderEvaluationRequested)
+      try {
+        if (this.ledger === undefined) return
+        do {
+          this.memberReminderEvaluationRequested = false
+          const nowMs = Date.now()
+          for (const candidate of this.requireLedger().planMemberReminders(nowMs)) {
+            const receipt = await this.requireLedger().raiseMemberReminder(candidate)
+            // A baseline that moved while the write waited raises nothing; the
+            // rearmed timer brings the same occurrence back.
+            if (receipt !== undefined) this.emitCommitted(receipt)
+          }
+          this.armMemberReminderTimer(nowMs)
+        } while (this.memberReminderEvaluationRequested)
+      } finally {
+        this.memberReminderEvaluationActive = false
+        this.memberReminderEvaluationRequested = false
+      }
     }).catch(error => {
       this.ctx.logger.warn(`agent-team: Member reminder evaluation failed: ${failureDetail(error)}`)
     })
