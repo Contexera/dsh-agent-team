@@ -29,7 +29,7 @@ describe('calculateTrialMetrics', () => {
     expect(calculateTrialMetrics([]).range.utcCalendarDays).toBe(0)
   })
 
-  it('counts deliveries per UTC day, Agent replies, and reminders consumed after invalidation', async () => {
+  async function createFixture() {
     const records = new Map<AgentTeamOperationId, AgentTeamOperation>()
     const table = { entries: () => records.entries(), put: async (key: AgentTeamOperationId, operation: AgentTeamOperation) => { records.set(key, operation) } } as unknown as ConstructorParameters<typeof AgentTeamLedger>[0]
     let instant = Date.parse('2026-10-24T23:59:00.000Z')
@@ -42,12 +42,19 @@ describe('calculateTrialMetrics', () => {
       member: { memberId, sessionId: SessionId('session:worker'), workspaceId, handle: 'worker', description: '', presetId: 'team-member', privateMemoryPath: '/tmp/worker', state: 'enabled', model: { provider: 'mock', model: 'mock' } }, projectRefs: [projectRef] })
     await ledger.addMember({ requestId: 'metrics:observer' as AgentTeamRequestId, actor: human, workspaceId, handle: 'observer', description: '', presetId: 'team-member',
       member: { memberId: observerId, sessionId: SessionId('session:observer'), workspaceId, handle: 'observer', description: '', presetId: 'team-member', privateMemoryPath: '/tmp/observer', state: 'enabled', model: { provider: 'mock', model: 'mock' } }, projectRefs: [projectRef] })
+    return { ledger, records, projectRef, memberId, observerId,
+      setTime: (date: string) => { instant = Date.parse(date) },
+      metrics: () => calculateTrialMetrics([...records.entries()]) }
+  }
+
+  it('counts deliveries per UTC day, Agent replies, and reminders consumed after invalidation', async () => {
+    const { ledger, records, projectRef, memberId, observerId, setTime, metrics } = await createFixture()
     await ledger.addProjectOwner({ requestId: 'metrics:owner' as AgentTeamRequestId, actor: human, workspaceId, projectRef, memberId })
     await ledger.changeAttention({ requestId: 'metrics:observer-follow' as AgentTeamRequestId, actor: actor(observerId, 'observer'), workspaceId, projectRef, action: 'follow' })
     const started = await ledger.startThread({ requestId: 'metrics:thread' as AgentTeamRequestId, actor: actor(memberId), workspaceId, projectRef, kind: 'discussion', body: 'Start' })
     const threadRef = started.value.thread!.threadRef
     await ledger.readThread({ requestId: 'metrics:read' as AgentTeamRequestId, actor: human, workspaceId, threadRef })
-    instant = Date.parse('2026-10-26T00:01:00.000Z')
+    setTime('2026-10-26T00:01:00.000Z')
     await ledger.readMainStream({ requestId: 'metrics:main-read' as AgentTeamRequestId, actor: human, workspaceId, projectRef })
     const posted = await ledger.postMainMessage({ requestId: 'metrics:main' as AgentTeamRequestId, actor: human, workspaceId, projectRef, body: '@worker hello' })
     expect(posted.committed).toBe(true)
@@ -76,9 +83,13 @@ describe('calculateTrialMetrics', () => {
     const claimed = await ledger.changeClaim({ requestId: 'metrics:claim' as AgentTeamRequestId, actor: actor(memberId), workspaceId, taskRef,
       baseRevision: read.value.thread.revision, action: 'claim', direction: 'Work' })
     if (claimed.value.kind !== 'committed') throw new Error('Claim did not commit')
+    setTime('2026-10-27T00:02:00.000Z')
     const raised = await ledger.raiseReminder({ taskRef, kind: 'stalled', recipient: memberId, baselineSequence: claimed.value.receipt.sequence },
       Date.parse(claimed.value.receipt.occurredAt) + 86400001, () => 0)
     expect(raised).toBeDefined()
+    expect(metrics().delivery.owners.byUtcDay).toContainEqual(
+      { date: '2026-10-27', memberId, immediateNotificationFacts: 1 },
+    )
     const progress = await ledger.reply({ requestId: 'metrics:progress' as AgentTeamRequestId, actor: actor(memberId), workspaceId, taskRef,
       baseRevision: claimed.value.thread.revision, body: 'Progress' })
     expect(progress.committed).toBe(true)
@@ -89,5 +100,72 @@ describe('calculateTrialMetrics', () => {
     const consumed = calculateTrialMetrics([...records.values()].map(operation => [operation.operationId, operation]))
     expect(consumed.reminders.consumedAfterInvalidation).toBe(1)
     expect(consumed.reminders.unread).toBe(0)
+  })
+
+  it('attributes Main stream posts and deliveries across grants and withdrawals', async () => {
+    const { ledger, projectRef, memberId, setTime, metrics } = await createFixture()
+    const project = { workspaceId, projectRef }
+    const exchange = async (phase: string) => {
+      await ledger.readMainStream({ ...project, requestId: `metrics:${phase}-human-read` as AgentTeamRequestId, actor: human })
+      expect((await ledger.postMainMessage({ ...project, requestId: `metrics:${phase}-mention` as AgentTeamRequestId, actor: human, body: '@worker status?' })).committed).toBe(true)
+      await ledger.readMainStream({ ...project, requestId: `metrics:${phase}-worker-read` as AgentTeamRequestId, actor: actor(memberId) })
+      expect((await ledger.postMainMessage({ ...project, requestId: `metrics:${phase}-post` as AgentTeamRequestId, actor: actor(memberId), body: 'Status update' })).committed).toBe(true)
+    }
+
+    await exchange('before')
+    setTime('2026-10-25T00:01:00.000Z')
+    expect((await ledger.addProjectOwner({ ...project, requestId: 'metrics:grant' as AgentTeamRequestId, actor: human, memberId })).committed).toBe(true)
+    await exchange('during')
+    expect(metrics().mainStream.nonOwnerPosts).toBe(1)
+    expect(metrics().delivery.owners.byUtcDay).toEqual([
+      { date: '2026-10-25', memberId, immediateNotificationFacts: 3 },
+    ])
+
+    setTime('2026-10-26T00:01:00.000Z')
+    expect((await ledger.removeProjectOwner({ ...project, requestId: 'metrics:withdraw' as AgentTeamRequestId, actor: human, memberId })).committed).toBe(true)
+    await exchange('after')
+    expect(metrics().mainStream.nonOwnerPosts).toBe(2)
+    expect(metrics().delivery.owners.byUtcDay).toEqual([
+      { date: '2026-10-25', memberId, immediateNotificationFacts: 3 },
+    ])
+  })
+
+  it('counts ordinary replies only while the recipient follows the Thread', async () => {
+    const { ledger, projectRef, memberId, metrics } = await createFixture()
+    const started = await ledger.startThread({ requestId: 'metrics:thread' as AgentTeamRequestId, actor: human, workspaceId, projectRef,
+      kind: 'discussion', body: 'Start' })
+    const threadRef = started.value.thread!.threadRef
+    const send = async (phase: string) => {
+      const read = await ledger.readThread({ requestId: `metrics:${phase}-read` as AgentTeamRequestId, actor: human, workspaceId, threadRef })
+      expect((await ledger.reply({ requestId: `metrics:${phase}-reply` as AgentTeamRequestId, actor: human, workspaceId, threadRef,
+        baseRevision: read.value.thread.revision, body: 'Ordinary reply' })).committed).toBe(true)
+    }
+
+    await send('before')
+    expect((await ledger.changeAttention({ requestId: 'metrics:follow' as AgentTeamRequestId, actor: actor(memberId), workspaceId, threadRef, action: 'follow' })).committed).toBe(true)
+    await send('during')
+    expect(metrics().delivery.allMembers.immediateNotificationFactsByMember[memberId]).toBe(1)
+
+    expect((await ledger.changeAttention({ requestId: 'metrics:unfollow' as AgentTeamRequestId, actor: actor(memberId), workspaceId, threadRef, action: 'unfollow' })).committed).toBe(true)
+    await send('after')
+    expect(metrics().delivery.allMembers.immediateNotificationFactsByMember[memberId]).toBe(1)
+  })
+
+  it('counts a reply mentioning a follower once even after the follower leaves', async () => {
+    const { ledger, projectRef, memberId, metrics } = await createFixture()
+    const started = await ledger.startThread({ requestId: 'metrics:thread' as AgentTeamRequestId, actor: human, workspaceId, projectRef,
+      kind: 'discussion', body: 'Start' })
+    const thread = { workspaceId, threadRef: started.value.thread!.threadRef }
+    const worker = { ...thread, actor: actor(memberId) }
+    expect((await ledger.changeAttention({ ...worker, requestId: 'metrics:follow' as AgentTeamRequestId, action: 'follow' })).committed).toBe(true)
+
+    const read = await ledger.readThread({ ...thread, requestId: 'metrics:read' as AgentTeamRequestId, actor: human })
+    expect((await ledger.reply({ ...thread, requestId: 'metrics:mention' as AgentTeamRequestId, actor: human,
+      baseRevision: read.value.thread.revision, body: '@worker status?' })).committed).toBe(true)
+    const preview = ledger.previewThreadRead({ ...worker, requestId: 'metrics:preview' as AgentTeamRequestId })
+    expect(preview.facts.filter(fact => fact.unread).map(fact => fact.direct)).toEqual([true])
+
+    expect((await ledger.changeAttention({ ...worker, requestId: 'metrics:unfollow' as AgentTeamRequestId, action: 'unfollow' })).committed).toBe(true)
+    expect(metrics().delivery.allMembers.immediateNotificationFactsByMember[memberId]).toBe(1)
   })
 })

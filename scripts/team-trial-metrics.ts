@@ -22,7 +22,7 @@ interface ReminderEntry {
 }
 interface MetricProjection {
   readonly ordered: readonly AgentTeamOperation[]
-  readonly tasks: Map<AgentTeamTaskRef, { readonly threadRef: AgentTeamThreadRef }>
+  readonly tasks: Map<AgentTeamTaskRef, { readonly threadRef: AgentTeamThreadRef; readonly projectRef: AgentTeamProjectRef }>
   readonly reminderMarkers: Map<string, AgentTeamReminderMarker>
   readonly attentionByThread: Map<AgentTeamThreadRef, Set<AgentTeamMemberId>>
   readonly mainAttention: Map<string, { readonly memberId: AgentTeamMemberId; readonly projectRef: AgentTeamProjectRef }>
@@ -35,17 +35,15 @@ interface MetricLedger {
 const internals = (ledger: AgentTeamLedger) => ledger as unknown as MetricLedger
 type LedgerTable = ConstructorParameters<typeof AgentTeamLedger>[0]
 interface MarkerDelta<T> { readonly added: readonly T[]; readonly removed: readonly T[] }
-interface FoldMessage { readonly projectRef?: string; readonly messageRef: string; readonly sender: AgentTeamMemberId; readonly replyToMessageRef?: string }
+interface FoldMessage { readonly projectRef?: AgentTeamProjectRef; readonly messageRef: string; readonly sender: AgentTeamMemberId; readonly replyToMessageRef?: string }
 // The fold reads the same few payload fields across many operation kinds;
 // this optional view stands in for narrowing every kind before each read.
 interface FoldData {
-  readonly projectRef?: string
-  readonly project?: { readonly projectRef: string }
-  readonly task?: { readonly projectRef: string; readonly taskRef: string }
+  readonly projectRef?: AgentTeamProjectRef
+  readonly project?: { readonly projectRef: AgentTeamProjectRef }
+  readonly task?: { readonly projectRef: AgentTeamProjectRef; readonly taskRef: string }
   readonly anchor?: FoldMessage
   readonly message?: FoldMessage
-  readonly thread?: { readonly threadRef: AgentTeamThreadRef }
-  readonly memberId?: AgentTeamMemberId
   readonly recipient?: AgentTeamMemberId
   readonly kind?: string
   readonly mentions?: readonly AgentTeamMemberId[]
@@ -122,10 +120,19 @@ export function calculateTrialMetrics(records: readonly OperationRecord[]) {
   for (const operation of operations) {
     const inTrial = operation.sequence >= baselineSequence
     const data = foldData(operation)
-    const projectRef = data.projectRef ?? data.project?.projectRef ?? data.task?.projectRef ?? data.anchor?.projectRef ?? data.message?.projectRef
+    const projectRef = operation.kind === 'team/reminder-raised'
+      ? projection.tasks.get(operation.data.taskRef)?.projectRef
+      : data.projectRef ?? data.project?.projectRef ?? data.task?.projectRef ?? data.anchor?.projectRef ?? data.message?.projectRef
     const actor = operation.actor.kind === 'host' ? undefined : operation.actor.memberId
-    const owners = new Set(projectRef === undefined ? [] : ledger.projectOwnerIds(projectRef as AgentTeamProjectRef))
-    if (inTrial && operation.kind === 'team/project-owner-added' && data.memberId !== undefined && data.memberId !== HUMAN && !dailyByMember.has(data.memberId)) dailyByMember.set(data.memberId, new Map())
+    const owners = new Set(projectRef === undefined ? [] : projectionLedger.projectOwnerIds(projectRef))
+    // Ownership changes take effect for their own notification; ordinary delivery still uses prior Attention.
+    if (operation.kind === 'team/project-owner-added') {
+      const { memberId } = operation.data
+      owners.add(memberId)
+      if (inTrial && memberId !== HUMAN && !dailyByMember.has(memberId)) dailyByMember.set(memberId, new Map())
+    } else if (operation.kind === 'team/project-owner-removed') {
+      owners.delete(operation.data.memberId)
+    }
     if (inTrial && operation.kind === 'team/reminder-raised') {
       const marker = data.inbox!.reminderMarkers!.added[0]!
       notify(marker.memberId, operation, owners)
@@ -143,8 +150,9 @@ export function calculateTrialMetrics(records: readonly OperationRecord[]) {
         for (const memberId of followers) if (memberId !== actor) notify(memberId, operation, owners)
       }
       if (operation.kind === 'team/thread-replied') {
-        for (const memberId of internals(ledger).state.attentionByThread.get(data.thread!.threadRef) ?? []) {
-          if (memberId === actor) continue
+        const directRecipients = new Set(operation.data.inbox.directMarkers.added.map(marker => marker.memberId))
+        for (const memberId of projection.attentionByThread.get(operation.data.thread.threadRef) ?? []) {
+          if (memberId === actor || directRecipients.has(memberId)) continue
           notify(memberId, operation, owners)
         }
       }

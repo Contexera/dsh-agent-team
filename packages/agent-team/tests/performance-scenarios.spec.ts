@@ -109,4 +109,38 @@ describe('performance scenario contracts', () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+
+  it('keeps warmups out of samples.jsonl and writes the shared sample fields in schema order', async () => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', script], {
+      cwd: root, encoding: 'utf8', timeout: 30_000,
+      env: { ...process.env, DSH_BENCH_TEAM: '1', DSH_BENCH_SAMPLES: '2', DSH_BENCH_WARMUPS: '1', DSH_BENCH_SCENARIOS: 'session-fold', DSH_BENCH_SESSION_EVENTS: '20' },
+    })
+    expect(result.status, result.stderr).toBe(0)
+    const summary = JSON.parse(result.stdout)
+    const directory = resolve(summary.outputRoot)
+    try {
+      expect(summary).toMatchObject({ sampleCount: 2, warmupsPerScenario: 1, scenarios: ['session-fold'] })
+      const samples = (await readFile(join(directory, 'samples.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+      expect(samples.map(sample => [sample.sample, sample.phase])).toEqual([[1, 'measure'], [2, 'measure']])
+      expect(Object.keys(samples[0])).toEqual(['runId', 'scenario', 'sample', 'phase', 'startedAt', 'teamCommit', 'harnessCommit', 'node', 'workload', 'stages', 'ids', 'counters'])
+      expect(samples[0]).toMatchObject({ runId: summary.runId, scenario: 'session-fold', teamCommit: summary.commits.team, node: process.version })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    [{ DSH_BENCH_SAMPLES: '0' }, 'DSH_BENCH_SAMPLES must be a positive integer'],
+    [{ DSH_BENCH_WARMUPS: '-1' }, 'DSH_BENCH_WARMUPS must be a non-negative integer'],
+    [{ DSH_BENCH_MEMBERS: '1.5' }, 'DSH_BENCH_MEMBERS must be an integer >= 2'],
+    [{ DSH_BENCH_SESSION_COMPRESSION: 'gzip' }, 'DSH_BENCH_SESSION_COMPRESSION must be zstd or none'],
+    [{ DSH_BENCH_SCENARIOS: 'session-fold,host-bot' }, 'Unknown DSH_BENCH_SCENARIOS entry: host-bot'],
+  ])('rejects an invalid setting before any run starts: %o', (settings, message) => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', script], {
+      cwd: root, encoding: 'utf8', timeout: 30_000, env: { ...process.env, DSH_BENCH_TEAM: '1', ...settings },
+    })
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain(message)
+    expect(result.stdout).toBe('')
+  })
 })
