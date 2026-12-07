@@ -22,6 +22,8 @@ if (positional.length !== 2 || (maxRegression !== undefined && (!Number.isFinite
   process.exit(2)
 }
 
+const percentiles = ['p50', 'p95', 'p99']
+
 async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'))
 }
@@ -50,30 +52,26 @@ function metricRows(beforeEntries, afterEntries) {
   const missingInAfter = []
   const missingInBefore = []
   const invalidMetrics = []
-  const validMetric = (metric) => metric !== undefined
-    && metric.count > 0
-    && ['p50', 'p95', 'p99'].every(percentile => typeof metric[percentile] === 'number' && Number.isFinite(metric[percentile]))
+  const validMetric = (metric) => metric.count > 0
+    && percentiles.every(percentile => typeof metric[percentile] === 'number' && Number.isFinite(metric[percentile]))
   for (const [key, beforeSummary] of before) {
     const afterSummary = after.get(key)
     if (afterSummary === undefined) continue
     const metrics = new Set([...Object.keys(beforeSummary.metrics ?? {}), ...Object.keys(afterSummary.metrics ?? {})])
     for (const metric of metrics) {
-      const inBefore = beforeSummary.metrics?.[metric] !== undefined
-      const inAfter = afterSummary.metrics?.[metric] !== undefined
-      if (inBefore && !inAfter) missingInAfter.push({ key, metric })
-      if (!inBefore && inAfter) missingInBefore.push({ key, metric })
-    }
-    for (const metric of metrics) {
       const beforeMetric = beforeSummary.metrics?.[metric]
       const afterMetric = afterSummary.metrics?.[metric]
+      if (afterMetric === undefined) missingInAfter.push({ key, metric })
+      if (beforeMetric === undefined) missingInBefore.push({ key, metric })
       if (beforeMetric !== undefined && !validMetric(beforeMetric)) invalidMetrics.push({ key, metric, side: 'before', reason: 'no valid measured percentiles' })
       if (afterMetric !== undefined && !validMetric(afterMetric)) invalidMetrics.push({ key, metric, side: 'after', reason: 'no valid measured percentiles' })
-      for (const percentile of ['p50', 'p95', 'p99']) {
-        const beforeValue = beforeSummary.metrics?.[metric]?.[percentile]
-        const afterValue = afterSummary.metrics?.[metric]?.[percentile]
+      for (const percentile of percentiles) {
+        const beforeValue = beforeMetric?.[percentile]
+        const afterValue = afterMetric?.[percentile]
         if (typeof beforeValue !== 'number' || typeof afterValue !== 'number') continue
         const deltaMs = afterValue - beforeValue
         const deltaPercent = beforeValue === 0 ? null : (deltaMs / beforeValue) * 100
+        // A percentage of a zero baseline is undefined, so any growth from zero is flagged on its own.
         rows.push({ key, metric, percentile, before: beforeValue, after: afterValue, deltaMs, deltaPercent,
           zeroBaselineIncrease: beforeValue === 0 && afterValue > 0 })
       }
