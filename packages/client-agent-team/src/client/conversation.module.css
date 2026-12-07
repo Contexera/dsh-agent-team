@@ -169,8 +169,8 @@
 }
 /* One shape wherever a whole surface has nothing to show yet: a loading read, an empty result, a failure that replaced the
    projection. It centres in the free space it stands in, and it has to do that in both container families the surfaces use — a
-   flex column (the reading surfaces, where an auto margin has vertical authority) and a plain block scroll box (the board and
-   the discussion panel, where the vertical half of `margin: auto` resolves to zero and the state would sit against the top edge
+   flex column (the reading surfaces, where an auto margin has vertical authority) and a plain block scroll box (the board,
+   where the vertical half of `margin: auto` resolves to zero and the state would sit against the top edge
    instead of in the middle). Taking the free space itself is what makes the block family centre: `min-height: 100%` fills the
    scroll box, and the column's own centring then does the placing. `box-sizing: border-box` keeps that 100% from adding this
    rule's padding on top of it and opening a scrollbar; where the parent's height is indefinite the percentage resolves to auto

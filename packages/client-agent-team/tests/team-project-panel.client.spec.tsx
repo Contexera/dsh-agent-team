@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, waitFor, within } from '@testing-library/react'
 import { usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { runtimeWithTeam } from './harness.tsx'
@@ -17,6 +17,33 @@ async function seedPanel() {
 }
 
 describe('Team Project discussion panel', () => {
+  it('keeps the loaded messages inside the observed timeline content', async () => {
+    const b = await seedPanel()
+    const original = b.readThread.getMockImplementation()!
+    const release = Promise.withResolvers<void>()
+    b.readThread.mockImplementationOnce(async request => {
+      await release.promise
+      return original(request)
+    })
+    const observe = vi.spyOn(ResizeObserver.prototype, 'observe')
+    try {
+      fireEvent.click(await b.view.findByRole('button', { name: /^打开讨论：/ }))
+      const panel = await b.view.findByRole('complementary', { name: '讨论' })
+      const timeline = within(panel).getByRole('region', { name: '消息时间线' })
+      const loading = within(timeline).getByText('正在加载 Thread…')
+      const observedContent = timeline.firstElementChild!
+      expect(observe).toHaveBeenCalledWith(observedContent)
+      expect(observedContent.contains(loading)).toBe(true)
+
+      release.resolve()
+      const message = await within(timeline).findByText('帮我看看这个方案')
+      expect(observedContent.contains(message)).toBe(true)
+    } finally {
+      release.resolve()
+      observe.mockRestore()
+    }
+  })
+
   it('opens a taskless Thread in the side panel instead of the Thread page', async () => {
     const b = await seedPanel()
     fireEvent.click(await b.view.findByRole('button', { name: /^打开讨论：/ }))
