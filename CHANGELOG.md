@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format foll
 - Keep the expanded finished column on the Project board when an earlier refresh returns a shorter page.
 - A Human avatar whose stored metadata is corrupt is reported as having invalid metadata instead of a raw JSON parse or property-access error.
 - Upgrading from a pre-rename Host row also carries its Worker, webhook, sidebar order and extra tool grant settings; before, only the name, avatar, wake recycle and Member compaction settings were saved, so a Worker that had been enabled came back off.
+- Trial metrics use the Project owners and Thread followers at the time of each event and include task reminders in owners' daily totals.
 
 ## [0.2.9] - 2026-11-22
 

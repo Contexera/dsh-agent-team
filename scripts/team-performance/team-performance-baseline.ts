@@ -59,23 +59,32 @@ const harnessRoot = harnessDir
 const execFile = promisify(execFileCallback)
 const workspaceId = WorkspaceId('workspace:fixture')
 const requestId = (value: string): AgentTeamRequestId => value as AgentTeamRequestId
-const samplesPerScenario = Number(process.env.DSH_BENCH_SAMPLES ?? 3)
-const warmupsPerScenario = Number(process.env.DSH_BENCH_WARMUPS ?? 1)
-if (!Number.isInteger(samplesPerScenario) || samplesPerScenario < 1) throw new Error('DSH_BENCH_SAMPLES must be a positive integer')
-if (!Number.isInteger(warmupsPerScenario) || warmupsPerScenario < 0) throw new Error('DSH_BENCH_WARMUPS must be a non-negative integer')
-const followerCount = Number(process.env.DSH_BENCH_FOLLOWERS ?? 1)
-const threadCount = Number(process.env.DSH_BENCH_THREADS ?? 1)
-const sessionEventCount = Number(process.env.DSH_BENCH_SESSION_EVENTS ?? 10_000)
+// Every knob is validated before any timing starts, so a typo fails the run instead of skewing it.
+function integerSetting(name: string, fallback: number, min: number): number {
+  const value = Number(process.env[name] ?? fallback)
+  const rule = min === 0 ? 'a non-negative integer' : min === 1 ? 'a positive integer' : `an integer >= ${min}`
+  if (!Number.isInteger(value) || value < min) throw new Error(`${name} must be ${rule}`)
+  return value
+}
+const samplesPerScenario = integerSetting('DSH_BENCH_SAMPLES', 3, 1)
+const warmupsPerScenario = integerSetting('DSH_BENCH_WARMUPS', 1, 0)
+const followerCount = integerSetting('DSH_BENCH_FOLLOWERS', 1, 1)
+const threadCount = integerSetting('DSH_BENCH_THREADS', 1, 1)
+const sessionEventCount = integerSetting('DSH_BENCH_SESSION_EVENTS', 10_000, 2)
 const sessionCompression = process.env.DSH_BENCH_SESSION_COMPRESSION ?? 'zstd'
-const memberCount = Number(process.env.DSH_BENCH_MEMBERS ?? 8)
-if (!Number.isInteger(followerCount) || followerCount < 1) throw new Error('DSH_BENCH_FOLLOWERS must be a positive integer')
-if (!Number.isInteger(threadCount) || threadCount < 1) throw new Error('DSH_BENCH_THREADS must be a positive integer')
-if (!Number.isInteger(sessionEventCount) || sessionEventCount < 2) throw new Error('DSH_BENCH_SESSION_EVENTS must be an integer >= 2')
 if (sessionCompression !== 'zstd' && sessionCompression !== 'none') throw new Error('DSH_BENCH_SESSION_COMPRESSION must be zstd or none')
-if (!Number.isInteger(memberCount) || memberCount < 2) throw new Error('DSH_BENCH_MEMBERS must be an integer >= 2')
-const requestedScenarios = (process.env.DSH_BENCH_SCENARIOS ?? 'bundle-size,host-boot,member-activation,member-activation-batch,member-resume,tool-call,tool-read-sweep,thread-read-reply,notification-retry,tool-write,collaboration-fanout,collaboration-agent-turn,session-fold,session-replay-jsonl,ledger-read-memory,ledger-replay-sqlite').split(',').map(value => value.trim()).filter(Boolean)
-const supportedScenarios = new Set(['bundle-size', 'host-boot', 'member-activation', 'member-activation-batch', 'member-resume', 'tool-call', 'tool-read-sweep', 'thread-read-reply', 'notification-retry', 'tool-write', 'collaboration-fanout', 'collaboration-agent-turn', 'session-fold', 'session-replay-jsonl', 'ledger-read-memory', 'ledger-replay-sqlite'])
-for (const scenario of requestedScenarios) if (!supportedScenarios.has(scenario)) throw new Error(`Unknown DSH_BENCH_SCENARIOS entry: ${scenario}`)
+const memberCount = integerSetting('DSH_BENCH_MEMBERS', 8, 2)
+const scenarios = ['bundle-size', 'host-boot', 'member-activation', 'member-activation-batch', 'member-resume', 'tool-call', 'tool-read-sweep',
+  'thread-read-reply', 'notification-retry', 'tool-write', 'collaboration-fanout', 'collaboration-agent-turn', 'session-fold',
+  'session-replay-jsonl', 'ledger-read-memory', 'ledger-replay-sqlite'] as const
+type Scenario = typeof scenarios[number]
+const isScenario = (value: string): value is Scenario => (scenarios as readonly string[]).includes(value)
+const requestedScenarios = (process.env.DSH_BENCH_SCENARIOS ?? scenarios.join(','))
+  .split(',').map(value => value.trim()).filter(Boolean)
+  .map(scenario => {
+    if (!isScenario(scenario)) throw new Error(`Unknown DSH_BENCH_SCENARIOS entry: ${scenario}`)
+    return scenario
+  })
 const runId = `${new Date().toISOString().replaceAll(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`
 const outputRoot = resolve(root, 'artifacts/team-perf/runs', runId)
 
@@ -154,6 +163,9 @@ interface Sample {
   readonly counters: Record<string, number>
 }
 
+/** What a scenario measures; `run` in `main` adds the run, phase and commit fields every sample shares. */
+type SampleBody = Pick<Sample, 'workload' | 'stages' | 'ids' | 'counters'>
+
 function now(): number {
   return performance.now()
 }
@@ -210,8 +222,7 @@ async function mount(registerDefaultMock = false) {
   return { ...host, dispose: async () => { await Promise.all(cleanups.splice(0).map(cleanup => cleanup())) } }
 }
 
-async function bundleSizeSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function bundleSizeSample(sample: number): Promise<SampleBody> {
   const bundlePath = join(root, 'packages/client-agent-team/lib/client.js')
   const begin = now()
   const bundle = await readFile(bundlePath).catch(error => {
@@ -220,15 +231,12 @@ async function bundleSizeSample(sample: number, commits: { team: string; harness
   const gzipBytes = gzipSync(bundle).byteLength
   const brotliBytes = brotliCompressSync(bundle).byteLength
   const measureMs = elapsed(begin)
-  return { runId, scenario: 'bundle-size', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-    teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
-    workload: { asset: 'packages/client-agent-team/lib/client.js', metric: 'asset-size', offlineCompression: 'gzip+brotli' },
+  return { workload: { asset: 'packages/client-agent-team/lib/client.js', metric: 'asset-size', offlineCompression: 'gzip+brotli' },
     stages: { bundleCompressionMs: measureMs }, ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null },
     counters: { rawBytes: bundle.byteLength, gzipBytes, brotliBytes } }
 }
 
-async function bootSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function bootSample(sample: number): Promise<SampleBody> {
   const begin = now()
   const child = fork(fileURLToPath(import.meta.url), ['--boot-child'], { execArgv: ['--import', 'tsx'], stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
   const result = await new Promise<{ stages: Record<string, number>; counters: Record<string, number> }>((resolveResult, reject) => {
@@ -251,9 +259,7 @@ async function bootSample(sample: number, commits: { team: string; harness: stri
       else resolveResult(report)
     })
   })
-  return { runId, scenario: 'host-boot', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-    teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
-    workload: { memberCount: 2, mode: 'fresh-node-process-and-populated-host-remount', schema: 2 },
+  return { workload: { memberCount: 2, mode: 'fresh-node-process-and-populated-host-remount', schema: 2 },
     stages: result.stages, ids: {}, counters: result.counters }
 }
 
@@ -302,16 +308,13 @@ async function coldBootChild(): Promise<void> {
   }
 }
 
-async function memberActivationSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function memberActivationSample(sample: number): Promise<SampleBody> {
   const host = await mount(true)
   try {
     const begin = now()
     const member = await addMember(host.ctx, `baseline-activation-${sample}`)
     const activationMs = elapsed(begin)
     return {
-      runId, scenario: 'member-activation', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
       workload: { memberCount: 1, previousSession: false, model: 'mock', activation: 'new-member' },
       stages: { memberActivationMs: activationMs },
       ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null, agentSessionId: member.agent.id },
@@ -322,8 +325,7 @@ async function memberActivationSample(sample: number, commits: { team: string; h
   }
 }
 
-async function memberActivationBatchSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function memberActivationBatchSample(sample: number): Promise<SampleBody> {
   const sequentialHost = await mount(true)
   const sequentialDurations: number[] = []
   let sequentialBatchMs = 0
@@ -350,8 +352,6 @@ async function memberActivationBatchSample(sample: number, commits: { team: stri
     }))
     concurrentBatchMs = elapsed(begin)
     return {
-      runId, scenario: 'member-activation-batch', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
       workload: { memberCount, sequential: true, concurrent: true, model: 'mock', activation: 'new-member' },
       stages: { sequentialBatchMs, concurrentBatchMs, sequentialPerMemberP95Ms: percentile(sequentialDurations, 0.95), concurrentPerMemberP95Ms: percentile(concurrentDurations, 0.95) },
       ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null },
@@ -371,8 +371,7 @@ async function addMember(ctx: Context, handle: string, projectRef?: AgentTeamPro
   return { memberId: result.status.member.memberId, actor: { kind: 'member', memberId: result.status.member.memberId, handle }, agent }
 }
 
-async function memberResumeSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function memberResumeSample(sample: number): Promise<SampleBody> {
   const host = await mount(true)
   try {
     const member = await addMember(host.ctx, `baseline-resume-${sample}`)
@@ -384,8 +383,6 @@ async function memberResumeSample(sample: number, commits: { team: string; harne
       throw new Error(`Member ${member.memberId} did not produce a live Agent after resume`)
     }
     return {
-      runId, scenario: 'member-resume', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
       workload: { memberCount: 1, previousSession: true, model: 'mock', activation: 'resume-member' },
       stages: { memberResumeMs: resumeMs },
       ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null, agentSessionId: resumed.status.member.sessionId },
@@ -396,8 +393,7 @@ async function memberResumeSample(sample: number, commits: { team: string; harne
   }
 }
 
-async function toolSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function toolSample(sample: number): Promise<SampleBody> {
   const host = await mount()
   const adapter = new EmptyAdapter()
   const releaseAdapter = host.ctx.llm.registerAdapter(['mock'], adapter)
@@ -415,8 +411,7 @@ async function toolSample(sample: number, commits: { team: string; harness: stri
     const total = elapsed(begin)
     if (result.isError) throw new Error(`team_view baseline failed: ${JSON.stringify(result)}`)
     return {
-      runId, scenario: 'tool-call', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt: startedAt, teamCommit: commits.team, harnessCommit: commits.harness,
-      node: process.version, workload: { tool: 'team_view', memberCount: 1, action: 'read' },
+      workload: { tool: 'team_view', memberCount: 1, action: 'read' },
       stages: { toolTotalMs: total, hostViewMs, clientMs: null }, ids: { requestId: null, operationId: null, noticeMessageId: null, callId: `baseline-view-${sample}`, turnId: null, agentSessionId: member.agent.id }, counters: { resultBytes: Buffer.byteLength(JSON.stringify(result)) },
     }
   } finally {
@@ -425,8 +420,7 @@ async function toolSample(sample: number, commits: { team: string; harness: stri
   }
 }
 
-async function toolReadSweepSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function toolReadSweepSample(sample: number): Promise<SampleBody> {
   const host = await mount()
   const adapter = new EmptyAdapter()
   const releaseAdapter = host.ctx.llm.registerAdapter(['mock'], adapter)
@@ -457,9 +451,7 @@ async function toolReadSweepSample(sample: number, commits: { team: string; harn
       if (result.isError) throw new Error(`${call.name} baseline failed: ${JSON.stringify(result)}`)
       counters[`${call.name}ResultBytes`] = Buffer.byteLength(JSON.stringify(result))
     }
-    return { runId, scenario: 'tool-read-sweep', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
-      workload: { tools: calls.map(call => call.name), memberCount: 2, action: 'read' },
+    return { workload: { tools: calls.map(call => call.name), memberCount: 2, action: 'read' },
       stages: { toolSweepMs: elapsed(begin), ...stages }, ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null, agentSessionId: member.agent.id }, counters }
   } finally {
     releaseAdapter()
@@ -467,8 +459,7 @@ async function toolReadSweepSample(sample: number, commits: { team: string; harn
   }
 }
 
-async function threadReadReplySample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function threadReadReplySample(sample: number): Promise<SampleBody> {
   const host = await mount()
   const adapter = new EmptyAdapter()
   const releaseAdapter = host.ctx.llm.registerAdapter(['mock'], adapter)
@@ -491,8 +482,6 @@ async function threadReadReplySample(sample: number, commits: { team: string; ha
     const threadReplyMs = elapsed(replyBegin)
     if (reply.isError) throw new Error(`team_message reply baseline failed: ${JSON.stringify(reply)}`)
     return {
-      runId, scenario: 'thread-read-reply', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
       workload: { tools: ['team_thread', 'team_message'], actions: ['read', 'reply'], memberCount: 1, threadCount: 1 },
       stages: { threadReadMs, threadReplyMs, readReplyMs: threadReadMs + threadReplyMs, clientMs: null },
       ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null, readCallId: `baseline-thread-read-${sample}`,
@@ -513,8 +502,7 @@ async function waitForCallCount(calls: readonly unknown[], expected: number): Pr
   }
 }
 
-async function notificationRetrySample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function notificationRetrySample(sample: number): Promise<SampleBody> {
   const host = await mount(true)
   try {
     const project = await host.ctx.agentTeam.createProject({ requestId: requestId(`baseline:notification-retry-project:${sample}`), workspaceId,
@@ -547,8 +535,6 @@ async function notificationRetrySample(sample: number, commits: { team: string; 
     await waitForCallCount(calls, 2)
     const retryDeliveryMs = elapsed(retryBegin)
     return {
-      runId, scenario: 'notification-retry', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
       workload: { memberCount: 1, firstDelivery: 'forced-failure', retryTrigger: 'reply', deliveryMode: 'synchronous-host' },
       stages: { firstCommitMs, firstDeliveryMs, retryDeliveryMs, clientMs: null },
       ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null, agentSessionId: member.agent.id },
@@ -559,8 +545,7 @@ async function notificationRetrySample(sample: number, commits: { team: string; 
   }
 }
 
-async function toolWriteSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function toolWriteSample(sample: number): Promise<SampleBody> {
   const host = await mount()
   const adapter = new EmptyAdapter()
   const releaseAdapter = host.ctx.llm.registerAdapter(['mock'], adapter)
@@ -591,8 +576,6 @@ async function toolWriteSample(sample: number, commits: { team: string; harness:
     const taskTotal = elapsed(taskBegin)
     if (taskResult.isError) throw new Error(`team_message task start baseline failed: ${JSON.stringify(taskResult)}`)
     return {
-      runId, scenario: 'tool-write', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
       workload: { tools: ['team_message', 'team_dm'], actions: ['post', 'send', 'start-task'], memberCount: 2, deliveryTargets: 1 },
       stages: { toolTotalMs: total, hostPostMs, teamDmMs: dmTotal, taskStartMs: taskTotal, clientMs: null },
       ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null, callId: `baseline-write-${sample}`, dmCallId: `baseline-dm-${sample}`, taskCallId: `baseline-task-${sample}`, agentSessionId: member.agent.id },
@@ -617,8 +600,7 @@ async function waitForAgentIdle(ctx: any, agent: any): Promise<void> {
   })
 }
 
-async function collaborationAgentTurnSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function collaborationAgentTurnSample(sample: number): Promise<SampleBody> {
   const host = await mount()
   const adapter = new CollaborationAdapter(sample)
   const releaseAdapter = host.ctx.llm.registerAdapter(['mock'], adapter)
@@ -722,9 +704,7 @@ async function collaborationAgentTurnSample(sample: number, commits: { team: str
     counters.modelRequests = adapter.requests.length
     if (counters.reads !== 2 || counters.replies !== 2 || counters.modelRequests !== 6) throw new Error(`Unexpected collaboration counts: ${JSON.stringify(counters)}`)
     team.validateLedger()
-    return { runId, scenario: 'collaboration-agent-turn', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
-      workload: { receiver: receiver.memberId, sender: sender.memberId, model: 'mock', response: 'team-tool-read-reply', schema: 2, warmMode: 'same-agent-same-host' },
+    return { workload: { receiver: receiver.memberId, sender: sender.memberId, model: 'mock', response: 'team-tool-read-reply', schema: 2, warmMode: 'same-agent-same-host' },
       stages, ids, counters }
   } finally {
     releaseAdapter()
@@ -732,8 +712,7 @@ async function collaborationAgentTurnSample(sample: number, commits: { team: str
   }
 }
 
-async function collaborationSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function collaborationSample(sample: number): Promise<SampleBody> {
   const host = await mount()
   const adapter = new CollaborationAdapter(sample)
   const releaseAdapter = host.ctx.llm.registerAdapter(['mock'], adapter)
@@ -794,21 +773,15 @@ async function collaborationSample(sample: number, commits: { team: string; harn
       deliveryPlan: host.ctx.agentTeam['inboxDeliveryPlan'].bind(host.ctx.agentTeam),
       notificationText: host.ctx.agentTeam['notificationText'].bind(host.ctx.agentTeam),
     }
-    ledger.notificationFacts = (...args: unknown[]) => {
-      counts.notificationFacts += 1
-      const begin = now()
-      try { return original.notificationFacts(...args) } finally { timings.notificationFactsMs += elapsed(begin) }
-    }
-    ledger.mainNotificationFacts = (...args: unknown[]) => {
-      counts.mainNotificationFacts += 1
-      const begin = now()
-      try { return original.mainNotificationFacts(...args) } finally { timings.mainNotificationFactsMs += elapsed(begin) }
-    }
-    ledger.mainUnreadFrom = (...args: unknown[]) => {
-      counts.mainUnreadFrom += 1
-      const begin = now()
-      try { return original.mainUnreadFrom(...args) } finally { timings.mainUnreadFromMs += elapsed(begin) }
-    }
+    const counted = <Args extends unknown[], Result>(call: (...args: Args) => Result, count: keyof typeof counts, timing: keyof typeof timings) =>
+      (...args: Args): Result => {
+        counts[count] += 1
+        const begin = now()
+        try { return call(...args) } finally { timings[timing] += elapsed(begin) }
+      }
+    ledger.notificationFacts = counted(original.notificationFacts, 'notificationFacts', 'notificationFactsMs')
+    ledger.mainNotificationFacts = counted(original.mainNotificationFacts, 'mainNotificationFacts', 'mainNotificationFactsMs')
+    ledger.mainUnreadFrom = counted(original.mainUnreadFrom, 'mainUnreadFrom', 'mainUnreadFromMs')
     host.ctx.agentTeam['inboxDeliveryPlan'] = (...args: Parameters<typeof original.deliveryPlan>) => {
       counts.deliveryPlans += 1
       if (insideNotificationText) counts.deliveryPlansDuringText += 1
@@ -844,8 +817,7 @@ async function collaborationSample(sample: number, commits: { team: string; harn
     if (reply.kind !== 'committed') throw new Error(`baseline reply did not commit: ${reply.kind}`)
     if (notificationDispatches !== expectedDispatches) throw new Error('Unexpected notification dispatch count')
     return {
-      runId, scenario: 'collaboration-fanout', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt: startedAt, teamCommit: commits.team, harnessCommit: commits.harness,
-      node: process.version, workload: { sender: sender.memberId, receiver: receiver.memberId, followerCount, threadCount, factsPerThread: 1, schema: 2 },
+      workload: { sender: sender.memberId, receiver: receiver.memberId, followerCount, threadCount, factsPerThread: 1, schema: 2 },
       stages: { replyCommitAndFanoutMs: total, notificationDrainMs, triggerToDispatchCompleteMs: elapsed(begin), ledgerReplyMs, ledgerQueueWaitMs: ledgerQueue.timings.queueWaitMs,
         ledgerQueueOperationMs: ledgerQueue.timings.operationMs, fanoutDispatchMs, eventLoopLagMs, ...timings, sessionAgentMs: null, clientMs: null },
       ids: { requestId: reply.receipt.requestId, operationId: reply.receipt.operationId, noticeMessageId: null, turnId: null, agentSessionId: receiver.agent.id },
@@ -865,8 +837,7 @@ function benchSessionEvents(count: number): BenchSessionEvent[] {
     : { seq: index, type: 'turn/end', time: index, data: { turn: Math.floor(index / 2) + 1, reason: { kind: 'completed' as const } } })
 }
 
-async function sessionFoldSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function sessionFoldSample(sample: number): Promise<SampleBody> {
   const events = benchSessionEvents(sessionEventCount)
   const countFold: SessionEventFold<number, BenchSessionEvent> = { start: 0, step: count => count + 1 }
   const coldBegin = now()
@@ -885,8 +856,6 @@ async function sessionFoldSample(sample: number, commits: { team: string; harnes
     throw new Error(`session fold benchmark produced an incomplete result: cursor=${incremental.value}, projectionTurn=${projection.lastTurn}`)
   }
   return {
-    runId, scenario: 'session-fold', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-    teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
     workload: { backend: 'in-memory synthetic events', eventCount: events.length, incrementalPrefixRatio: prefixLength / events.length, model: 'none' },
     stages: { sessionCursorColdMs, sessionCursorIncrementalMs, teamProjectionColdMs },
     ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null },
@@ -894,8 +863,7 @@ async function sessionFoldSample(sample: number, commits: { team: string; harnes
   }
 }
 
-async function sessionReplayJsonlSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function sessionReplayJsonlSample(sample: number): Promise<SampleBody> {
   const directory = await mkdtemp(join(root, 'artifacts/team-perf/session-'))
   const events = benchSessionEvents(sessionEventCount)
   const sessionId = SessionId(`benchmark-session-${sample}`)
@@ -924,8 +892,6 @@ async function sessionReplayJsonlSample(sample: number, commits: { team: string;
     await reader.close()
     if (loaded.events.length !== events.length) throw new Error(`JSONL Session replay returned ${loaded.events.length} events, expected ${events.length}`)
     return {
-      runId, scenario: 'session-replay-jsonl', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
       workload: { backend: `jsonl-${sessionCompression}`, eventCount: events.length, model: 'none' },
       stages: { sessionWriteMs: writeMs, sessionReadMs: readMs, sessionTotalMs: writeMs + readMs },
       ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null },
@@ -998,17 +964,14 @@ function readLedgerWorkload(workload: LedgerWorkload): { readonly stages: Record
     notificationThreads: notificationFacts.length, inboxItems: inbox.items.length, unreadForCalls, operationCount: workload.operationCount } }
 }
 
-async function ledgerReadMemorySample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function ledgerReadMemorySample(sample: number): Promise<SampleBody> {
   const test = await harness({ registerCleanup: () => {} })
   try {
     const seeded = await seedLedger(ledgerAtBoot(test), sample)
     const begin = now()
     const read = readLedgerWorkload(seeded)
     const readMs = elapsed(begin)
-    return { runId, scenario: 'ledger-read-memory', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
-      workload: { backend: 'memory', threadCount, notificationLimit: 100, operationCount: seeded.operationCount },
+    return { workload: { backend: 'memory', threadCount, notificationLimit: 100, operationCount: seeded.operationCount },
       stages: { ledgerReadMs: readMs, ...read.stages }, ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null }, counters: read.counters }
   } finally {
     await test.fiber.dispose()
@@ -1016,8 +979,7 @@ async function ledgerReadMemorySample(sample: number, commits: { team: string; h
   }
 }
 
-async function ledgerReplaySqliteSample(sample: number, commits: { team: string; harness: string }): Promise<Sample> {
-  const startedAt = new Date().toISOString()
+async function ledgerReplaySqliteSample(sample: number): Promise<SampleBody> {
   const directory = await mkdtemp(join(root, 'artifacts/team-perf-sqlite-'))
   const path = join(directory, 'agent-team.sqlite')
   let first: Awaited<ReturnType<typeof sqliteHarness>> | undefined
@@ -1040,9 +1002,7 @@ async function ledgerReplaySqliteSample(sample: number, commits: { team: string;
     const readBegin = now()
     const read = readLedgerWorkload({ ...seeded, ledger: replayed })
     const readMs = elapsed(readBegin)
-    return { runId, scenario: 'ledger-replay-sqlite', sample, phase: sample === 0 ? 'warmup' : 'measure', startedAt,
-      teamCommit: commits.team, harnessCommit: commits.harness, node: process.version,
-      workload: { backend: 'sqlite', threadCount, notificationLimit: 100, operationCount: seeded.operationCount },
+    return { workload: { backend: 'sqlite', threadCount, notificationLimit: 100, operationCount: seeded.operationCount },
       stages: { sqliteReplayMs: replayMs, sqliteHostBootMs, ledgerConstructorReplayMs, ledgerValidateMs, ledgerReadMs: readMs, ...read.stages }, ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null }, counters: read.counters }
   } finally {
     for (const test of [second, first]) if (test !== undefined) {
@@ -1092,19 +1052,20 @@ async function main(): Promise<void> {
   await writeFile(join(outputRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   const samplesPath = join(outputRoot, 'samples.jsonl')
   const samples: Sample[] = []
-  const runners: Record<string, (sample: number, commits: { team: string; harness: string }) => Promise<Sample>> = {
+  const runners: Record<Scenario, (sample: number) => Promise<SampleBody>> = {
     'bundle-size': bundleSizeSample, 'host-boot': bootSample, 'member-activation': memberActivationSample, 'member-activation-batch': memberActivationBatchSample, 'member-resume': memberResumeSample, 'tool-call': toolSample, 'tool-read-sweep': toolReadSweepSample, 'thread-read-reply': threadReadReplySample, 'notification-retry': notificationRetrySample,
     'tool-write': toolWriteSample,
     'collaboration-fanout': collaborationSample, 'collaboration-agent-turn': collaborationAgentTurnSample, 'session-fold': sessionFoldSample, 'session-replay-jsonl': sessionReplayJsonlSample,
     'ledger-read-memory': ledgerReadMemorySample, 'ledger-replay-sqlite': ledgerReplaySqliteSample,
   }
-  const run = async (scenario: string, sample: number, phase: 'warmup' | 'measure') => {
-    const result = await runners[scenario]!(sample, commits)
-    const withPhase = { ...result, phase }
-    if (phase === 'measure') {
-      samples.push(withPhase)
-      await appendFile(samplesPath, `${JSON.stringify(withPhase)}\n`)
-    }
+  // Warmups run the same scenario code to settle JIT and caches but stay out of samples.jsonl and the summary.
+  const run = async (scenario: Scenario, sample: number, phase: 'warmup' | 'measure') => {
+    const startedAt = new Date().toISOString()
+    const body = await runners[scenario](sample)
+    if (phase === 'warmup') return
+    const result: Sample = { runId, scenario, sample, phase, startedAt, teamCommit: commits.team, harnessCommit: commits.harness, node: process.version, ...body }
+    samples.push(result)
+    await appendFile(samplesPath, `${JSON.stringify(result)}\n`)
   }
   await writeFile(samplesPath, '')
   for (const scenario of requestedScenarios) {
