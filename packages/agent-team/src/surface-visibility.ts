@@ -37,34 +37,78 @@ export function teamMessageSurface(text: string, messages: readonly RenderedTeam
   })), activities: boundActivities }
 }
 
-/** A live projection, not a read receipt. Cropped text cannot attest through retained metadata. */
-export function visibleTeamSurface(agent: Pick<Agent, 'session'>): readonly TeamMessageSurface[] {
-  const entries: TeamMessageSurface[] = []
-  for (const sequence of agent.session.surface.nodes) {
-    const event = agent.session.snapshotEvents(SessionLogOffset(sequence), SessionLogOffset(sequence + 1))[0]
-    if (event === undefined) continue
-    const message = agent.session.deriveEventMessage(event)
-    if (message === null) continue
-    let binding: unknown
-    if (event.type === 'user/message' && message.role === 'user' && isAgentTeamSource(message.source) && message.source.form === 'notice') {
-      binding = message.source.teamFacts
-    } else if (event.type === 'tool/result' && message.role === 'tool' && !message.isError) {
-      const ownCall = event.sourceEventSeqs?.some(sequence => {
-        const call = agent.session.snapshotEvents(SessionLogOffset(sequence), SessionLogOffset(sequence + 1))[0]
-        return call?.type === 'tool/call' && call.data.callId === message.toolCallId
-          && (call.data.name === 'team_thread' || call.data.name === 'team_message' || call.data.name === 'team_task')
-      })
-      if (!ownCall) continue
-      const meta = event.data.meta
-      if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) continue
-      binding = meta['teamFacts']
-    }
-    const surface = surfaceOf(binding)
-    if (surface === undefined || message.content.some(part => part.type !== 'text')) continue
-    const text = message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
-    if (digest(text) === surface.textDigest) entries.push(surface)
+interface SurfaceVisibilityCache {
+  generation: number
+  scannedNodes: number
+  lastNode: number | undefined
+  entries: TeamMessageSurface[]
+}
+
+const surfaceVisibilityCache = new WeakMap<object, SurfaceVisibilityCache>()
+
+function extractSurfaceEntry(session: Agent['session'], sequence: number): TeamMessageSurface | undefined {
+  const event = session.snapshotEvents(SessionLogOffset(sequence), SessionLogOffset(sequence + 1))[0]
+  if (event === undefined) return undefined
+  const message = session.deriveEventMessage(event)
+  if (message === null) return undefined
+  let binding: unknown
+  if (event.type === 'user/message' && message.role === 'user' && isAgentTeamSource(message.source) && message.source.form === 'notice') {
+    binding = message.source.teamFacts
+  } else if (event.type === 'tool/result' && message.role === 'tool' && !message.isError) {
+    const ownCall = event.sourceEventSeqs?.some(callSeq => {
+      const call = session.snapshotEvents(SessionLogOffset(callSeq), SessionLogOffset(callSeq + 1))[0]
+      return call?.type === 'tool/call' && call.data.callId === message.toolCallId
+        && (call.data.name === 'team_thread' || call.data.name === 'team_message' || call.data.name === 'team_task')
+    })
+    if (!ownCall) return undefined
+    const meta = event.data.meta
+    if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined
+    binding = meta['teamFacts']
   }
-  return entries
+  const surface = surfaceOf(binding)
+  if (surface === undefined || message.content.some(part => part.type !== 'text')) return undefined
+  const text = message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
+  return digest(text) === surface.textDigest ? surface : undefined
+}
+
+/**
+ * A live projection, not a read receipt. Cropped text cannot attest through retained metadata.
+ *
+ * Cached incrementally per Session against `surface.contentGeneration` (matching
+ * `Session.deriveMessages()`): pure tail appends hash only newly added nodes, while
+ * any compaction replacement or message projection bumps `contentGeneration` and
+ * forces a full rebuild.
+ */
+export function visibleTeamSurface(agent: Pick<Agent, 'session'>): readonly TeamMessageSurface[] {
+  const session = agent.session
+  const nodes = session.surface.nodes
+  const generation = (session.surface as { readonly contentGeneration?: unknown }).contentGeneration
+  if (typeof generation !== 'number') {
+    const entries: TeamMessageSurface[] = []
+    for (const sequence of nodes) {
+      const entry = extractSurfaceEntry(session, sequence)
+      if (entry !== undefined) entries.push(entry)
+    }
+    return entries
+  }
+  let cached = surfaceVisibilityCache.get(session)
+  const canExtend = cached !== undefined
+    && cached.generation === generation
+    && nodes.length >= cached.scannedNodes
+    && (cached.scannedNodes === 0 || nodes[cached.scannedNodes - 1] === cached.lastNode)
+  if (!canExtend) {
+    cached = { generation, scannedNodes: 0, lastNode: undefined, entries: [] }
+    surfaceVisibilityCache.set(session, cached)
+  }
+  if (cached!.scannedNodes < nodes.length) {
+    for (let index = cached!.scannedNodes; index < nodes.length; index += 1) {
+      const entry = extractSurfaceEntry(session, nodes[index]!)
+      if (entry !== undefined) cached!.entries.push(entry)
+    }
+    cached!.scannedNodes = nodes.length
+    cached!.lastNode = nodes.length === 0 ? undefined : nodes[nodes.length - 1]
+  }
+  return cached!.entries
 }
 
 function surfaceOf(value: unknown): TeamMessageSurface | undefined {

@@ -81,6 +81,48 @@ export interface TeamMessageProps {
   readonly children?: ReactNode
 }
 
+function sameMentionHandle(left: MentionHandle, right: MentionHandle): boolean {
+  if (left === right) return true
+  if (typeof left === 'string' || typeof right === 'string') return left === right
+  if (left.name !== right.name || left.also.length !== right.also.length) return false
+  for (let index = 0; index < left.also.length; index += 1) {
+    if (left.also[index] !== right.also[index]) return false
+  }
+  return true
+}
+
+function sameMentionNames(left: readonly MentionHandle[] | undefined, right: readonly MentionHandle[] | undefined): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined || left.length !== right.length) return false
+  for (let index = 0; index < left.length; index += 1) {
+    if (!sameMentionHandle(left[index]!, right[index]!)) return false
+  }
+  return true
+}
+
+function sameReplyTo(left: TeamMessageProps['replyTo'], right: TeamMessageProps['replyTo']): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  return left.senderName === right.senderName && left.excerpt === right.excerpt && left.messageRef === right.messageRef
+}
+
+function areMessagePropsEqual(previous: TeamMessageProps, next: TeamMessageProps): boolean {
+  const keys = Object.keys(next) as (keyof TeamMessageProps)[]
+  if (keys.length !== Object.keys(previous).length) return false
+  for (const key of keys) {
+    if (key === 'mentionNames') {
+      if (!sameMentionNames(previous.mentionNames, next.mentionNames)) return false
+      continue
+    }
+    if (key === 'replyTo') {
+      if (!sameReplyTo(previous.replyTo, next.replyTo)) return false
+      continue
+    }
+    if (!Object.is(previous[key], next[key])) return false
+  }
+  return true
+}
+
 /**
  * Ref-cache subscriptions live in the memoized row so cache updates can render it independently.
  * Callers must keep mention names and ref callbacks identity-stable.
@@ -88,10 +130,14 @@ export interface TeamMessageProps {
 export const TeamMessage = memo(function TeamMessage({ senderName, memberId, human, avatarUrl, body, occurredAt, mentionNames, senderTitle, grouped, readerName, replyTo, onReply, onOpenReplyTo, rowActions, messageRef, replyTarget, replyFlash, showGroupedTime, cardOpen, onToggleCard, attachments, loadAttachment, openAttachment, loadAttachmentApplications, t, onOpenRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf, onOpenMemberSession, children }: TeamMessageProps) {
   const avatarStyle = human ? undefined : { '--team-avatar-hue': memberHue(memberId) } as CSSProperties
   const identityImage = useAvatarImage(human ? avatarUrl : undefined)
+  const canOpenRefs = onOpenRef !== undefined
   // The stored body carries machine-facing `[attachment] <path>` prompt lines; the attachment strip renders from message metadata instead.
-  const plan = planMessageBody(body, { human, ...(mentionNames === undefined ? {} : { mentionNames }), canOpenRefs: onOpenRef !== undefined })
+  const plan = useMemo(
+    () => planMessageBody(body, { human, ...(mentionNames === undefined ? {} : { mentionNames }), canOpenRefs }),
+    [body, human, mentionNames, canOpenRefs],
+  )
   // The chip names what the body names, not what the Host delivered to: a Thread reaches its Human in every row.
-  const mentionedInBody = bodyMentionsHuman(body, readerName)
+  const mentionedInBody = useMemo(() => bodyMentionsHuman(body, readerName), [body, readerName])
   // The fallback row omits the reader's own name and the author the quote line already names.
   const quoteAuthor = replyTo === undefined ? undefined : replyTo.senderName.replace(/^@/, '')
   const fallbackNames = unshownMentionNames(plan.fallbackNames, readerName, quoteAuthor)
@@ -248,7 +294,7 @@ export const TeamMessage = memo(function TeamMessage({ senderName, memberId, hum
       </div>}
     </article>
   )
-})
+}, areMessagePropsEqual)
 
 function useAttachmentActions(openAttachment: TeamMessageProps['openAttachment'], t: TeamMessageProps['t']) {
   const [attachmentMenu, setAttachmentMenu] = useState<{ readonly attachment: AgentTeamMessageAttachment; readonly x: number; readonly y: number }>()

@@ -12,6 +12,7 @@ const EXPANDED_FINISHED_LIMIT = 100
 type ProjectReads = Pick<TeamConversationProps, 'loadProjects' | 'loadTaskBoard' | 'loadSubscriptions' | 'subscribeChanges' | 'loadMembers' | 'loadInbox'> & {
   readonly workspaceId: WorkspaceId
   readonly projectRef: AgentTeamProjectRef
+  readonly subscriptionsActive?: boolean
 }
 
 /** Fresh window is authoritative for every Message it covers; older loaded Messages are retained. */
@@ -38,7 +39,7 @@ function applyInboxRead(
   return new Map(result.value.items.filter(item => item.unreadCount > 0).map(item => [item.thread.threadRef, item.unreadCount]))
 }
 
-export function useTeamProjectReads({ workspaceId, projectRef, loadProjects, loadTaskBoard, loadSubscriptions, subscribeChanges, loadMembers, loadInbox }: ProjectReads) {
+export function useTeamProjectReads({ workspaceId, projectRef, subscriptionsActive = false, loadProjects, loadTaskBoard, loadSubscriptions, subscribeChanges, loadMembers, loadInbox }: ProjectReads) {
   const [view, setView] = useState<AgentTeamView>()
   const [taskBoard, setTaskBoard] = useState<AgentTeamTaskBoard>()
   const [members, setMembers] = useState<readonly AgentTeamClientMemberStatus[]>([])
@@ -54,6 +55,8 @@ export function useTeamProjectReads({ workspaceId, projectRef, loadProjects, loa
   const [subscriptionsError, setSubscriptionsError] = useState<string>()
   // Background subscription reads keep the last loaded rows on screen.
   const hasLoadedSubscriptions = useRef(false)
+  const subscriptionsActiveRef = useRef(subscriptionsActive)
+  subscriptionsActiveRef.current = subscriptionsActive
   const mountedRef = useRef(false)
   const hasLoadedProject = useRef(false)
   const refreshSequenceRef = useRef(0)
@@ -177,13 +180,13 @@ export function useTeamProjectReads({ workspaceId, projectRef, loadProjects, loa
     hasLoadedSubscriptions.current = false
     subscriptionSequenceRef.current = 0
     void refresh()
-    void refreshSubscriptions()
+    if (subscriptionsActiveRef.current) void refreshSubscriptions()
     const disposers = [
       subscribeChanges({ kind: 'project', projectRef }, update => {
         if (!mountedRef.current) return
         if (update.type === 'failed') { setLoadError(update.message); return }
         void refresh()
-        void refreshSubscriptions()
+        if (subscriptionsActiveRef.current) void refreshSubscriptions()
       }),
       subscribeChanges({ kind: 'workspace', workspaceId }, update => { onMemberChange(update) }),
       subscribeChanges({ kind: 'presence', workspaceId }, update => { onMemberChange(update) }),

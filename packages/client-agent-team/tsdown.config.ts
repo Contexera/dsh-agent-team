@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 // One pointer for every consumer: scripts/harness-dir.mjs owns the checkout
@@ -6,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 // a different checkout than the type and test layer. Both imports stay
 // dynamic: a static template-literal module path breaks tsdown's config loader.
 const { harnessDir } = await import('../../scripts/harness-dir.mjs')
+const { slimBrowserRemoteSource } = await import('../../scripts/slim-browser-remote.mjs')
 const clientTsdownPath = resolve(harnessDir, 'packages/client/tsdown.client.ts')
 const { clientBundle } = await import(pathToFileURL(clientTsdownPath).href)
 
@@ -30,26 +32,42 @@ const bundle = clientBundle(resolve(import.meta.dirname, '../..'), ['lib/types/i
 const TYPERT_PROTOCOL_SUBPATH = '@deepseek-ai/dsh-typert-protocol/remote-info'
 const TYPERT_PROTOCOL_RUNTIME = 'packages/typert/protocol/lib/types/remote-info.js'
 const teamRemoteTarget = resolve(import.meta.dirname, '../agent-team/lib/typert.remote-client.js')
-const teamRemote = {
-  name: 'dsh-agent-team-remote-entrypoint',
-  resolveId(source: string) {
-    if (source === '@contexera/dsh-agent-team/remote') return teamRemoteTarget
-    // The generated Remote artifact imports `createTypertRemoteInfo` from this
-    // protocol subpath, whose `exports` maps `types` before `default`. Rolldown
-    // prefers the `.d.ts` of a co-located pair regardless of `conditionNames`
-    // or alias, so the declaration file — a signature with no runtime body —
-    // becomes the module and the import fails as a missing export. Pin the
-    // runtime file directly: the sibling `.js` is the one the manifest's
-    // `default` condition names, and it is what an install ships.
-    if (source === TYPERT_PROTOCOL_SUBPATH) return resolve(harnessDir, TYPERT_PROTOCOL_RUNTIME)
-    return null
-  },
+
+function teamRemotePlugin(slim: boolean) {
+  return {
+    name: 'dsh-agent-team-remote-entrypoint',
+    resolveId(source: string) {
+      if (source === '@contexera/dsh-agent-team/remote') return teamRemoteTarget
+      // The generated Remote artifact imports `createTypertRemoteInfo` from this
+      // protocol subpath, whose `exports` maps `types` before `default`. Rolldown
+      // prefers the `.d.ts` of a co-located pair regardless of `conditionNames`
+      // or alias, so the declaration file — a signature with no runtime body —
+      // becomes the module and the import fails as a missing export. Pin the
+      // runtime file directly: the sibling `.js` is the one the manifest's
+      // `default` condition names, and it is what an install ships.
+      if (source === TYPERT_PROTOCOL_SUBPATH) return resolve(harnessDir, TYPERT_PROTOCOL_RUNTIME)
+      return null
+    },
+    ...(slim
+      ? {
+          async load(id: string) {
+            if (id !== teamRemoteTarget) return null
+            const source = await readFile(teamRemoteTarget, 'utf8')
+            return slimBrowserRemoteSource(source, teamRemoteTarget)
+          },
+        }
+      : {}),
+  }
 }
 
 export default async (options: Parameters<typeof bundle>[0]) => {
   const configs = await bundle(options)
-  return configs.map(entry => ({
-    ...entry,
-    plugins: [...(entry.plugins ?? []), teamRemote],
-  }))
+  return configs.map(entry => {
+    const isBrowser = entry.platform === 'browser'
+    return {
+      ...entry,
+      ...(isBrowser ? { minify: { compress: false, mangle: true } } : {}),
+      plugins: [...(entry.plugins ?? []), teamRemotePlugin(isBrowser)],
+    }
+  })
 }

@@ -12,7 +12,7 @@ export function registerManagerChrome(
   newManagerSession: (expectedSessionId: AgentTeamNewManagerSessionRequest['expectedSessionId']) => Promise<void>,
 ): () => void {
   const sessions = ctx.sessions as unknown as ISessions
-  const classified = new Set<SessionId>()
+  const classified = new Map<SessionId, boolean>()
   let disposers: readonly (() => void)[] = []
   let active = true
   let requested: SessionId | undefined
@@ -21,7 +21,7 @@ export function registerManagerChrome(
     const current = Object.values(sessions.list.getSnapshot().byId)
       .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
     const snapshot = navigation.getSnapshot()
-    const manager = current !== undefined && (classified.has(current)
+    const manager = current !== undefined && (classified.get(current) === true
       || (snapshot.manager === true && snapshot.managerSessionId === current))
     if (manager && disposers.length === 0) {
       const replace = (name: 'conversation.hero.agentPreset' | 'conversation.input.permission'): (() => void) =>
@@ -42,10 +42,9 @@ export function registerManagerChrome(
     requested = current
     void ctx.remote.agentTeam.sessionOwnership({ sessionIds: [current] }).then(response => {
       if (!active || !response.ok) return
-      if (response.value.some(entry => entry.sessionId === current && entry.kind === 'manager')) {
-        classified.add(current)
-        reconcile()
-      }
+      const isManager = response.value.some(entry => entry.sessionId === current && entry.kind === 'manager')
+      classified.set(current, isManager)
+      if (isManager) reconcile()
     }, () => {
       // Presentation failure is non-authoritative; Host policy remains intact.
     })

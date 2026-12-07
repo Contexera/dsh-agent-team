@@ -454,7 +454,12 @@ export function TeamThreadPage(props: TeamThreadPageProps) {
     })
   }
 
-  const currentFactsWithAnchor = mergeFacts(activeProjection === undefined ? [] : [messageFact(activeProjection.anchor, activeProjection.anchorMentions)], currentFacts)
+  const anchorMessage = activeProjection?.anchor
+  const anchorMentions = activeProjection?.anchorMentions
+  const currentFactsWithAnchor = useMemo(
+    () => mergeFacts(anchorMessage === undefined ? [] : [messageFact(anchorMessage, anchorMentions)], currentFacts),
+    [anchorMessage, anchorMentions, currentFacts],
+  )
   const unreadBoundary = unreadIndex >= 0 ? unreadIndex : undefined
   // Show the diagnostic class and first sentence of the Host's reason; the row title keeps the full text.
   const risks = taskClaims.filter(claim => claim.state === 'active').flatMap(claim => {
