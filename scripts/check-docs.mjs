@@ -55,9 +55,9 @@ const PAGE_SETS = [
 const BLOCK_CHARACTER_CEILINGS = {
   'architecture/README.md': [282, 141],
   'architecture/client-and-remote.md': [487, 199],
-  'architecture/host-authority.md': [583, 460],
+  'architecture/host-authority.md': [460, 280],
   'architecture/package-ownership.md': [302, 144],
-  'architecture/tools-and-preset.md': [586, 376],
+  'architecture/tools-and-preset.md': [430, 310],
   'architecture/workspace-session-storage.md': [509, 236],
   'development/README.md': [86, 48],
   'development/e2e-lanes.md': [333, 180],
@@ -69,7 +69,7 @@ const BLOCK_CHARACTER_CEILINGS = {
   'domain-model.md': [593, 508],
   'dsh-release-compatibility.md': [475, 235],
   'frontend-design/README.md': [250, 141],
-  'frontend-design/components.md': [563, 443],
+  'frontend-design/components.md': [380, 260],
   'frontend-design/layout-and-typography.md': [536, 452],
   'frontend-design/principles-and-language.md': [738, 557],
   'frontend-design/refresh-copy-accessibility.md': [510, 310],
@@ -82,7 +82,7 @@ const BLOCK_CHARACTER_CEILINGS = {
   'team-collaboration/boundaries.md': [604, 560],
   'team-collaboration/memory-and-context.md': [581, 394],
   'team-collaboration/model-and-time.md': [530, 598],
-  'team-collaboration/tools.md': [556, 517],
+  'team-collaboration/tools.md': [490, 310],
 }
 
 const args = process.argv.slice(2)
