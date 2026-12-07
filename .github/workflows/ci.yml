@@ -96,6 +96,7 @@ jobs:
           npm run check:e2e-docs
           npm run check:core-skills
           npm run check:boundaries
+          npm run check:guardrails
           npm run check:versions
           npm run check:comments
           npm run check:scratch

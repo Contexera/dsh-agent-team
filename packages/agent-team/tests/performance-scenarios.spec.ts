@@ -38,6 +38,44 @@ describe('performance scenario contracts', () => {
     }
   })
 
+  it('keys matrix results by case and fails on missing scenarios or metrics only when gating', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'team-compare-'))
+    const metric = (value: number) => ({ count: 1, p50: value, p95: value, p99: value })
+    const matrix = (cases: Array<{ threads: number; metrics: Record<string, unknown> }>) => ({ results: cases.map(({ threads, metrics }) => ({
+      scenario: 'probe', threads, followers: 1, summary: { summary: [{ scenario: 'probe', metrics }] },
+    })) })
+    const compare = async (before: unknown, after: unknown, gate: boolean) => {
+      await writeFile(join(directory, 'before.json'), JSON.stringify(before))
+      await writeFile(join(directory, 'after.json'), JSON.stringify(after))
+      const result = spawnSync(process.execPath, ['scripts/team-performance/compare-team-performance.mjs', '--json',
+        ...(gate ? ['--max-regression=20'] : []), join(directory, 'before.json'), join(directory, 'after.json')], { cwd: root, encoding: 'utf8' })
+      return { status: result.status, report: result.status === 2 ? null : JSON.parse(result.stdout) }
+    }
+    try {
+      const matched = await compare(matrix([{ threads: 1, metrics: { elapsedMs: metric(10) } }, { threads: 20, metrics: { elapsedMs: metric(10) } }]),
+        matrix([{ threads: 1, metrics: { elapsedMs: metric(11) } }, { threads: 20, metrics: { elapsedMs: metric(50) } }]), true)
+      expect(matched.status).toBe(1)
+      expect(matched.report.regressions.map((row: { key: string }) => row.key)).toEqual(['probe:20:1', 'probe:20:1', 'probe:20:1'])
+
+      const missingCase = await compare(matrix([{ threads: 1, metrics: { elapsedMs: metric(10) } }, { threads: 20, metrics: { elapsedMs: metric(10) } }]),
+        matrix([{ threads: 1, metrics: { elapsedMs: metric(10) } }]), true)
+      expect(missingCase).toMatchObject({ status: 1, report: { missingInAfter: ['probe:20:1'], regressions: [] } })
+
+      const missingMetric = await compare(matrix([{ threads: 1, metrics: { elapsedMs: metric(10), replyMs: metric(5) } }]),
+        matrix([{ threads: 1, metrics: { elapsedMs: metric(10) } }]), true)
+      expect(missingMetric).toMatchObject({ status: 1, report: { missingMetricsInAfter: [{ key: 'probe:1:1', metric: 'replyMs' }], missingMetricsInBefore: [] } })
+
+      const ungated = await compare(matrix([{ threads: 1, metrics: { elapsedMs: metric(10) } }]), matrix([{ threads: 1, metrics: { elapsedMs: metric(100) } }]), false)
+      expect(ungated).toMatchObject({ status: 0, report: { maxRegressionPercent: null, regressions: [] } })
+
+      for (const args of [['only-one.json'], ['--max-regression', '-1', 'a.json', 'b.json'], ['--max-regression', 'a.json', 'b.json']]) {
+        expect(spawnSync(process.execPath, ['scripts/team-performance/compare-team-performance.mjs', ...args], { cwd: root, encoding: 'utf8' }).status).toBe(2)
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('records fresh-process boot and real cold/warm Team tool replies', async () => {
     const result = spawnSync(process.execPath, ['--import', 'tsx', script], {
       cwd: root, encoding: 'utf8', timeout: 30_000,

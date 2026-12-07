@@ -43,9 +43,17 @@ Run in order. Build before testing because preset tests load built packages. A f
 
 **`CHANGELOG.md`** gets a `## [X.Y.Z] - YYYY-MM-DD` section at the top, one theme per bullet, in the same words as the English half of the Release body.
 
-Implementers maintain `## [Unreleased]` per the root `AGENTS.md` Changelog rules; at release time it is still a completeness input, not final prose. Consolidate it by theme into the release section, then **delete the consumed `## [Unreleased]` section**, leaving one empty `## [Unreleased]` at the top — a second one reads as a duplicate release, as happened at 0.2.3.
+Implementers maintain `## [Unreleased]` per [Changelog rules](#changelog-rules) below; at release time it is still a completeness input, not final prose. Consolidate it by theme into the release section, then **delete the consumed `## [Unreleased]` section**, leaving one empty `## [Unreleased]` at the top — a second one reads as a duplicate release, as happened at 0.2.3.
 
 A bullet states the behavior of the commit that wrote it, so a later fix in the same window can leave it false. Nothing gates this file, so re-derive every claim from the code at `HEAD` rather than trusting the bullet's own commit.
+
+### Changelog rules
+
+- Update `CHANGELOG.md` in the same change for user-visible changes, comparing final behavior against the latest release tag rather than recording commit-by-commit history. Write in English.
+- Before adding a breaking change, upgrade note, or bug fix, verify from the latest release tag that the previous or faulty behavior was shipped. When revising an unreleased feature, update its entry to the final contract and omit the development-only correction.
+- Include storage/ledger migrations, DSH compatibility or install changes, visible Web UI behavior, Agent tool/preset contracts, permission or security boundaries, new capabilities, user-visible fixes, and meaningful performance improvements. Exclude tests, internal refactors, engineering docs, CI, tooling, and dependency maintenance unless they alter user-observable behavior or fix a security or compatibility issue.
+- Keep one permanent `## [Unreleased]` section at the top. Group entries under `**Upgrade note**`, `**Added**`, `**Improved**`, `**Fixed**`, and `**Other**` in that order, adding only categories that have entries.
+- Write one concise bullet per coherent user-observable outcome in a consistent present-tense or imperative voice, stating required migration steps for breaking or storage upgrades. Omit PR/issue numbers, source paths, discarded intermediate designs, and internal storage or runtime mechanics.
 
 **The GitHub Release body** ships both languages: Chinese first, English below, with a language switcher at the top and the sections 新增功能 / 体验优化 / 问题修复 / 其他变更 mirrored in English.
 

@@ -21,7 +21,7 @@ interface ReminderEntry {
   invalid?: { readonly sequence: number; readonly occurredAt: string }
 }
 interface MetricProjection {
-  readonly ordered: readonly { readonly sequence: number }[]
+  readonly ordered: readonly AgentTeamOperation[]
   readonly tasks: Map<AgentTeamTaskRef, { readonly threadRef: AgentTeamThreadRef }>
   readonly reminderMarkers: Map<string, AgentTeamReminderMarker>
   readonly attentionByThread: Map<AgentTeamThreadRef, Set<AgentTeamMemberId>>
@@ -30,10 +30,34 @@ interface MetricProjection {
 interface MetricLedger {
   readonly state: MetricProjection
   applyTo(target: MetricProjection, operation: AgentTeamOperation): void
-  sortedRecords(): OperationRecord[]
   liveReminderMarkersFrom(projection: MetricProjection, memberId: AgentTeamMemberId, threadRef: AgentTeamThreadRef): readonly AgentTeamReminderMarker[]
 }
 const internals = (ledger: AgentTeamLedger) => ledger as unknown as MetricLedger
+type LedgerTable = ConstructorParameters<typeof AgentTeamLedger>[0]
+interface MarkerDelta<T> { readonly added: readonly T[]; readonly removed: readonly T[] }
+interface FoldMessage { readonly projectRef?: string; readonly messageRef: string; readonly sender: AgentTeamMemberId; readonly replyToMessageRef?: string }
+// The fold reads the same few payload fields across many operation kinds;
+// this optional view stands in for narrowing every kind before each read.
+interface FoldData {
+  readonly projectRef?: string
+  readonly project?: { readonly projectRef: string }
+  readonly task?: { readonly projectRef: string; readonly taskRef: string }
+  readonly anchor?: FoldMessage
+  readonly message?: FoldMessage
+  readonly thread?: { readonly threadRef: AgentTeamThreadRef }
+  readonly memberId?: AgentTeamMemberId
+  readonly recipient?: AgentTeamMemberId
+  readonly kind?: string
+  readonly mentions?: readonly AgentTeamMemberId[]
+  readonly activity?: { readonly kind: string }
+  readonly inbox?: {
+    readonly directMarkers: MarkerDelta<{ readonly memberId: AgentTeamMemberId }>
+    readonly activityMarkers: MarkerDelta<{ readonly memberId: AgentTeamMemberId }>
+    readonly mainMarkers?: MarkerDelta<{ readonly memberId: AgentTeamMemberId }>
+    readonly reminderMarkers?: MarkerDelta<AgentTeamReminderMarker>
+  }
+}
+const foldData = (operation: AgentTeamOperation) => operation.data as FoldData
 
 function readOperations(path: string): OperationRecord[] {
   const database = new DatabaseSync(path, { readOnly: true })
@@ -49,7 +73,7 @@ function readOperations(path: string): OperationRecord[] {
 
 function replay(records: readonly OperationRecord[]): AgentTeamLedger {
   // Constructor replay reads entries repeatedly; values() creates a fresh iterator each time.
-  return new AgentTeamLedger({ entries: () => records.values() } as ConstructorParameters<typeof AgentTeamLedger>[0])
+  return new AgentTeamLedger({ entries: () => records.values() } as unknown as LedgerTable)
 }
 
 function agentReplyMetric(state: { messageSenders: Map<string, AgentTeamMemberId> }, operation: AgentTeamOperation,
@@ -70,9 +94,9 @@ export function calculateTrialMetrics(records: readonly OperationRecord[]) {
   // operations into a genuinely empty projection. Reusing the constructor's
   // final state here would count historical Attention rows before their
   // establishing operation and overstate delivery during the trial.
-  const projectionLedger = new AgentTeamLedger({ entries: () => [].values() } as ConstructorParameters<typeof AgentTeamLedger>[0])
+  const projectionLedger = new AgentTeamLedger({ entries: () => [].values() } as unknown as LedgerTable)
   const projection = internals(projectionLedger).state
-  const operations = internals(ledger).sortedRecords().map(([, operation]) => operation)
+  const operations = internals(ledger).state.ordered
   const adoption = operations.find(operation => operation.kind === 'team/rules-version-adopted' && operation.data.version >= 2)
   const baselineSequence = adoption?.sequence ?? operations[0]?.sequence ?? 0
   const baselineMs = Date.parse(adoption?.occurredAt ?? operations[0]?.occurredAt ?? new Date(0).toISOString())
@@ -97,13 +121,13 @@ export function calculateTrialMetrics(records: readonly OperationRecord[]) {
   }
   for (const operation of operations) {
     const inTrial = operation.sequence >= baselineSequence
-    const data = operation.data
+    const data = foldData(operation)
     const projectRef = data.projectRef ?? data.project?.projectRef ?? data.task?.projectRef ?? data.anchor?.projectRef ?? data.message?.projectRef
     const actor = operation.actor.kind === 'host' ? undefined : operation.actor.memberId
     const owners = new Set(projectRef === undefined ? [] : ledger.projectOwnerIds(projectRef as AgentTeamProjectRef))
-    if (inTrial && operation.kind === 'team/project-owner-added' && data.memberId !== HUMAN && !dailyByMember.has(data.memberId)) dailyByMember.set(data.memberId, new Map())
+    if (inTrial && operation.kind === 'team/project-owner-added' && data.memberId !== undefined && data.memberId !== HUMAN && !dailyByMember.has(data.memberId)) dailyByMember.set(data.memberId, new Map())
     if (inTrial && operation.kind === 'team/reminder-raised') {
-      const marker = data.inbox.reminderMarkers.added[0]!
+      const marker = data.inbox!.reminderMarkers!.added[0]!
       notify(marker.memberId, operation, owners)
       reminders.set(keyOf(marker), { marker, operation })
     } else if (inTrial && data.inbox !== undefined) {
@@ -119,22 +143,22 @@ export function calculateTrialMetrics(records: readonly OperationRecord[]) {
         for (const memberId of followers) if (memberId !== actor) notify(memberId, operation, owners)
       }
       if (operation.kind === 'team/thread-replied') {
-        for (const memberId of internals(ledger).state.attentionByThread.get(data.thread.threadRef) ?? []) {
+        for (const memberId of internals(ledger).state.attentionByThread.get(data.thread!.threadRef) ?? []) {
           if (memberId === actor) continue
           notify(memberId, operation, owners)
         }
       }
     }
-    if (inTrial && (operation.kind === 'team/thread-replied' || operation.kind === 'team/main-message-posted') && data.message.sender !== HUMAN) {
-      replies.push(agentReplyMetric(state, operation, operation.kind === 'team/thread-replied' ? 'thread' : 'main', data.message, data.mentions))
+    if (inTrial && (operation.kind === 'team/thread-replied' || operation.kind === 'team/main-message-posted') && data.message!.sender !== HUMAN) {
+      replies.push(agentReplyMetric(state, operation, operation.kind === 'team/thread-replied' ? 'thread' : 'main', data.message!, data.mentions ?? []))
     }
     if (inTrial && operation.kind === 'team/main-message-posted' && actor !== undefined && actor !== HUMAN && !owners.has(actor)) mainPostsByNonOwner.push(operation.sequence)
-    if (inTrial && operation.kind === 'team/task-changed' && (data.activity.kind === 'accept' || data.activity.kind === 'close')) {
-      resolutions.push({ sequence: operation.sequence, occurredAt: operation.occurredAt, kind: data.activity.kind,
-        byHuman: operation.actor.kind === 'human', taskRef: data.task.taskRef })
+    if (inTrial && operation.kind === 'team/task-changed' && (data.activity!.kind === 'accept' || data.activity!.kind === 'close')) {
+      resolutions.push({ sequence: operation.sequence, occurredAt: operation.occurredAt, kind: data.activity!.kind,
+        byHuman: operation.actor.kind === 'human', taskRef: data.task!.taskRef })
     }
     if (operation.kind === 'team/message-sent' || operation.kind === 'team/thread-replied' || operation.kind === 'team/thread-started' || operation.kind === 'team/main-message-posted') {
-      const message = operation.kind === 'team/thread-started' ? data.anchor : data.message
+      const message = (operation.kind === 'team/thread-started' ? data.anchor : data.message)!
       state.messageSenders.set(message.messageRef, message.sender)
     }
     for (const marker of data.inbox?.reminderMarkers?.removed ?? []) {
@@ -180,8 +204,8 @@ export function calculateTrialMetrics(records: readonly OperationRecord[]) {
       owners: { ...deliveryCounts(new Map([...immediate].filter(([memberId]) => dailyByMember.has(memberId)))), byUtcDay: ownerDaily } },
     mainStream: { nonOwnerPosts: mainPostsByNonOwner.length },
     reminders: { raised: reminderOperations.length,
-      byKind: Object.fromEntries(['review-backlog', 'stalled'].map(kind => [kind, reminderOperations.filter(operation => operation.data.kind === kind).length])),
-      byRecipient: Object.fromEntries(reminderOperations.reduce((map, operation) => increment(map, operation.data.recipient), new Map<string, number>())),
+      byKind: Object.fromEntries(['review-backlog', 'stalled'].map(kind => [kind, reminderOperations.filter(operation => foldData(operation).kind === kind).length])),
+      byRecipient: Object.fromEntries(reminderOperations.reduce((map, operation) => increment(map, foldData(operation).recipient!), new Map<string, number>())),
       unread: historicalReminders.length, visibleUnread: historicalReminders.length - staleUnread.length, staleUnread: staleUnread.length,
       consumed, consumedAfterInvalidation: consumedAfterInvalidation.length,
       staleUnreadSamples: staleUnread.slice(0, 20).map(entry => ({

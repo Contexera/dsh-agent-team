@@ -75,9 +75,9 @@ beforeAll(async () => {
       const dialog = page.getByRole('dialog', { name: '添加 Agent' })
       await dialog.getByLabel('名称').fill(agent.handle)
       await dialog.getByLabel('说明').fill(agent.description)
-      // The catalog read is async: pick the first real route the replay lane offers, or the submit never enables.
-      await dialog.getByLabel('模型').click()
-      await page.locator('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"]').first().click()
+      // Creation requires a named route, and the picker lists routes only.
+      await dialog.getByRole('button', { name: '模型' }).click()
+      await page.locator('[role="menu"]').last().getByRole('menuitem').first().click()
       await dialog.getByRole('button', { name: '创建 Agent' }).click()
       await page.getByText(agent.handle, { exact: true }).first().waitFor({ timeout: 30_000 })
       process.stdout.write(`UI-only preview: provisioned ${agent.handle} through the Client dialog\n`)

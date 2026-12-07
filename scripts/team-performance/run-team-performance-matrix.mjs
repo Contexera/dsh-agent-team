@@ -9,6 +9,8 @@ const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const execFile = promisify(execFileCallback)
 const samples = process.env.DSH_BENCH_MATRIX_SAMPLES ?? process.env.DSH_BENCH_SAMPLES ?? '3'
 const warmups = process.env.DSH_BENCH_MATRIX_WARMUPS ?? process.env.DSH_BENCH_WARMUPS ?? '1'
+// A case is scenario:size:followers. The size slot is the thread count, except for member-activation-batch
+// (Member count) and the session scenarios (event count); results keep it as `threads` because compare keys on it.
 const defaultCases = [
   'member-activation-batch:8:1',
   'ledger-read-memory:1:1', 'ledger-read-memory:20:1', 'ledger-read-memory:100:1',
