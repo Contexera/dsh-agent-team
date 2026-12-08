@@ -26,6 +26,7 @@ Team is one collaboration domain per DSH home. Its append-only SQLite ledger (`l
 - Committed Session transitions (`renewed`/`recycled`/legacy `rolled-over`) record desired binding; retiring the old generation and activating the successor are convergent Host effects finished on startup or `recoverMember`.
 - Every non-enabled Member state (`suspended`, `archived`, `inactive`) has one idempotent desired external effect set ([Member Lifecycle](../domain-model.md#member-lifecycle)) re-derived after commit and at startup. Startup never activates non-enabled Members, logs failed effects for next boot, and serializes lifecycle operations per Member (independent across Members and manager; 100 ms drain grace on manager teardown).
 - Task reminders (`team/reminder-raised`, event-evaluated) and Member reminders (`member-reminders.ts`, timer + event driven) write private Inbox markers; consumption names the marker sequence so stale notices cannot consume newer occurrences, and failed consumption writes drop coverage for bounded retry.
+- Task and Member reminder evaluations coalesce requests independently. After an evaluation fails, a later trigger can start it again.
 - Delivery effects (commit listeners, Client invalidation, wakes) run post-commit in error-logged boundaries; commits touching ≥ 8 identities defer wakes into ordered per-Member queues. Failed wakes clear notice coverage so the next commit retries without another append; DMs return explicit recorded-but-not-delivered errors.
 
 ## Which operations wake a Member, and how recovery is chosen

@@ -19,6 +19,7 @@ Run through `npm run check:*`; several are also part of `npm test` (see `start-a
 | `check-guardrails.mjs` | Architectural guardrail gate replacing prose rules from `AGENTS.md`: explicit `.ts`/`.tsx` local imports, Client `slots.register()` wrapped inside `slots.inject()`, no `sidebar.workspaces.directoryFlow` redeclaration, no Host-only subpath imports in Client source, isolated `cordis.patch.yml` preset tool mounts, `AGENTS.md` byte budgets, and whole-document byte budgets on condensed reference docs. `--root <dir>` (fixture spec: `packages/agent-team/tests/check-guardrails.spec.ts`). | `npm run check:guardrails` |
 | `check-version-consistency.mjs` | Every surface that states the certified DSH baseline must agree, and that baseline must be the lower bound of every `@deepseek-ai/dsh-*` peer range. `--root <dir>`. | `npm run check:versions` |
 | `check-comments.mjs` | Banned unresolvable references in comments, over `packages/*/src` and this directory (`.ts`/`.tsx`/`.mjs` only). `--budgets` prints a read-only per-scope comment water line. | `npm run check:comments` |
+| `check-scratch.mjs` | Checks the archived work index, entry READMEs, links, ticket status, and transient files. | `npm run check:scratch` |
 | `check-artifact.mjs` | What `npm pack` would actually ship: no stray `.ts`/`.tsx`, mandatory manifests present, every runtime relative import inside the tarball. Run after `build`. | `npm run check:artifact` |
 | `check-public-baseline.mjs` | The certified baseline on public surfaces (both READMEs and the pinned `#4303` discussion); an unparseable surface is a failure, never a skip. Needs `gh`; `--offline` skips the discussion for local iteration. | `npm run check:public-baseline` |
 | `sync-paths.mjs` | Regenerate the `tsconfig*.json` path facades from the sibling harness checkout; `--check` compares the committed facades and fails without writing. | `npm run check:facades` |
@@ -37,22 +38,22 @@ Run through `npm run check:*`; several are also part of `npm test` (see `start-a
 
 | File | Does | Trigger |
 | --- | --- | --- |
-| `run-browser-test.mjs` | Keyless browser acceptance: clears the run's screenshot directory once, stages temporary scenario files under `apps/web/tests` in the selected Harness checkout, runs the Chromium lane batches, validates screenshot evidence, and removes the staged files. | `npm run test:browser` or `npm run test:browser -- --deep` |
+| `run-browser-test.mjs` | Keyless browser acceptance: clears the run's screenshot directory once, stages a shared built-bundle template in a temporary directory, and renders scenarios under the Harness checkout's `apps/web/tests`. Runs Chromium lane batches, validates screenshot evidence, and removes the staged files. | `npm run test:browser` or `npm run test:browser -- --deep` |
 | `run-preview.mjs` | Live-model preview lane: renders `team-ui.preview.ts` into the harness through `preview-lane.mjs`. | `npm run preview` |
 | `run-ui-preview.mjs` | Keyless UI preview lane: renders `team-ui.ui-preview.ts` into the harness through `preview-lane.mjs`. | `npm run preview:ui` |
 | `audit-ui-parity.mjs` | Static design-language audit of the Team Client CSS/TSX against `docs/frontend-design/principles-and-language.md`; run after visible-UI changes and DSH upgrades. | `node scripts/audit-ui-parity.mjs` |
 | `verify-desktop-strip-boot.mjs` | Desktop-strip boot verification: simulates a stripped installer, then round-trips a record through the `agent_team` sqlite route. | `node scripts/verify-desktop-strip-boot.mjs` |
 | `session-trace.ts` | Read-only member Session navigator (`list`, `timeline`, `read`, `event`): resolves current Member → Session addresses from the Team ledger and reads canonical events through Harness. Not a historical-corpus exporter. | `node --import tsx scripts/session-trace.ts list --home <dsh-home>`; use `timeline <member>`, `read <member> <seq>`, or `event <member> <seq>` to inspect a Session. |
-| `team-trial-metrics.ts` | Aggregate trial metrics from an explicit SQLite **copy** of the ledger (CLI); it refuses the live ledger. Checked by `packages/agent-team/tests/team-trial-metrics.spec.ts`. | `node --import tsx scripts/team-trial-metrics.ts <ledger-copy.sqlite> [--json]` |
+| `team-trial-metrics.ts` | Folds normalized ledger operations from an empty projection, attributing notification candidates using Project ownership and Thread following at event time. Counts a reply once for a mentioned follower and includes Task reminders in owners' daily totals. Pass a SQLite backup copy: the CLI opens the supplied path read-only but does not verify it is a copy. Checked by `packages/agent-team/tests/team-trial-metrics.spec.ts`. | `node --import tsx scripts/team-trial-metrics.ts <ledger-copy.sqlite> [--json]` |
 | `team-performance/` | Team performance evaluation suite: bundle/Host/member-activation/member-activation-batch/member-resume/tool/read-reply/notification-retry/collaboration/session-fold/session-replay-jsonl/ledger baselines, real-profile usage summary, scale matrix, result comparison, Chromium loading, and ordered post-commit notification queue semantic probes. It writes manifests, JSONL samples, summaries, and semantic reports under `artifacts/team-perf/`; usage summary reads an explicit SQLite copy and prints counts only. | `DSH_BENCH_TEAM=1 npm run bench:team` / `npm run bench:team:matrix` / `npm run bench:team:compare -- <before> <after>` / `npm run bench:team:usage -- <ledger-copy.sqlite>` / `npm run bench:team:browser` / `DSH_BENCH_TEAM=1 npm run bench:team:semantics` |
 
 ## Browser journey templates (rendered into the harness by their runner)
 
 | File | Does | Consumer |
 | --- | --- | --- |
-| `e2e/` (`support.ts` + `*.e2e.ts` lanes) | Keyless browser journey scenarios (`support.ts` carries shared staging/boot plumbing without clearing run screenshots); the authoritative lane catalog lives in [`../docs/development/e2e-lanes.md`](../docs/development/e2e-lanes.md). | read and rendered by `run-browser-test.mjs` |
-| `team-ui.preview.ts` | Template for the live-preview lane. | read/rendered by `run-preview.mjs` |
-| `team-ui.ui-preview.ts` | Template for the keyless UI-preview lane. | read/rendered by `run-ui-preview.mjs` |
+| `e2e/` (`support.ts` + `*.e2e.ts` lanes) | Keyless browser journey scenarios. `support.ts` owns shared scenario boot and bundle installation: it links the acceptance template or stages a fallback copy and returns the installed path and temporary home. It does not clear run screenshots. See the [lane catalog](../docs/development/e2e-lanes.md). | `run-browser-test.mjs` renders the lanes and support; `team-performance/run-team-browser-performance.mjs` also renders support for the benchmark. |
+| `team-ui.preview.ts` | Template for the live-preview lane. | rendered by `preview-lane.mjs` for `run-preview.mjs` |
+| `team-ui.ui-preview.ts` | Template for the keyless UI-preview lane. | rendered by `preview-lane.mjs` for `run-ui-preview.mjs` |
 
 ## Internal helper modules (no npm entry; imported)
 

@@ -29,12 +29,13 @@
 
 - `npm run generate:typert`：从 `packages/agent-team/src/` 的 Host face 生成 Typert Host/Remote artifacts。
 - `npm run typecheck`：先生成 Typert，再检查 Host、tools、Client 及 `tsconfig.scripts.json` 列出的 Node 脚本，包括 Session trace 和 Team 性能入口。
-- `npm run check:docs`：检查双语配对与切换链接、大纲层级、相对链接与标题锚点、单个内容块的长度上限，以及索引是否覆盖所有维护文档。检查范围还包括根目录与三个源码目录的 README，以及根目录的贡献指南。
+- `npm run check:docs`：按 [`docs/AGENTS.md`](../AGENTS.md) 检查双语配对与切换链接、大纲层级、相对链接与标题锚点、单个内容块的长度上限，以及索引是否覆盖所有维护文档。检查范围还包括根目录与三个源码目录的 README，以及根目录的贡献指南。
   - `node scripts/check-docs.mjs --budgets` 列出各文件最长的内容块，不执行门禁。
 - `npm run check:e2e-docs`：核对 lane 目录、浏览器 runner 和场景文件是否一致。
 - `npm run check:core-skills`：把随包 skill 的出厂契约变成机械检查，覆盖两处 root——`packages/agent-team/core-skills/`（Member）与 `packages/agent-team/manager-skills/`（团队管理会话）。检查五件事。front matter 的 `name` 与目录同名。`description` 说明真实触发场景。skill 摆到模型面前的文本不超过 `scripts/check-core-skills.mjs` 中的审定字符预算；随包脚本在汇总行里报告，不计入预算。所有相对链接都不越出 skill 目录，安装器只复制该目录。`references/` 下的每个文件都被 `SKILL.md` 链接。Member 的 root 至少要有一个 skill。
   - manager 的 root 随包交付六份引导 skill（`team-management-guide`、`team-operations`、`team-event-loops`、`manager-domain-model`、`manager-memory`、`manager-session-evidence`），门禁容许它为空，因为内容不是构建依赖。
 - `npm run check:boundaries`：检查[包之间的依赖边界](generated-and-seams.zh.md)。`packages/*/src/` 下的运行时相对 specifier 必须解析到自身 package 目录内。纯类型声明会在运行前擦除，因此豁免。测试文件不在范围内：它们本就要把目录接起来。跨接缝的正确方式是用声明的 subpath，例如 `@contexera/dsh-agent-team/remote`。
+- `npm run check:guardrails`：检查源码 import 与 Client slot 规则、工具是否挂载在隔离的 preset，以及 `AGENTS.md` 和指定参考文档的整文件字节上限。`npm test` 与 CI 的 `checks` job 都会运行此检查。
 - `npm run check:versions`：把已认证版本一致性变成机械检查。CI tag、setup tag、开发指南、README、架构文档、兼容性基线、bug 报告占位符必须声明同一个 DSH 基线，双语都要。该基线必须是每个 `@deepseek-ai/dsh-*` peer 区间的下界。它只断言互相一致，从不写死版本号。在任何 release lane 上都不用改门。动过任何版本字符串后单独跑它。
   - 散文里的计数事实（如工具数）与历史兼容记录不在本门禁覆盖内，改动相关数量或基线时须人工复核。
 - `npm run check:comments`：检查 `packages/*/src` 与 `scripts/`，排除 `vendor/`。注释不得引用发布包读者无法解析的 `.scratch/`、工作项编号或验收标准；裸的 `issue #<n>` 和已文档化的 Team 实体 `Task #<n>` 可以保留。
@@ -43,7 +44,7 @@
   - 刻意不设行数预算：注释是否值得保留靠定期阅读审查。`node scripts/check-comments.mjs --budgets` 只打印每个 scope 的注释水位表，不做判定。
 - `npm run check:scratch`：把归档工作区的规则变成机械检查。索引与工作项目录一致、每个工作项有入口 README、归档 README 里的链接可解析、已封存的票只有带 `> 已归档` 说明时才允许保留进行中状态、月份总览覆盖该月全部工作项。归档 spec 与 materials 里的历史代码引用不在范围内；不需要相邻 Harness 检出。CI 的 `checks` job 在每次 PR 与 push 上运行它；需要 Harness 的 lane 仍跳过工作历史。
 - `npm run check:facades`：只比不写。按相邻 Harness checkout 重算 path facades。已提交的 `tsconfig*.json` 或 `.generated-harness` 标记只要与生成结果不同就报错。给 `scripts/sync-paths.mjs` 加了 subpath，就不可能不带上重新生成的 facades。它由 `npm test` 捆绑执行。全新 clone 必须先重新生成 facades，见 [`environments-and-install.zh.md`](./environments-and-install.zh.md)。
-- `npm test`：先生成 Typert、跑 `check:facades`、`check:docs`、`check:e2e-docs`、`check:core-skills`、`check:boundaries`、`check:versions`、`check:comments` 与 `check:scratch`，再运行全部 Vitest project。
+- `npm test`：先生成 Typert、跑 `check:facades`、`check:docs`、`check:e2e-docs`、`check:core-skills`、`check:boundaries`、`check:guardrails`、`check:versions`、`check:comments` 与 `check:scratch`，再运行全部 Vitest project。
 - `npm run test:ci`：在 CI 的 build 与 typecheck 已生成 Typert 后，检查依赖 Harness 的 facades，再运行全部 Vitest project。CI 的 `checks` job 会在 Linux 与 Windows lane 之前统一运行仓库级静态与卫生检查，因此两条 lane 使用这个聚焦命令，不改变本地 `npm test` 的完整契约。
 - `npm run test:unit`（或 `npx vitest run --project unit`）：仅运行 5s 预算的快速单元测试。`vitest.config.ts` 集中管理全部超时预算，划分为六个互斥 project：`unit`（5s）、`integration`（60s）、`worker-composition`（60s test / 30s hook）、`worker-long`（120s test / 30s hook）、`benchmark`（900s，由 `DSH_BENCH_STORAGE=1` 显式启用）与 `shared-host`（30s test/hook）；单个测试文件不得再使用 `vi.setConfig` 或内联超时参数。
 - Worker composition 车道更宽的 hook 预算让卡住的原生清理可以结束，不会把测试自己的失败藏成 10 秒 fixture hook 超时。
@@ -75,7 +76,7 @@ npm run test:browser -- team-manager team-inbox-and-recovery
 
 | 模式 | 命令 | 适用场景 |
 | --- | --- | --- |
-| UI fixture | `npm run preview:ui` | 不用凭据即可查看 Team UI；意外调用模型时会明确失败。 |
+| UI fixture | `npm run preview:ui` | 不用凭据即可查看 Team UI。fixture 创建每个 Member 时会选择列表中的第一个模型路由；意外调用模型仍会明确失败。 |
 | 浏览器验收 | `npm run test:browser` | 在 Chrome 中复现组装后 Web 的无凭据检查。 |
 | 实时预览 | `npm run preview` | 与真实模型交互。先通过平时使用的凭据配置导出 `DEEPSEEK_API_KEY`；不会回退到 replay。 |
 

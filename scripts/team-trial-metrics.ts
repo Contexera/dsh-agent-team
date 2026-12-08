@@ -140,15 +140,14 @@ export function calculateTrialMetrics(records: readonly OperationRecord[]) {
     } else if (inTrial && data.inbox !== undefined) {
       for (const marker of data.inbox.directMarkers.added) notify(marker.memberId, operation, owners)
       for (const marker of data.inbox.activityMarkers.added) notify(marker.memberId, operation, owners)
-      for (const marker of data.inbox.mainMarkers?.added ?? []) notify(marker.memberId, operation, owners)
+      const mainRecipients = new Set(data.inbox.mainMarkers?.added.map(marker => marker.memberId))
       if (operation.kind === 'team/main-message-posted' || (operation.kind === 'team/thread-started' && data.kind === 'discussion')
         || operation.kind === 'team/project-owner-added' || operation.kind === 'team/project-owner-removed') {
-        const followers = new Set<AgentTeamMemberId>([HUMAN as AgentTeamMemberId])
         for (const attention of projection.mainAttention.values()) {
-          if (attention.projectRef === projectRef) followers.add(attention.memberId)
+          if (attention.projectRef === projectRef && attention.memberId !== actor) mainRecipients.add(attention.memberId)
         }
-        for (const memberId of followers) if (memberId !== actor) notify(memberId, operation, owners)
       }
+      for (const memberId of mainRecipients) notify(memberId, operation, owners)
       if (operation.kind === 'team/thread-replied') {
         const directRecipients = new Set(operation.data.inbox.directMarkers.added.map(marker => marker.memberId))
         for (const memberId of projection.attentionByThread.get(operation.data.thread.threadRef) ?? []) {

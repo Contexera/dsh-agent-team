@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -15,6 +15,28 @@ describe('performance scenario contracts', () => {
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toBe('')
     expect(result.stderr).toContain('Set DSH_BENCH_TEAM=1')
+  })
+
+  it('removes the temporary DSH homes after the ledger scenarios', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'team-ledger-bench-'))
+    try {
+      const result = spawnSync(process.execPath, ['--import', 'tsx', script], {
+        cwd: root, encoding: 'utf8', timeout: 30_000,
+        env: { ...process.env, TMPDIR: directory, TMP: directory, TEMP: directory,
+          DSH_BENCH_TEAM: '1', DSH_BENCH_SAMPLES: '1', DSH_BENCH_WARMUPS: '0',
+          DSH_BENCH_SCENARIOS: 'ledger-read-memory,ledger-replay-sqlite' },
+      })
+      expect(result.status, result.stderr).toBe(0)
+      const summary = JSON.parse(result.stdout)
+      try {
+        expect(summary.sampleCount).toBe(2)
+        expect((await readdir(directory)).filter(name => name.startsWith('dsh-agent-team-ledger-home-'))).toEqual([])
+      } finally {
+        await rm(summary.outputRoot, { recursive: true, force: true })
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 
   it('rejects empty comparisons, unavailable metrics, and zero-to-positive regressions', async () => {

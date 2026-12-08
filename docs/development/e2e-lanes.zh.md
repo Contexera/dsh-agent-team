@@ -18,6 +18,8 @@ npm run test:browser -- --deep
 
 只想列出 lane 时，直接运行 Node 脚本，不必先构建。lane 参数匹配文件名，`-t` 再按测试名称过滤。定向执行仍会构建并检查已有截图，但不要求全套满足 `1440` 和 `390` 两个宽度。所跑的 lane、耗时和失败阶段见 `artifacts/browser/summary.json`。
 
+具名 phase 函数用来组织 journey 代码。运行时按 lane 文件或 Vitest 测试名称选择，而不是按 phase 函数名。
+
 ## 全量运行调度
 
 无过滤 Runner 会先串行运行 `team-journey` 与 `team-manager`。这两条 lane 启动的完整 Harness 成本最高，与其他场景同时运行时曾出现 hook 超时。深度模式会用 `team-journey-deep` 替换 `team-journey`。

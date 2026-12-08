@@ -11,11 +11,14 @@ All notable changes to this project are documented in this file. The format foll
 **Improved**
 
 - Team reads and the Web Client start faster: the browser bundle drops by about half by dropping LLM-only tool schema metadata from its copy while keeping every parameter validator, and Thread, Inbox, task board and timeline scrolling no longer re-scan facts they have already seen. A cold Team start and a pinned timeline scroll see the largest gains.
+- Typing in a draft no longer redraws the timeline or other composers, and a Project reads its subscription list only when the Subscriptions tab is open.
 
 **Fixed**
 
 - A Member whose previous Session log was deleted or moved away no longer stays permanently unavailable: the carried-input replay treats a missing artifact like a corrupt one and is skipped, instead of failing the generation transition.
 - Expanding a Message in the Project panel no longer moves the Message the reader is scrolled to: the timeline keeps watching its content after the panel's projection replaces the loading placeholder.
+- When a message arrives or older history loads during a scroll, the timeline preserves the reader's latest position instead of snapping back to an earlier one.
+- Task and Member reminder checks can run again on a later trigger after a failed check, and no longer share a pending flag.
 - A fresh Thread reply uses the revision returned by the previous committed reply or Task action, even before another read succeeds. This applies to both the Task page and discussion panel; uncertain retries still replay their original request.
 - Opening Team manager still replaces an archived or missing Session, even if the Host discovers the loss during restore. Startup and stale new-conversation requests no longer create an unintended replacement.
 - An incoming webhook token whose hex hash is malformed or odd-length is refused instead of reaching the constant-time compare that could throw on it.
@@ -24,6 +27,7 @@ All notable changes to this project are documented in this file. The format foll
 - A Human avatar whose stored metadata is corrupt is reported as having invalid metadata instead of a raw JSON parse or property-access error.
 - Upgrading from a pre-rename Host row also carries its Worker, webhook, sidebar order and extra tool grant settings; before, only the name, avatar, wake recycle and Member compaction settings were saved, so a Worker that had been enabled came back off.
 - Trial metrics use the Project owners and Thread followers at the time of each event and include task reminders in owners' daily totals.
+- Trial metrics count a Main stream post once for a recipient who both follows the stream and is mentioned in the post.
 
 ## [0.2.9] - 2026-11-22
 

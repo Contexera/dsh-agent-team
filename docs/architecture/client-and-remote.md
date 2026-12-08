@@ -14,6 +14,8 @@ Host face declaration → generate:typert → Typert Host + Remote client → ct
 
 `InvocationDescriptor` is local reflection metadata, not a wire message. Wire fields remain explicit typed values. Update declarations/tests, regenerate, and run typecheck/build; never hand-edit artifacts.
 
+The browser build removes model-facing schema descriptions, JSON Schema projections, and source locations from its copy of the generated Remote client. The runtime Zod validators and the generated Remote artifact on disk stay intact.
+
 Read requests state their purpose instead of sharing one projection shape. `view` takes `includeCatalog` only when the caller wants the Task/Thread/Claim catalog of the whole request scope — the address book the model-facing `team_view` renders; the Client's reads never ask for it and render the page they requested.
 
 `managerSession({})` resolves the Host-owned manager without a caller-selected identity. `newManagerSession({expectedSessionId})` replaces only the Session that caller currently sees; a stale id observes the current Session instead of creating another. Both return one union: `ready` with the Session and Workspace ids, `no-workspace` as an ordinary empty state, or `unavailable` with a structured Host diagnostic.
