@@ -22,7 +22,7 @@ import AgentTeam from '../../packages/agent-team/src/index.ts'
 import { agentTeamHumanActor, AgentTeamLedger } from '../../packages/agent-team/src/ledger.ts'
 import { foldTeamContextProjection } from '../../packages/agent-team/src/context-projection.ts'
 import { advanceSessionEventCursor, initSessionEventCursor, type SessionEventFold } from '../../packages/agent-team/src/session-event-cursor.ts'
-import { mountTeamMemberHost, provideQuietTokenMeter } from '../../packages/agent-team/tests/helpers/team-host-fixture.ts'
+import { drainCleanups, mountTeamMemberHost, provideQuietTokenMeter, runCleanupSteps } from '../../packages/agent-team/tests/helpers/team-host-fixture.ts'
 import { addLedgerMember, alpha, harness, ledgerAtBoot, makeOwner, sqliteHarness } from '../../packages/agent-team/tests/helpers/host-harness.ts'
 import type { AgentTeamMemberActor, AgentTeamMemberId, AgentTeamProjectRef, AgentTeamRequestId } from '../../packages/agent-team/src/types.ts'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
@@ -965,8 +965,9 @@ function readLedgerWorkload(workload: LedgerWorkload): { readonly stages: Record
 }
 
 async function ledgerReadMemorySample(sample: number): Promise<SampleBody> {
-  const test = await harness({ registerCleanup: () => {} })
+  const cleanups: Array<() => Promise<void>> = []
   try {
+    const test = await harness({ registerCleanup: close => { cleanups.push(close) } })
     const seeded = await seedLedger(ledgerAtBoot(test), sample)
     const begin = now()
     const read = readLedgerWorkload(seeded)
@@ -974,23 +975,22 @@ async function ledgerReadMemorySample(sample: number): Promise<SampleBody> {
     return { workload: { backend: 'memory', threadCount, notificationLimit: 100, operationCount: seeded.operationCount },
       stages: { ledgerReadMs: readMs, ...read.stages }, ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null }, counters: read.counters }
   } finally {
-    await test.fiber.dispose()
-    await test.facility.closeAll()
+    await drainCleanups(cleanups)
   }
 }
 
 async function ledgerReplaySqliteSample(sample: number): Promise<SampleBody> {
   const directory = await mkdtemp(join(root, 'artifacts/team-perf-sqlite-'))
   const path = join(directory, 'agent-team.sqlite')
-  let first: Awaited<ReturnType<typeof sqliteHarness>> | undefined
-  let second: Awaited<ReturnType<typeof sqliteHarness>> | undefined
+  const cleanups: Array<() => Promise<void>> = []
+  const registerCleanup = (close: () => Promise<void>) => { cleanups.push(close) }
   try {
-    first = await sqliteHarness(path, { registerCleanup: () => {} })
+    const first = await sqliteHarness(path, { registerCleanup })
     const seeded = await seedLedger(ledgerAtBoot(first), sample)
-    await first.fiber.dispose(); await first.facility.closeAll(); await first.backend.close(); first = undefined
+    await drainCleanups(cleanups)
     const begin = now()
     const hostBootBegin = now()
-    second = await sqliteHarness(path, { registerCleanup: () => {} })
+    const second = await sqliteHarness(path, { registerCleanup })
     const sqliteHostBootMs = elapsed(hostBootBegin)
     const replayBegin = now()
     const replayed = ledgerAtBoot(second)
@@ -1005,12 +1005,10 @@ async function ledgerReplaySqliteSample(sample: number): Promise<SampleBody> {
     return { workload: { backend: 'sqlite', threadCount, notificationLimit: 100, operationCount: seeded.operationCount },
       stages: { sqliteReplayMs: replayMs, sqliteHostBootMs, ledgerConstructorReplayMs, ledgerValidateMs, ledgerReadMs: readMs, ...read.stages }, ids: { requestId: null, operationId: null, noticeMessageId: null, turnId: null }, counters: read.counters }
   } finally {
-    for (const test of [second, first]) if (test !== undefined) {
-      await test.fiber.dispose().catch(() => {})
-      await test.facility.closeAll().catch(() => {})
-      await test.backend.close().catch(() => {})
-    }
-    await rm(directory, { recursive: true, force: true })
+    await runCleanupSteps([
+      () => drainCleanups(cleanups),
+      () => rm(directory, { recursive: true, force: true }),
+    ])
   }
 }
 
