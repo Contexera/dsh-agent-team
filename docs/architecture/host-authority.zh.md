@@ -26,6 +26,7 @@
 - 已提交的 Session 切换（`renewed`/`recycled`/历史 `rolled-over`）只记录目标绑定；退旧与启新是可收敛的 Host 副作用，由启动恢复或 `recoverMember` 补完。
 - 每个非 `enabled` 状态（`suspended`/`archived`/`inactive`）对应唯一幂等外部副作用集（见 [Member 生命周期](../domain-model.zh.md#member-lifecycle)），提交后与启动时均重复收敛。启动永不激活非 `enabled` Member，失败副作用记日志待下次重试，单 Member 生命周期操作按提交顺序串行（不同 Member 与 manager 互不阻塞；manager 卸载保留 100 ms 排空宽限）。
 - Task 提醒（`team/reminder-raised`，事件触发）与 Member 提醒（`member-reminders.ts`，定时器+事件驱动）写入私有 Inbox 标记；消费需匹配标记序号以防旧通知误消新触发，消费写入失败则撤销覆盖状态做有界重试。
+- Task 提醒和 Member 提醒分别合并各自的评估请求。评估失败后，后续触发可重新启动评估。
 - 投递副作用（提交监听、Client 失效、唤醒）在提交后的容错边界内执行；影响 ≥ 8 个身份的提交改入每 Member 有序队列延迟派发。唤醒失败清除通知覆盖以便下次提交重试（不二次写账本）；DM 失败返回显式“已落账未送达”错误。
 
 ## 哪些操作会唤醒 Member，以及 Member 卡住时怎么选

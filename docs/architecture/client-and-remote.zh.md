@@ -14,6 +14,8 @@ Host face declaration → generate:typert → Typert Host + Remote client → ct
 
 `InvocationDescriptor` 是本地反射元数据，不是线上消息；通信字段必须使用显式类型。修改声明与测试后重新生成，并运行 typecheck 和 build，不能手改生成文件。
 
+浏览器构建会从生成的 Remote Client 副本中去掉面向模型的 schema 描述、JSON Schema 投影和源码位置。运行时 Zod 校验器和磁盘上的 Remote 生成物保持不变。
+
 读取请求应明确用途。`view` 只有在需要整个请求范围的 Task、Thread、Claim 目录时才设置 `includeCatalog`，供模型侧 `team_view` 展示。Client 不请求该目录，只渲染当前页。
 
 `managerSession({})` 解析 Host 持有的 manager，不接受调用方指定身份。`newManagerSession({expectedSessionId})` 只替换调用方看到的那一代；id 过期时返回当前 Session，不另建一代。
