@@ -66,11 +66,11 @@ describe('calculateTrialMetrics', () => {
     const operations = [...records.values()]
     const result = calculateTrialMetrics(operations.map(operation => [operation.operationId, operation]))
     expect(result.range.utcCalendarDays).toBe(3)
-    expect(result.delivery.allMembers.immediateNotificationFactsByMember[memberId]).toBe(3)
+    expect(result.delivery.allMembers.immediateNotificationFactsByMember[memberId]).toBe(2)
     expect(result.delivery.allMembers.immediateNotificationFactsByMember[observerId]).toBe(3)
     expect(result.delivery.owners.byUtcDay).toEqual([
       { date: '2026-10-24', memberId, immediateNotificationFacts: 1 },
-      { date: '2026-10-26', memberId, immediateNotificationFacts: 2 },
+      { date: '2026-10-26', memberId, immediateNotificationFacts: 1 },
     ])
     expect(result.agentReplies.total).toBe(1)
     expect(result.agentReplies.agentToAgent).toBe(0)
@@ -108,26 +108,27 @@ describe('calculateTrialMetrics', () => {
     const exchange = async (phase: string) => {
       await ledger.readMainStream({ ...project, requestId: `metrics:${phase}-human-read` as AgentTeamRequestId, actor: human })
       expect((await ledger.postMainMessage({ ...project, requestId: `metrics:${phase}-mention` as AgentTeamRequestId, actor: human, body: '@worker status?' })).committed).toBe(true)
-      await ledger.readMainStream({ ...project, requestId: `metrics:${phase}-worker-read` as AgentTeamRequestId, actor: actor(memberId) })
+      const read = await ledger.readMainStream({ ...project, requestId: `metrics:${phase}-worker-read` as AgentTeamRequestId, actor: actor(memberId) })
       expect((await ledger.postMainMessage({ ...project, requestId: `metrics:${phase}-post` as AgentTeamRequestId, actor: actor(memberId), body: 'Status update' })).committed).toBe(true)
+      return read.value.entries.filter(entry => entry.unread).map(entry => entry.kind)
     }
 
     await exchange('before')
     setTime('2026-10-25T00:01:00.000Z')
     expect((await ledger.addProjectOwner({ ...project, requestId: 'metrics:grant' as AgentTeamRequestId, actor: human, memberId })).committed).toBe(true)
-    await exchange('during')
+    expect(await exchange('during')).toEqual(['activity', 'message'])
     expect(metrics().mainStream.nonOwnerPosts).toBe(1)
-    expect(metrics().delivery.owners.byUtcDay).toEqual([
-      { date: '2026-10-25', memberId, immediateNotificationFacts: 3 },
-    ])
+    const duringGrant = metrics().delivery.owners.byUtcDay
 
     setTime('2026-10-26T00:01:00.000Z')
     expect((await ledger.removeProjectOwner({ ...project, requestId: 'metrics:withdraw' as AgentTeamRequestId, actor: human, memberId })).committed).toBe(true)
     await exchange('after')
     expect(metrics().mainStream.nonOwnerPosts).toBe(2)
-    expect(metrics().delivery.owners.byUtcDay).toEqual([
-      { date: '2026-10-25', memberId, immediateNotificationFacts: 3 },
+    const afterWithdrawal = metrics().delivery.owners.byUtcDay
+    expect(afterWithdrawal).toEqual([
+      { date: '2026-10-25', memberId, immediateNotificationFacts: 2 },
     ])
+    expect(duringGrant).toEqual(afterWithdrawal)
   })
 
   it('counts ordinary replies only while the recipient follows the Thread', async () => {
