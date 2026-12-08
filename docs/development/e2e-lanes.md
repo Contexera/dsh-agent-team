@@ -18,6 +18,8 @@ npm run test:browser -- --deep
 
 Use the Node runner directly to list lanes without building. A lane selector matches a file name; `-t` narrows test names inside the selected files. Filtered runs still build and check available images, but skip the full `1440`/`390` width requirement. Check `artifacts/browser/summary.json` for lanes, timings, and the failed phase.
 
+Named phase functions organize the journey code. Select the lane file or Vitest test name, not a phase function.
+
 ## Full-run scheduling
 
 The unfiltered runner keeps `team-journey` and `team-manager` in a serial heavy batch because running them beside other full Harness scenarios caused hook timeouts. The deep profile replaces `team-journey` with `team-journey-deep`.

@@ -9,6 +9,8 @@ Opening a Thread scrolls to the latest fact, and a bounded read with a remaining
 
 Older facts are paged by the timeline's own 「加载更早消息」 action, so the first paint's history read is what decides whether it is offered. A read that was refused or rejected leaves the action standing, paging back from the oldest fact on screen under its own error surface, rather than stranding older facts behind a control that never appears.
 
+Away from the bottom, the Project discussion panel also keeps the visible Message in place when content above it expands or collapses.
+
 ## The Message row's identity line
 
 A Message leads with its author: the avatar seat and, beside it, the author name and the time. The seat is `--team-identity-seat` (34px) and is the single place the face's size is stated — the initial avatar and the uploaded-image avatar both take their width and height from it, the continuation row's time centres inside it, and the two hairlines that hug the text column are inset past it, so changing the face needs no second edit. It is declared on the shared conversation surface rather than the Thread page, because the Project feed renders the same Message rows.
