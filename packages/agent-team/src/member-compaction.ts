@@ -34,6 +34,18 @@ export function memberCompactionThreshold(tokens: number, contextWindow: number 
   return Math.floor(Math.min(tokens, contextWindow * MEMBER_WINDOW_RATIO, contextWindow - MEMBER_CONTEXT_RESERVE))
 }
 
+/**
+ * Output allowance for one request whose route declares a real cap — an
+ * explicit maxTokens or the adapter's defaultMaxTokens. `requestedTokens` is
+ * never undefined here: an uncapped route must not be given one, because the
+ * value persists in the request header and the compaction engine validates
+ * `window − reservedCompletionTokens − headroomTokens` against it on every
+ * model switch. Inventing `window − input − reserve` for an uncapped route
+ * inflates maxTokens toward the whole window, fails that validation, and can
+ * never self-heal — the rejected switch produces no new request to reprice.
+ * An undefined reservation is exactly what the upstream engine treats as
+ * uncapped, so the correct clamp for such a route is no clamp at all.
+ */
 export function memberOutputTokens(inputTokens: number, contextWindow: number, requestedTokens: number | undefined): number {
   const available = Math.floor(contextWindow - inputTokens - MEMBER_OUTPUT_RESERVE)
   if (available < 1) throw new Error('agent-team: context leaves no safe output space after compaction')
@@ -287,8 +299,11 @@ export function installMemberCompaction(
       ? await compactMemberInput({ ctx, agent, request, signal, engineFor, threshold, measure, measured }) : measured
     if (window === undefined) return request
     const requested = request.maxTokens ?? info?.defaultMaxTokens
+    // No declared cap anywhere: leave the request uncapped rather than inventing
+    // one — see the memberOutputTokens contract for the switch-validation deadlock.
+    if (requested === undefined) return request
     const outputTokens = memberOutputTokens(inputTokens, window, requested)
-    if (requested === undefined || outputTokens < requested) {
+    if (outputTokens < requested) {
       preparedClamp = { provider: request.provider, model: request.model, applied: outputTokens, requested: request.maxTokens }
       return { ...request, maxTokens: outputTokens }
     }

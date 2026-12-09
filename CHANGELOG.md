@@ -15,6 +15,7 @@ All notable changes to this project are documented in this file. The format foll
 
 **Fixed**
 
+- A Member routed to a model that declares no output cap no longer inflates its request maxTokens toward the whole context window. The invented cap persisted in the request header, so the compaction engine rejected every model switch as over-budget and the Member deadlocked until its generation was replaced; uncapped routes now stay uncapped, and only routes with an explicit or adapter-declared cap are clamped against the window.
 - A Member whose previous Session log was deleted or moved away no longer stays permanently unavailable: the carried-input replay treats a missing artifact like a corrupt one and is skipped, instead of failing the generation transition.
 - Expanding a Message in the Project panel no longer moves the Message the reader is scrolled to: the timeline keeps watching its content after the panel's projection replaces the loading placeholder.
 - When a message arrives or older history loads during a scroll, the timeline preserves the reader's latest position instead of snapping back to an earlier one.

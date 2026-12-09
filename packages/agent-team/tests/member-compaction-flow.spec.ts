@@ -13,7 +13,7 @@ import { DEFAULT_MEMBER_COMPACTION, installMemberCompaction, MEMBER_SUMMARY_INST
 class BudgetAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   readonly summaries: GenerateOptions[] = []
-  outputLimit = 128_000
+  outputLimit: number | undefined = 128_000
   overflowAtRequest: number | undefined
   /** Request positions (1-based across `requests`) that answer with a context overflow. */
   readonly overflowRequests = new Set<number>()
@@ -26,10 +26,10 @@ class BudgetAdapter extends LlmAdapter {
   beforeSummary: (() => void) | undefined
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    return Promise.resolve({ provider, id: model, name: model,
+    const base: LlmResolvedModelInfo = { provider, id: model, name: model,
       context: { contextWindow: this.windows.get(model) ?? (model === 'small' ? 272_000 : model === 'tiny' ? 8_000 : 2_000_000) },
-      defaultMaxTokens: this.outputLimit,
-    })
+    }
+    return Promise.resolve(this.outputLimit === undefined ? base : { ...base, defaultMaxTokens: this.outputLimit })
   }
 
   override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -184,6 +184,31 @@ describe('Member compaction through real requests', () => {
     expect(adapter.summaries).toHaveLength(0)
     expect(agent.session.requestHeader()?.config.model).toBe('large')
     expect(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')?.data.reason.kind).toBe('error')
+  })
+
+  it('leaves a route without any declared output cap uncapped instead of inflating maxTokens to the window', async () => {
+    // Regression for the model-switch deadlock: an invented `window − input − reserve` maxTokens
+    // persists in the request header, and compaction-basic validates its message budget against it,
+    // so a million-token window route could neither switch away nor produce another turn.
+    const { agent, adapter } = await fixture()
+    adapter.outputLimit = undefined
+    await send(agent, 20_000)
+    expect(adapter.requests).toHaveLength(1)
+    expect(adapter.requests[0]!.maxTokens).toBeUndefined()
+    expect(agent.session.requestHeader()?.config.maxTokens).toBeUndefined()
+    expect(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')?.data.reason.kind).toBe('completed')
+  })
+
+  it('applies a model switch away from an uncapped million-window route instead of deadlocking it', async () => {
+    const { agent, adapter } = await fixture()
+    adapter.outputLimit = undefined
+    await send(agent, 20_000)
+    agent.model.select({ provider: 'budget-test', model: 'small' })
+    adapter.outputLimit = 128_000
+    await send(agent, 20_000)
+    expect(adapter.requests).toHaveLength(2)
+    expect(adapter.requests[1]!.model).toBe('small')
+    expect(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')?.data.reason.kind).toBe('completed')
   })
 
   it('honors a smaller configured budget with no retained-tail floor', async () => {

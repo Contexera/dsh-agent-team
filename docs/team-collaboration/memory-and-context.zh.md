@@ -65,7 +65,9 @@ step 路由从 `agent/pre-step.modelSelection` 捕获，只在该 step 及其重
 
 若压缩后仍超阈值，且不是 summary 失败，则结束 turn。路由暂停后，provider overflow 也可能结束 turn。没有成功响应隔开的连续三次 provider overflow 会产生 compaction-unreachable 诊断与恢复选项；切换路由、新一代或成功 checkpoint 会清除该周期。
 
-每次请求的输出额度限制为 `W − estimated input − 4096`，不超过原请求额度。临时限制写入日志，下次计算前移除。窗口小于 20480 token 时无法容纳保留量，该策略不介入。只有预算失败才恢复未接纳输入；取消遵循 Agent 的 stop／dispose 语义。
+路由声明了真实输出上限（显式 maxTokens 或适配器 defaultMaxTokens）的请求，其输出额度限制为 `W − estimated input − 4096`，不超过原请求额度。临时限制写入日志，下次计算前移除。完全未声明上限的路由保持不限制：虚构额度会写入请求头，压缩引擎在每次模型切换时都会校验它，膨胀的上限会把成员锁死。
+
+窗口小于 20480 token 时无法容纳保留量，该策略不介入。只有预算失败才恢复未接纳输入；取消遵循 Agent 的 stop／dispose 语义。
 
 这是触发阈值，不是物理上限：工具输出可在下次请求前越过它。`memberCompaction.enabled: false` 恢复上游压力处理。volatile Host-row 组包含 `enabled` 与 `tokens`；Team「上下文」设置只编辑 `tokens`，接受 `256K`／`1M` 等容量，留空清除覆盖但不改变 `enabled`。普通 Session 不受影响。
 

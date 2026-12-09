@@ -67,7 +67,9 @@ A step permits at most one alternative summary attempt. A globally pinned or com
 
 A reduction that still leaves input over the trigger, without a summary failure, ends the turn. On a paused route, provider overflow can also end it. Three consecutive provider overflows without a settled response produce a compaction-unreachable diagnostic with recovery options; a route change, fresh generation, or successful checkpoint clears that episode.
 
-Each request's output allowance is capped at `W − estimated input − 4096`, never increased above its requested allowance. This temporary clamp is logged and removed before the next resolution. Below a 20480-token window the policy declines because its reserves cannot fit. Only budget failures restore unadmitted input; cancellation follows Agent stop/dispose semantics.
+A request whose route declares a real output cap — an explicit maxTokens or the adapter's defaultMaxTokens — has its allowance capped at `W − estimated input − 4096`, never increased above its requested allowance. This temporary clamp is logged and removed before the next resolution. A route with no declared cap anywhere stays uncapped: inventing an allowance would persist in the request header, which the compaction engine validates on every model switch, so an inflated cap deadlocks the Member.
+
+Below a 20480-token window the policy declines because its reserves cannot fit. Only budget failures restore unadmitted input; cancellation follows Agent stop/dispose semantics.
 
 This is a trigger, not a physical ceiling: tool output can cross it before the next request. `memberCompaction.enabled: false` restores upstream pressure handling. The volatile Host-row group contains `enabled` and `tokens`; the Team 「上下文」 setting edits only `tokens`, accepts capacities such as `256K`/`1M`, and a blank value clears the override without changing `enabled`. Ordinary Sessions are unchanged.
 
