@@ -342,6 +342,56 @@
    actions belong to — instead of covering the first words it acts on. A run's first Message is never a continuation, so no
    card ever needs room reserved above the first row of a timeline. */
 .messageRow[data-grouped] .messageCard { top: -28px; }
+/* Chat style (Settings → Team): one bubble per Message instead of the shared reading column.
+   The reader's own rows take the right seat, so their name line and bubble hug that edge. The
+   palette is the WeChat scheme the reader sampled in both themes; the dark values live below. */
+.messageRow[data-chat-style] {
+  --chat-other-bubble: #eeeef0;
+  --chat-own-bubble: #9df29f;
+  --chat-own-ink: #101910;
+  gap: 12px;
+}
+.messageRow[data-chat-style][data-chat-own] { flex-direction: row-reverse; }
+/* The name sits above the bubble, so the face levels with that line rather than the words. */
+.messageRow[data-chat-style] .messageIdentity,
+.messageRow[data-chat-style] .messageIdentityImage { margin-top: 2px; }
+/* A bubble is only as wide as its words: the column shrinks back onto its content instead of
+   claiming the whole track, which is what lets the own row hug the right edge. */
+.messageRow[data-chat-style] .messageBody {
+  align-items: flex-start;
+  flex: 0 1 auto;
+  max-width: 78%;
+}
+.messageRow[data-chat-style][data-chat-own] .messageBody { align-items: flex-end; }
+.messageRow[data-chat-style] .nameRow { padding: 0 4px 4px; }
+.messageRow[data-chat-style] .chatBubble {
+  background: var(--chat-other-bubble);
+  border-radius: 6px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 11px;
+}
+.messageRow[data-chat-style][data-chat-own] .chatBubble {
+  background: var(--chat-own-bubble);
+  color: var(--chat-own-ink);
+}
+/* The Markdown root states the primary label, which would out-rank the bubble's ink. */
+.messageRow[data-chat-style] .chatBubble .messageMarkdown > div:first-child { color: inherit; }
+/* Quote chrome is two grades down the label ramp; over green it takes the bubble's ink so the
+   shorten title never turns pale on a bright fill. */
+.messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineAuthor,
+.messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineText { color: inherit; }
+.messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineText { opacity: .72; }
+.messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineBar { background: currentColor; }
+/* The action card hangs from the row's outer corner; the own row's outer edge is the face. */
+.messageRow[data-chat-style][data-chat-own] .messageCard { left: 0; right: auto; }
+:global([data-ds-dark-theme]) .messageRow[data-chat-style] {
+  --chat-other-bubble: #2f2f30;
+  --chat-own-bubble: #35d28d;
+  --chat-own-ink: #0b2a1c;
+}
 .cardAction {
   background: transparent;
   border: 0;

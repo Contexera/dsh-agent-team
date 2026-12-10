@@ -16,6 +16,7 @@ import { isSingleBrandedRef, splitBrandedRefs } from './branded-refs.ts'
 import { plainGist } from './text-gist.ts'
 import { planMessageBody, shouldClampMessage, type PlannedMessageBody } from './message-body.ts'
 import { useAvatarImage } from './avatar-image.ts'
+import { useChatStyle } from './chat-style.ts'
 import css from './conversation.module.css'
 
 /** Bound inline Thread titles more tightly than cards; strip Markdown before truncating. */
@@ -130,6 +131,10 @@ function areMessagePropsEqual(previous: TeamMessageProps, next: TeamMessageProps
 export const TeamMessage = memo(function TeamMessage({ senderName, memberId, human, avatarUrl, body, occurredAt, mentionNames, senderTitle, grouped, readerName, replyTo, onReply, onOpenReplyTo, rowActions, messageRef, replyTarget, replyFlash, showGroupedTime, cardOpen, onToggleCard, attachments, loadAttachment, openAttachment, loadAttachmentApplications, t, onOpenRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf, onOpenMemberSession, children }: TeamMessageProps) {
   const avatarStyle = human ? undefined : { '--team-avatar-hue': memberHue(memberId) } as CSSProperties
   const identityImage = useAvatarImage(human ? avatarUrl : undefined)
+  // Chat style is a local reading preference: it turns off run grouping so every Message
+  // keeps its own name and avatar, and the reader's own rows move to the right seat.
+  const chatStyle = useChatStyle()
+  const continuation = grouped === true && !chatStyle
   const canOpenRefs = onOpenRef !== undefined
   // The stored body carries machine-facing `[attachment] <path>` prompt lines; the attachment strip renders from message metadata instead.
   const plan = useMemo(
@@ -210,46 +215,51 @@ export const TeamMessage = memo(function TeamMessage({ senderName, memberId, hum
     : plan.render === 'literal'
       ? <div className={css.messageText}>{onOpenRef === undefined ? displayBody : renderRefs(displayBody)}</div>
       : <div ref={markdownRef} className={css.messageMarkdown}><MarkdownText key={`${displayBody}:${onOpenRef === undefined ? 'literal' : 'refs'}`} text={displayBody} labels={markdownLabels} fileMentions={fileMentions} /></div>
+  // Chat style paints the words in one bubble per Message; the name line, mention chips,
+  // attachments and a feed's entry line stay outside it, so a bubble never swallows chrome.
+  const messageContent = <>
+    {replyTo !== undefined && (onOpenReplyTo === undefined
+      ? <span className={css.quoteLine} data-quote-line="">
+          <span className={css.quoteLineBar} aria-hidden="true" />
+          <span className={css.quoteLineBody}>
+            <span className={css.quoteLineAuthor}>{replyTo.senderName}</span>
+            <span className={css.quoteLineText}>{quoteExcerpt}</span>
+          </span>
+        </span>
+      : <button type="button" className={css.quoteLine} data-quote-line="" onClick={() => { onOpenReplyTo(replyTo.messageRef) }}
+          title={t?.('openRepliedMessage') ?? 'Go to the quoted message'}>
+          <span className={css.quoteLineBar} aria-hidden="true" />
+          <span className={css.quoteLineBody}>
+            <span className={css.quoteLineAuthor}>{replyTo.senderName}</span>
+            <span className={css.quoteLineText}>{quoteExcerpt}</span>
+          </span>
+        </button>)}
+    {/* Keep Markdown mounted while toggling the clamp, or its post-render ref/mention chips are lost. */}
+    {clampable ? <div data-document="" className={clamped ? css.messageClamp : undefined}>{bodyNode}</div> : bodyNode}
+    {clampable && (
+      <button type="button" className={css.messageExpand} data-message-expand="true" aria-expanded={expanded} onClick={() => { setExpanded(value => !value) }}>
+        {expanded ? (t?.('collapseMessage') ?? 'Show less') : (t?.('expandMessage') ?? 'Show more')}
+      </button>
+    )}
+  </>
   const copyLabel = copyState === 'copied'
     ? (t?.('copiedMessage') ?? 'Copied')
     : copyState === 'failed' ? (t?.('copyMessageFailed') ?? 'Copy failed') : (t?.('copyMessage') ?? 'Copy')
   return (
-    <article className={css.messageRow} data-human={human || undefined} data-grouped={grouped || undefined} data-mentions-me={mentionedInBody || undefined} data-message-ref={messageRef} data-replying-to={replyTarget || undefined} data-reply-flash={replyFlash || undefined} data-card-open={cardOpen || undefined} onClick={onToggleCard === undefined ? undefined : toggleCard}>
+    <article className={css.messageRow} data-human={human || undefined} data-grouped={continuation || undefined} data-chat-style={chatStyle || undefined} data-chat-own={(chatStyle && human) || undefined} data-mentions-me={mentionedInBody || undefined} data-message-ref={messageRef} data-replying-to={replyTarget || undefined} data-reply-flash={replyFlash || undefined} data-card-open={cardOpen || undefined} onClick={onToggleCard === undefined ? undefined : toggleCard}>
       {identityImage.image.kind === 'initial'
         ? <div className={css.messageIdentity} data-avatar="initial" style={avatarStyle} aria-hidden="true">{identityInitial(senderName)}</div>
         : <img className={css.messageIdentityImage} data-avatar="image" src={identityImage.image.src} alt="" aria-hidden="true" onError={identityImage.failed} />}
       {/* Use time of day in continuation seats; the date already lives on the identity line and day separator. */}
-      {grouped === true && showGroupedTime === true && occurredAt !== undefined && <span className={css.gutterTime} data-gutter-time="" aria-hidden="true" title={formatAbsoluteTime(occurredAt)}>{formatClockTime(occurredAt)}</span>}
+      {continuation && showGroupedTime === true && occurredAt !== undefined && <span className={css.gutterTime} data-gutter-time="" aria-hidden="true" title={formatAbsoluteTime(occurredAt)}>{formatClockTime(occurredAt)}</span>}
       <div className={css.messageBody}>
-        {!grouped && (
+        {!continuation && (
           <div className={css.nameRow}>
             <strong {...(senderTitle === undefined ? {} : { title: senderTitle })}>{senderName}</strong>
             {occurredAt !== undefined && <span className={css.messageTime}>{formatMessageTime(occurredAt)}</span>}
           </div>
         )}
-        {replyTo !== undefined && (onOpenReplyTo === undefined
-          ? <span className={css.quoteLine} data-quote-line="">
-              <span className={css.quoteLineBar} aria-hidden="true" />
-              <span className={css.quoteLineBody}>
-                <span className={css.quoteLineAuthor}>{replyTo.senderName}</span>
-                <span className={css.quoteLineText}>{quoteExcerpt}</span>
-              </span>
-            </span>
-          : <button type="button" className={css.quoteLine} data-quote-line="" onClick={() => { onOpenReplyTo(replyTo.messageRef) }}
-              title={t?.('openRepliedMessage') ?? 'Go to the quoted message'}>
-              <span className={css.quoteLineBar} aria-hidden="true" />
-              <span className={css.quoteLineBody}>
-                <span className={css.quoteLineAuthor}>{replyTo.senderName}</span>
-                <span className={css.quoteLineText}>{quoteExcerpt}</span>
-              </span>
-            </button>)}
-        {/* Keep Markdown mounted while toggling the clamp, or its post-render ref/mention chips are lost. */}
-        {clampable ? <div data-document="" className={clamped ? css.messageClamp : undefined}>{bodyNode}</div> : bodyNode}
-        {clampable && (
-          <button type="button" className={css.messageExpand} data-message-expand="true" aria-expanded={expanded} onClick={() => { setExpanded(value => !value) }}>
-            {expanded ? (t?.('collapseMessage') ?? 'Show less') : (t?.('expandMessage') ?? 'Show more')}
-          </button>
-        )}
+        {chatStyle ? <div className={css.chatBubble} data-chat-bubble="">{messageContent}</div> : messageContent}
         {(fallbackNames.length > 0 || plan.fallbackRefs.length > 0) && (
           <div className={css.mentionsRow}>
             {fallbackNames.map(name => <span key={name} className={css.mention} data-mention-chip="">@{name}</span>)}

@@ -238,6 +238,11 @@ export const zh = {
   humanSettingsUnavailable: '资料读不出来：{message}',
   humanSettingsVersion: '版本 {version}',
   humanSettingsUpdateAvailable: '有新版本 {version}，去查看发布说明',
+  // Chat style is a per-browser reading preference, so its copy sits beside the
+  // identity rows it changes rather than with any Host-row setting.
+  chatStyleTitle: '聊天风格',
+  chatStyleEnabled: '启用聊天风格',
+  chatStyleEnabledHint: '每条消息独立显示头像和名称；你发的消息靠右并带绿色气泡，成员的消息靠左。配色跟随明暗主题。',
   // The shared settings form's chrome and the two Host-row groups this page
   // edits. The generic labels match the shipped plugin settings pages word for
   // word, so the Team page reads as one more page in the same panel.
@@ -806,6 +811,9 @@ export const en = {
   humanSettingsUnavailable: 'The profile could not be read: {message}',
   humanSettingsVersion: 'Version {version}',
   humanSettingsUpdateAvailable: 'New version {version} available — see the release notes',
+  chatStyleTitle: 'Chat style',
+  chatStyleEnabled: 'Enable chat style',
+  chatStyleEnabledHint: 'Every message keeps its own avatar and name. Your messages sit on the right in a green bubble; members stay on the left. Colours follow the light or dark theme.',
   overridden: 'Overridden',
   reset: 'Reset to default',
   readOnly: 'This deployment stores settings read-only.',
