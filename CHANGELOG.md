@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format foll
 **Added**
 
 - Wake recycling gains a hard event-count ceiling (`maxEvents`, default 20000): a generation whose own durable log grows past it is recycled at the next wake even if the idle gap is still short, because resident Host memory grows with the log itself rather than the compacted context. A new `recycleMember` Remote action swaps one Member's generation on demand, honoring the master switch, the idle turn boundary, queued input, and owned-job guards. The Team settings page exposes the wake-recycle group and the Member editor offers the explicit recycle action.
+- Adds an opt-in chat style for Team conversations, switched on in Settings → Team: every Message keeps its own avatar and name, the reader's own Messages move to the trailing side in a tinted bubble, and Member Messages sit opposite, with colours following the light and dark theme. The preference is a per-browser reading choice, and the default stays the existing shared reading column.
 
 **Improved**
 
