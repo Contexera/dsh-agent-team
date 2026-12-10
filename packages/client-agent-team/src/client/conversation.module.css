@@ -349,10 +349,10 @@
    Fills speak the platform's own language: the other's seat is the interactive hover wash
    (the same ground a chip or a hovered row takes), and the reader's own is a translucent
    wash of the business primary rather than a solid brand block — the count badge is the
-   only surface allowed to carry that colour at full strength. Both are alpha fills, so the
-   dark theme below only restates the alphas. */
+   only surface allowed to carry that colour at full strength. Both are alpha fills: the
+   other seat reads the hover wash token itself, so a theme retune reaches the bubble. */
 .messageRow[data-chat-style] {
-  --chat-other-bubble: rgba(38, 49, 72, 0.06);
+  --chat-other-bubble: var(--dsw-alias-interactive-bg-hover);
   --chat-own-bubble: color-mix(in srgb, var(--dsw-alias-state-business-primary) 15%, transparent);
   --chat-own-ink: var(--dsw-alias-label-primary);
   gap: 12px;
@@ -405,13 +405,13 @@
 /* Inside a bubble the chip's drop shadow would read as dirt on a flat fill rather than
    elevation, so the chat seats drop it and keep only the tint that names the chip. */
 .messageRow[data-chat-style] .chatBubble .mention { box-shadow: none; }
-/* The action card hugs the bubble's side edge — inset by the face and the row's gap — rather
-   than floating out at the article's far corner: in a wide feed the article is much wider than
-   its bubble, and a corner-hung card would read as belonging to empty space. */
-.messageRow[data-chat-style] .messageCard { left: 46px; right: auto; }
-.messageRow[data-chat-style][data-chat-own] .messageCard { left: auto; right: 46px; }
+/* The action card keeps hanging from the row's outer top corner, exactly as the reading
+   column does, and the own row's outer corner is the left edge, so it mirrors. Inset at the
+   bubble's side the card landed on the author's own name line — it is 88px wide against a
+   32–45px name, so every hover hid that name, and the name line is what this style is for.
+   The corner a wide feed leaves empty is the price of never covering the words. */
+.messageRow[data-chat-style][data-chat-own] .messageCard { left: 0; right: auto; }
 :global([data-ds-dark-theme]) .messageRow[data-chat-style] {
-  --chat-other-bubble: rgba(255, 255, 255, 0.08);
   --chat-own-bubble: color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent);
   --chat-own-ink: var(--dsw-alias-label-primary);
 }
