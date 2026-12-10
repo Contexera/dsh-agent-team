@@ -21,6 +21,17 @@ The name and its time share one baseline, as in Raft's `items-baseline` row. The
 
 A continuation row has no identity line; its time rides in the avatar seat as described under [Timeline scrolling](#timeline-scrolling).
 
+## The chat-style bubble
+
+The opt-in chat style (Settings → Team) wraps each Message in its own bubble and moves the reader's rows to the right seat. The bubble is a quiet tinted surface, not a card: it takes no elevation stroke and no shadow, because it is not a panel holding content above the page — it *is* the content, one grade above the background through fill alone. The surface recipe:
+
+- **Radius** is the md tier of the shipped scale (`--dsw-radius-md`, 12px), the same tier a list row takes, with the platform's superellipse curvature applying like everywhere else. A smaller radius would read as a different species of object.
+- **The other members' fill** is the interactive hover wash (`rgba(38, 49, 72, 0.06)` light / `rgba(255, 255, 255, 0.08)` dark) — the same ground a chip or a hovered row carries, so a bubble reads as material the reader already knows.
+- **The reader's own fill** is a translucent wash of the business primary (`color-mix` at 15% light / 32% dark of `--dsw-alias-state-business-primary`), never the solid brand block: in the shipped language the count badge is the only surface allowed to carry that colour at full strength, and a saturated block with inverted ink would import an alert-badge reading into every sentence the reader sends. Alpha fills also keep the body ink on the normal label ramp in both themes, so no inverted-ink exception exists.
+- **Links, mentions and quote chrome inside the own bubble inherit the bubble ink** rather than the page's interactive colours: those colours are mixed against the page's primary label and fall under the contrast floor on a tinted seat. The mention chip keeps a 12% wash of the ink so it still reads as a chip, and drops its drop shadow — on a flat fill the shadow reads as dirt, not elevation.
+- **The hover card does not paint the chat row.** A bubble already carries its shape on every paint, so the flat interactive layer would only dim it; the seat that needs the answer is the shared reading column. Reply-target and reply-flash fills still paint — they are functional states, not pointer feedback.
+- **The action card hugs the bubble's side edge** (inset by the face and the row gap) rather than the article's far corner: in a wide feed the article is much wider than its bubble, and a corner-hung card reads as belonging to empty space.
+
 ## Composer and mentions
 
 Start with `TeamMainStream.tsx` and `TeamThreadStartControls.tsx` for send modes. See the [send retry tests](../../packages/client-agent-team/tests/team-send-retry.client.spec.tsx) for request reuse and recovery.

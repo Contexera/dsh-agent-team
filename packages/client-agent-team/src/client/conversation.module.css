@@ -209,8 +209,10 @@
 /* The Message the composer is answering holds the same layer until sent or cancelled, showing which row the banner's parent is. */
 [data-team-thread] .messageRow[data-replying-to] { border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); }
 @media (hover: hover) {
-  [data-team-thread] .messageRow:hover,
-  [data-team-thread] .messageRow:has(:focus-visible) { border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); }
+  /* A bubble row already carries its shape on every paint, so the flat layer would only
+     dim it; the seat that needs the answer is the shared reading column. */
+  [data-team-thread] .messageRow:not([data-chat-style]):hover,
+  [data-team-thread] .messageRow:not([data-chat-style]):has(:focus-visible) { border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); }
 }
 /* One short pulse of the same layer marks the Message a reader jumped to. */
 @keyframes rowFlash {
@@ -343,12 +345,16 @@
    card ever needs room reserved above the first row of a timeline. */
 .messageRow[data-grouped] .messageCard { top: -28px; }
 /* Chat style (Settings → Team): one bubble per Message instead of the shared reading column.
-   The reader's own rows take the right seat, so their name line and bubble hug that edge. The
-   palette is the WeChat scheme the reader sampled in both themes; the dark values live below. */
+   The reader's own rows take the right seat, so their name line and bubble hug that edge.
+   Fills speak the platform's own language: the other's seat is the interactive hover wash
+   (the same ground a chip or a hovered row takes), and the reader's own is a translucent
+   wash of the business primary rather than a solid brand block — the count badge is the
+   only surface allowed to carry that colour at full strength. Both are alpha fills, so the
+   dark theme below only restates the alphas. */
 .messageRow[data-chat-style] {
-  --chat-other-bubble: #eeeef0;
-  --chat-own-bubble: #9df29f;
-  --chat-own-ink: #101910;
+  --chat-other-bubble: rgba(38, 49, 72, 0.06);
+  --chat-own-bubble: color-mix(in srgb, var(--dsw-alias-state-business-primary) 15%, transparent);
+  --chat-own-ink: var(--dsw-alias-label-primary);
   gap: 12px;
 }
 .messageRow[data-chat-style][data-chat-own] { flex-direction: row-reverse; }
@@ -366,12 +372,12 @@
 .messageRow[data-chat-style] .nameRow { padding: 0 4px 4px; }
 .messageRow[data-chat-style] .chatBubble {
   background: var(--chat-other-bubble);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-md, 12px);
   box-sizing: border-box;
   color: var(--dsw-alias-label-primary);
   max-width: 100%;
   min-width: 0;
-  padding: 8px 11px;
+  padding: 8px 12px;
 }
 .messageRow[data-chat-style][data-chat-own] .chatBubble {
   background: var(--chat-own-bubble);
@@ -379,18 +385,35 @@
 }
 /* The Markdown root states the primary label, which would out-rank the bubble's ink. */
 .messageRow[data-chat-style] .chatBubble .messageMarkdown > div:first-child { color: inherit; }
-/* Quote chrome is two grades down the label ramp; over green it takes the bubble's ink so the
-   shorten title never turns pale on a bright fill. */
+/* Quote chrome is two grades down the label ramp; over the tinted fill it takes the bubble's
+   ink so the shorten title never turns pale. The excerpt's fade stops short of the full
+   three-quarter drop, or it would wash under the 4.5 line against the lighter seats. */
 .messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineAuthor,
 .messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineText { color: inherit; }
-.messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineText { opacity: .72; }
+.messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineText { opacity: .85; }
 .messageRow[data-chat-style][data-chat-own] .chatBubble .quoteLineBar { background: currentColor; }
-/* The action card hangs from the row's outer corner; the own row's outer edge is the face. */
-.messageRow[data-chat-style][data-chat-own] .messageCard { left: 0; right: auto; }
+/* Interactive ink — mentions, ref and file links — is mixed against the page's primary label,
+   a near-white ink in the dark theme: left alone on the tinted fill it can sink under the 4.5
+   line. Inheriting the bubble's ink keeps every link readable; the mention chip keeps a
+   translucent wash of that same ink so it still reads as a chip. */
+.messageRow[data-chat-style][data-chat-own] .chatBubble .refLink,
+.messageRow[data-chat-style][data-chat-own] .chatBubble .attachmentRetry { color: inherit; }
+.messageRow[data-chat-style][data-chat-own] .chatBubble .mention {
+  background: color-mix(in srgb, var(--chat-own-ink) 12%, transparent);
+  color: inherit;
+}
+/* Inside a bubble the chip's drop shadow would read as dirt on a flat fill rather than
+   elevation, so the chat seats drop it and keep only the tint that names the chip. */
+.messageRow[data-chat-style] .chatBubble .mention { box-shadow: none; }
+/* The action card hugs the bubble's side edge — inset by the face and the row's gap — rather
+   than floating out at the article's far corner: in a wide feed the article is much wider than
+   its bubble, and a corner-hung card would read as belonging to empty space. */
+.messageRow[data-chat-style] .messageCard { left: 46px; right: auto; }
+.messageRow[data-chat-style][data-chat-own] .messageCard { left: auto; right: 46px; }
 :global([data-ds-dark-theme]) .messageRow[data-chat-style] {
-  --chat-other-bubble: #2f2f30;
-  --chat-own-bubble: #35d28d;
-  --chat-own-ink: #0b2a1c;
+  --chat-other-bubble: rgba(255, 255, 255, 0.08);
+  --chat-own-bubble: color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent);
+  --chat-own-ink: var(--dsw-alias-label-primary);
 }
 .cardAction {
   background: transparent;

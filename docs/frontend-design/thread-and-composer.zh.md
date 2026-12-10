@@ -22,6 +22,17 @@
 
 续行没有身份行，它的时间按上面[时间线滚动](#时间线滚动timeline-scroll)所述坐在头像座位里。
 
+## 聊天气泡（chat-style bubble）
+
+可选的聊天样式（Settings → Team）把每条 Message 包进自己的气泡，并把读者自己的行移到右侧座位。气泡是安静的着色面，不是卡片：它不带 elevation 描边、不带阴影，因为它不是浮在页面之上承载内容的面板——它本身就是内容，只靠填充比背景高出一级。面的配方：
+
+- **圆角**取产品圆角刻度的 md 档（`--dsw-radius-md`，12px），与列表行同一档，平台的 superellipse 曲率照常生效。更小的圆角会让它读成另一种物体。
+- **其他成员的填充**就是交互 hover 底色（浅色 `rgba(38, 49, 72, 0.06)` / 暗色 `rgba(255, 255, 255, 0.08)`）——与 chip、hover 行同一块料，气泡因此读成读者已经认识的材质。
+- **读者自己的填充**是 business 主色的透明洗（`--dsw-alias-state-business-primary` 经 `color-mix` 取 15% 浅色 / 32% 暗色），绝不用实心品牌色块：在产品的语言里，计数徽章是唯一允许全强度承载这个颜色的面；饱和色块配反白字会把警示徽章的读感带进读者发出的每一句话。透明填充还让正文墨色在两个主题里都留在正常 label 阶梯上，不存在反白墨的例外。
+- **自己气泡内的链接、mention 与引用件继承气泡墨色**，而不是页面的交互色：那些颜色是相对页面主label调和的，落在着色座位上会跌破对比度下限。mention chip 保留 12% 墨色洗让它仍读作 chip，并去掉投影——在平坦填充上，投影读作脏污而不是层叠。
+- **hover 层不再涂在聊天行上。**气泡在每次绘制里都自带形状，平的交互层只会把它弄脏；需要这层应答的是共享阅读栏。reply-target 与 reply-flash 的填充照常——它们是功能状态，不是指针反馈。
+- **操作卡片贴着气泡的侧边**（按头像宽加行间距内缩），而不是挂在 article 的远角：宽 feed 里 article 比气泡宽得多，挂角的卡片会读成属于一片空白。
+
 ## Composer 与 @mention
 
 修改发送分支时，从 `TeamMainStream.tsx` 和 `TeamThreadStartControls.tsx` 查起；重试与幂等见 [发送重试测试](../../packages/client-agent-team/tests/team-send-retry.client.spec.tsx)。
