@@ -14,8 +14,6 @@ import { HumanProfileSettings } from './HumanProfileSettings.tsx'
 import { ChatStyleSettings } from './ChatStyleSettings.tsx'
 import css from './team-settings.module.css'
 
-/** The Team's settings page: identity, the Host row's two configuration groups, the local environment check, and the version footnote. It owns no durable fact and no copy of one — identity writes through the Team Remote, both groups through the shared configuration form — and a failed write keeps the typed value and reports the Host's reason. */
-
 export interface TeamSettingsInjected {
   /** The shared Human identity projection: profile facts plus post-write refresh. */
   identity: TeamHumanIdentityFace
@@ -43,16 +41,22 @@ export type TeamSettingsProps =
 export function TeamSettingsSection(props: TeamSettingsProps) {
   const { t, identity } = props
   const profile = useHumanIdentity(identity)
+  const hasAgentSettings = props.teamConfig || props.wakeRecycleConfig || props.extraToolGrants || props.workerConfig
 
   return <div className={css.section}>
     <h2 className={css.heading}>{t('teamSettingsTitle')}</h2>
-    <p className={css.intro}>{t('teamSettingsIntro')}</p>
-    <HumanProfileSettings profile={profile} identity={identity} t={t} saveName={props.saveName} uploadAvatar={props.uploadAvatar} removeAvatar={props.removeAvatar} />
-    {props.extraToolGrants === undefined ? null : <ExtraToolGrantsSettings t={t} face={props.extraToolGrants} />}
-    <ChatStyleSettings t={t} />
-    {props.teamConfig === undefined ? null : <ContextSettings t={t} face={props.teamConfig} />}
-    {props.wakeRecycleConfig === undefined ? null : <WakeRecycleSettings t={t} face={props.wakeRecycleConfig} />}
-    {props.workerConfig === undefined ? null : <WorkerSettings t={t} face={props.workerConfig} />}
+    <div>
+      <h3 className={css.category}>{t('teamSettingsPersonal')}</h3>
+      <HumanProfileSettings profile={profile} identity={identity} t={t} saveName={props.saveName} uploadAvatar={props.uploadAvatar} removeAvatar={props.removeAvatar} />
+      <ChatStyleSettings t={t} />
+    </div>
+    {hasAgentSettings && <div>
+      <h3 className={css.category}>{t('teamSettingsAgents')}</h3>
+      {props.teamConfig && <ContextSettings t={t} face={props.teamConfig} />}
+      {props.wakeRecycleConfig && <WakeRecycleSettings t={t} face={props.wakeRecycleConfig} />}
+      {props.extraToolGrants && <ExtraToolGrantsSettings t={t} face={props.extraToolGrants} />}
+      {props.workerConfig && <WorkerSettings t={t} face={props.workerConfig} />}
+    </div>}
     <div className={css.environment}>
       <EnvironmentCheck t={t} environment={props.environment} />
     </div>

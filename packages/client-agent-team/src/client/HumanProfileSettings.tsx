@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import { HUMAN_AVATAR_MAX_BYTES } from '@contexera/dsh-agent-team/human-settings'
 import type { TeamHumanIdentitySnapshot, TeamHumanProfileActionOutcome } from './human-identity.ts'
@@ -44,6 +44,8 @@ export function HumanProfileSettings(props: HumanProfileSettingsProps) {
   const [rereading, setRereading] = useState(false)
   const [notice, setNotice] = useState<SettingsNotice | null>(null)
   const filePicker = useRef<HTMLInputElement | null>(null)
+  const nameId = useId()
+  const hintId = useId()
 
   const name = draft.kind === 'editing' ? draft.text : profile.name ?? ''
   const dirty = draft.kind === 'editing' && draft.text.trim() !== (profile.name ?? '')
@@ -131,11 +133,13 @@ export function HumanProfileSettings(props: HumanProfileSettingsProps) {
       : <div className={css.rows}>
         <div className={css.row}>
           <div className={css.rowText}>
-            <div className={css.title}>{t('humanSettingsName')}</div>
-            <div className={css.desc}>{t('humanSettingsNameHint')}</div>
+            <label className={css.title} htmlFor={nameId}>{t('humanSettingsName')}</label>
+            <div id={hintId} className={emptyName ? css.notice : css.desc}>
+              {emptyName ? t('humanSettingsNameEmpty') : t('humanSettingsNameHint')}
+            </div>
           </div>
           <form
-            className={css.controls}
+            className={css.nameForm}
             onSubmit={(event) => {
               event.preventDefault()
               void submitName()
@@ -143,7 +147,8 @@ export function HumanProfileSettings(props: HumanProfileSettingsProps) {
           >
             <Input
               className={css.nameInput!}
-              aria-label={t('humanSettingsName')}
+              id={nameId}
+              aria-describedby={hintId}
               aria-invalid={emptyName || undefined}
               value={name}
               disabled={saving || rereading || writesBlocked}
@@ -189,7 +194,6 @@ export function HumanProfileSettings(props: HumanProfileSettingsProps) {
 
   return <>
     {identityContent}
-    {emptyName && <p className={css.notice}>{t('humanSettingsNameEmpty')}</p>}
     {notice === null ? null : <div className={`${css.notice} ${notice.tone === 'saved' ? css.noticeSaved : ''}`} role={notice.tone === 'saved' ? 'status' : 'alert'}>
       <span>{notice.message}</span>
       {notice.reread && <Button variant="outline" disabled={rereading} onClick={() => { void rereadProfile() }}>

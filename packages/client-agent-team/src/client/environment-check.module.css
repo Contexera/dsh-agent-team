@@ -58,6 +58,13 @@
   outline-offset: 2px;
 }
 
+.block[data-environment='ok'] .body {
+  align-items: baseline;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
 .block[data-environment='ok'] .icon {
   color: var(--dsw-alias-state-success-primary);
 }

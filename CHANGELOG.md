@@ -11,11 +11,15 @@ All notable changes to this project are documented in this file. The format foll
 
 **Improved**
 
+- Team settings keep personal preferences visible and summarize Agent settings in expandable rows. Collapsing a row keeps pending edits. An empty tool catalog with no grants takes one line.
+- Agent and Project dialogs keep the title and actions in view while scrolling. Descriptions and owner responsibilities accept multiple lines. The Agent editor fits the model and reasoning effort side by side on wider screens and lets readers expand clipped Worker task previews by touch or keyboard.
 - Team reads and the Web Client start faster: the browser bundle drops by about half by dropping LLM-only tool schema metadata from its copy while keeping every parameter validator, and Thread, Inbox, task board and timeline scrolling no longer re-scan facts they have already seen. A cold Team start and a pinned timeline scroll see the largest gains.
 - Typing in a draft no longer redraws the timeline or other composers, and a Project reads its subscription list only when the Subscriptions tab is open.
 
 **Fixed**
 
+- Project and Agent menus stay visible on touchscreens and are reachable by keyboard even when an Agent session is unavailable.
+- Resizing the window while editing an Agent or Project keeps the dialog and its draft open when the DSH sidebar collapses.
 - A Member routed to a model that declares no output cap no longer inflates its request maxTokens toward the whole context window. The invented cap persisted in the request header, so the compaction engine rejected every model switch as over-budget and the Member deadlocked until its generation was replaced; uncapped routes now stay uncapped, and only routes with an explicit or adapter-declared cap are clamped against the window.
 - A Member whose previous Session log was deleted or moved away no longer stays permanently unavailable: the carried-input replay treats a missing artifact like a corrupt one and is skipped, instead of failing the generation transition.
 - Expanding a Message in the Project panel no longer moves the Message the reader is scrolled to: the timeline keeps watching its content after the panel's projection replaces the loading placeholder.

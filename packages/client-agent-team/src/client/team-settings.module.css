@@ -1,58 +1,50 @@
-/* Geometry follows the shipped settings page (760px column, 18px heading) and preference row (16px/0 padding, border-l2
-   separator, 12px control gap); the controls are the shipped Button/Input atoms, so only their seats are styled here. */
-
 .section {
+  color: var(--dsw-alias-label-primary);
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 20px;
   max-width: 760px;
-  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
 }
 
 .heading {
-  margin: 0;
   font-size: 18px;
   font-weight: 600;
-}
-
-/* The settings nav lists this page among the Harness's own pages, where a bare 「团队」 leaves the reader guessing what a change
-   would move. Shipped rate for a page intro. */
-.intro {
+  line-height: 26px;
   margin: 0;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-tertiary);
 }
 
-.rows {
-  display: flex;
-  flex-direction: column;
+.category {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  margin: 0 0 4px;
 }
 
 .row {
   align-items: center;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
   display: flex;
   gap: 12px;
   padding: 16px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
-.row:last-child {
+.row[data-chat-style-settings] {
   border-bottom: none;
 }
 
 .rowText {
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding-right: 48px;
 }
 
 .title {
   font-size: 14px;
+  font-weight: 400;
   line-height: 22px;
 }
 
@@ -62,17 +54,23 @@
   line-height: 18px;
 }
 
-.controls {
+.controls,
+.nameForm {
   align-items: center;
-  display: inline-flex;
-  flex: none;
-  gap: 12px;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
 }
 
-/* One line with the 36px Button beside it: the 32px Input atom would sit 4px short of the button it saves. */
-.nameInput {
+.nameForm {
+  width: 248px;
+}
+
+.nameForm .nameInput {
+  box-sizing: border-box;
+  flex: 1;
   height: 36px;
-  width: 200px;
+  min-width: 0;
 }
 
 /* The Human's face at the identity language's 40px seat. The static white is the platform's own white (`--dsw-static-*`),
@@ -106,143 +104,130 @@
   padding-top: 16px;
 }
 
-/* The Host row's configuration group. It opens on the same hairline the
- * identity rows close on, and its heading is the shipped settings card's group
- * heading — the plugin page's own section label, one step under the page h2. */
-.context {
+.environment:empty {
+  display: none;
+}
+
+.environment:not(:empty) + .footnote {
+  margin-top: -12px;
+}
+
+.group + .group {
   border-top: 1px solid var(--dsw-alias-border-l2);
-  padding-top: 16px;
 }
 
-.groupHeading {
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.5;
-  margin: 0;
-}
-
-/* The wake-recycling group. It opens on the same hairline as its siblings and
- * keeps the same disclosure rhythm the Worker group has: one line closed, a
- * 12px step between the sentence and the form when open. */
-.wakeRecycle {
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 16px;
-}
-
-/* The switch governs the three ceilings below it, so it closes on the same
- * hairline the form's own fields separate themselves with, and keeps their 12px
- * step rather than the identity list's 16px row. It also keeps its pair on one
- * line at every width: the phone seat stacks a row because a text field wants
- * the whole column, while a lone switch under its own sentence reads as an
- * orphan control with nothing to say which way it turns. */
-.wakeRecycle .row {
+.groupRow {
   align-items: center;
-  flex-direction: row;
-  padding: 0 0 12px;
-}
-
-/* The field's own query container: it answers the width the group actually
- * gets, not the width of the page section around it. */
-.fieldStack {
-  container-name: team-context;
-  container-type: inline-size;
-}
-
-/* The shipped field lays its label and its override badge on one line, and a
- * ~106px column cannot hold both: the label's own box collapses to zero width
- * and reads one character per line. While the group is that narrow, let the
- * row wrap so the badge sits under the label instead of beside it.
- *
- * The two selectors name the shipped field's wrappers by shape (the row that
- * holds the label group, and the label group itself) because the field owns its
- * markup and offers no class hook. If that shape changes the rules stop
- * matching and the field keeps the shipped layout — a narrow page that squeezes
- * rather than a broken selector. */
-@container team-context (max-width: 200px) {
-  .context div:has(> div > label) {
-    flex-wrap: wrap;
-  }
-
-  .context div:has(> label) {
-    flex-basis: 100%;
-  }
-}
-
-/* The Worker group. It opens on the page's hairline like the context group, and
- * its switches keep the identity rows' shape; only the separators move to the
- * group, which draws them between blocks at either depth. */
-.worker {
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 16px;
-}
-
-/* The one fact the experimental switch turns on: a local CLI under its own
- * native permissions. Read before the switch, so it is not a post-hoc note. */
-.groupIntro {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
-  margin: 0;
-}
-
-/* A group is a disclosure: closed it is one line — title, a phrase derived from
- * what is stored, a chevron — open it holds its own controls. Both collapsible
- * groups share this toggle and body so the page has one disclosure language; the
- * Worker group adds a nested layer-2 panel, the wake group does not. */
-.groupToggle {
-  align-items: baseline;
   background: none;
   border: 0;
+  box-sizing: border-box;
   color: inherit;
-  cursor: pointer;
   display: flex;
   font: inherit;
-  gap: 8px;
-  padding: 0;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 0;
   text-align: start;
   width: 100%;
 }
 
-.groupToggleSummary {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 1.5;
+button.groupRow {
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+.groupRow:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  button.groupRow:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    box-shadow: 0 0 0 4px var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.groupRow:not(button) {
+  padding-inline-end: 24px;
+}
+
+.groupRow .title {
+  flex: none;
+  max-width: 55%;
+}
+
+.summary {
+  color: var(--dsw-alias-label-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 2px 10px;
+  justify-content: flex-end;
+  line-height: 20px;
   margin-inline-start: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: end;
+  text-wrap: pretty;
+}
+
+.draftStatus {
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 500;
 }
 
 .chevron {
-  align-self: center;
   color: var(--dsw-alias-label-tertiary);
   display: inline-flex;
   flex: none;
-  transition: transform 120ms ease;
 }
 
-.chevronOpen {
+.groupRow[aria-expanded='true'] .chevron {
   transform: rotate(180deg);
 }
 
-.groupBody {
+.groupBody:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 0 0 16px;
 }
 
-/* The UA stylesheet's `[hidden] { display: none }` loses to the `display` above,
- * so the collapsed body has to say it itself; jsdom loads no stylesheet and
- * would have called the closed group hidden either way. */
-.groupBody[hidden] {
-  display: none;
+.groupIntro {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  margin: 0;
+}
+
+/* SettingsForm places its action row immediately after the supplied controls. */
+.fieldStack + div,
+.workerFields + div {
+  justify-content: flex-end;
+}
+
+.fieldStack > :first-child:not(.row) {
+  padding-top: 0;
+}
+
+.fieldStack > :last-child {
+  padding-bottom: 0;
+}
+
+.fieldStack .row {
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  padding: 0 0 12px;
+}
+
+/* The shipped field pairs the label and override controls on one line.
+   Let the controls wrap where a translated label needs the column. */
+@container (max-width: 360px) {
+  .fieldStack div:has(> div > label) {
+    flex-wrap: wrap;
+  }
+
+  .fieldStack div:has(> label) {
+    flex-basis: max-content;
+  }
 }
 
 .workerFields {
@@ -266,10 +251,8 @@
   border-radius: var(--dsw-radius-md);
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  /* Vertical only: the fill marks the group, and every field keeps the page's
-     single label column instead of stepping 16px inward. */
-  padding: 14px 0 16px;
+  gap: 18px;
+  padding: 4px 0;
 }
 
 .defaultEngine {
@@ -455,31 +438,6 @@
   gap: 8px;
 }
 
-/* Extra tool grants: a discoverable name list rather than a plugin-local
- * settings form. The selected count and draft actions stay visible while the
- * Host's independent list/catalog reads move through loading and failure. */
-.extraTools {
-  border-top: 1px solid var(--dsw-alias-border-l2);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 16px;
-}
-
-.extraToolHeading {
-  align-items: baseline;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-
-.extraToolCount {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
-  margin-inline-start: auto;
-}
-
 .extraSearch {
   display: flex;
   flex-direction: column;
@@ -496,6 +454,10 @@
   max-height: 240px;
   overflow: auto;
   padding: 4px;
+}
+
+.toolList > li {
+  min-width: 0;
 }
 
 .toolChoice {
@@ -630,45 +592,39 @@
   margin: 0;
 }
 
-@media (min-width: 560px) {
+@container (min-width: 480px) {
   .toolList {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container (max-width: 520px) {
-  .extraToolCount {
-    flex-basis: 100%;
-    margin-inline-start: 0;
-  }
-
-  .actionSpacer {
-    display: none;
-  }
-
-  .extraActions > :last-child {
-    margin-inline-start: auto;
-  }
-}
-
-/* The settings shell keeps its 188px nav rail at every viewport, so on a phone the content column is ~100px wide; the row
-   stacks and the controls wrap. The section is its own container, so this answers the width it gets, not the viewport's. */
-@container (max-width: 420px) {
-  .row {
+@container (max-width: 500px) {
+  .rows .row {
     align-items: stretch;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
-  .rowText {
-    padding-right: 0;
-  }
-
-  .nameInput {
+  .nameForm {
     width: 100%;
   }
 
   .controls {
     flex-wrap: wrap;
+  }
+}
+
+@container (max-width: 360px) {
+  .groupRow {
+    gap: 6px;
+  }
+
+  .summary {
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .extraActions {
+    gap: 4px;
   }
 }

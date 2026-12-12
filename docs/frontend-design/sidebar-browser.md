@@ -26,9 +26,11 @@ Only the active leaf row has `aria-current="page"`, and exactly one row carries 
 
 An embedded Member Session or the manager destination can stand over a Team face the reader is still on — an Inbox or Task board page, or a Project or Thread. The Member view takes the marker for its Agent card; the manager takes it for its own row. The face underneath keeps its place without the marker, and takes it back when the overlay closes (the Inbox and Task board entries included, either of which is otherwise the marked row while its page stands).
 
-Row ellipsis menus use public `Menu`, are visible on hover/focus/menu-open, and pin the row background while open.
+Project and Agent rows use the public `Menu`. Touch devices always show the action button. With a mouse it appears on hover, keyboard focus or while open. The button stays reachable by Tab even if the Session is disabled. The row stays highlighted while its menu is open.
 
-Project and Agent editors use public Remote mutations and Host projections rather than optimistic inline edits. Agent model selection uses the public menu and Host model directory and offers no "follow the global default" row: creating an Agent requires naming a route, so the trigger reads "Choose a model" and the create button stays disabled until one is picked. The trigger is that Input frame itself (32px, md radius, l4 stroke written 1px), so it stands in the column with the name and description fields instead of reading as a third shape.
+Agent and Project creation and editing share `TeamEditorDialog`. The public `Modal` keeps the title, saved identity, close button and form actions visible while the body scrolls. Descriptions accept multiple lines. If the sidebar collapses during editing, the panel stays mounted until the dialog closes. Focus then returns to its rail button when the rail is visible.
+
+The editors use public Remote mutations and wait for Host projections. Agent creation requires a specific model from `session.modelCatalog`. Until selection, the button reads “Choose a model” and creation is disabled. The public `Menu` triggers match the 32px Input frame. When the model offers reasoning effort choices, the two fields sit side by side and stack in a narrow dialog.
 
 An edit replaces the route without clearing it back to the Host default. Changing an active model preserves Member and Session identity. Selecting an Agent opens its embedded Session without leaving Team mode; explicit Team navigation closes that overlay.
 
@@ -36,45 +38,37 @@ The Project editor's Owners section renders the Human first as a fixed owner wit
 
 Each Agent owner also carries its responsibility as a block indented to the row's copy column: the recorded text at 12px/18px secondary, or `未说明` / `Unspecified` at tertiary when the grant records none. A text longer than 120 characters folds to a three-line preview behind the same alpha-mask fade the reminder note uses.
 
-The block's foot line holds the two controls: the `展开全文`/`收起` toggle at its left and a ghost `编辑` at its right, so the text never shares a row with a control it could squeeze into wrapping. Entries are separated by a hairline so several owners do not read as one run of text.
+The row has a separate line with the expansion control at the start and “Edit responsibility” at the end. Editing opens a multiline field with the recorded value and its own Cancel and Save responsibility actions. An empty submission clears the value. A refused write keeps the draft open with the Host error. The field matches Input typography, fill, border and focus.
 
-Editing replaces that block with a form in the same indented column: a textarea seeded with the recorded text on the dialog's own field surface, then an outline Cancel beside a primary Save at the row's end. The field is the Input's tier — 14px/22px text, md radius, l4 stroke, layer-1 fill and dimmed placeholder — with focus moving the stroke instead of drawing a ring.
-
-Blank is a real instruction — clear the text — so it submits an empty value rather than acting as a no-op. A refused write leaves the form open on the draft with the Host's message while the projection keeps the old text.
-
-Above the addable list, one optional field states the responsibility the next grant will record; a committed grant consumes it and the field starts blank again. The text is the projection's, never the draft's: a row shows what the Host stored only after the refresh returns it.
+The optional multiline field above the available Agents applies to the next grant. It clears on success. If nobody is eligible, a single line explains why there is no list. Responsibility text is shown only after the Host projection refreshes.
 
 A question mark beside the sidebar's Projects label, and another beside this section's Owners label, each shows its explanation on hover, to the right of the mark. Covering the row beside it is accepted. A Project is a standing scope, mentioning someone outside it adds them, and who receives a message depends on following and on being mentioned. Each mark is its own button, so reading it does not fold the section or submit the editor.
 
-When a Member's generation is swapped, the Agents panel observes the old→new Session binding and follows exactly once — only when the embedded page equals the observed old live Session id — and never redirects an archive view. No surface offers to reset a Member's context.
+When a Member's generation is swapped, the Agents panel observes the old→new Session binding and follows exactly once — only when the embedded page equals the observed old live Session id — and never redirects an archive view. The Agent editor offers a separate, confirmed request to recycle a generation through `recycleMember`. The Host may decline the request. Memory and Task state survive a generation change.
 
 The narrow rail's content icons read top-down Inbox (`IconQueueOutlineRegular`) → Task board (`IconChecklistOutlineRegular`) → Team manager (`IconSlidersTwoOutlineRegular`) → Projects (`IconListPenOutlineRegular`) → Agents (`IconAgentPresetOutlineRegular`), all at 16px; the member icon stays unused by the rail.
 
 The Inbox and Task board icons are destinations: clicking one opens its page and expands the sidebar; the Projects/Agents icons expand the sidebar and focus their section header. Agent creation carries no Project page and the Agent editor carries no membership section.
 
-The Agent editor does carry that Member's own reminders, as a group under the form rather than inside it, opening on the settings page's own group heading over a hairline so it stands a rank above the field labels around it: only a reminder that can still fire is listed. Each row leads with the note — folded behind a Show more control when it is long — then a footer line where the stored schedule, state, and occurrence facts sit beside the withdraw button; a fired or cancelled reminder stays in the ledger but leaves this management surface.
+The Agent editor lists reminders that can still fire, below the form. A row shows the expandable note, schedule, state, occurrence information and withdrawal action. Fired or cancelled reminders stay in the ledger. When reminders or Worker runs are empty, the group heading carries the empty status.
 
-The editor carries that Member's Worker runs as a second group under the form, on the same group heading and break, but each run reads in two lines: the task line names the engine and the delegated task, cut to one line with the Host's bounded task preview — 240 characters — behind `title`, and the facts line holds the state word, where the run was bound — `Project only`, `Thread`, `Task Thread` — and its start time in one run of text (minutes only for today, no year within the year).
+Each Worker run shows the engine and a one-line task preview. If the line is clipped, the text becomes a button that expands the Host preview (up to 240 characters) by touch, click, Enter or Space. The second line combines a status indicator and text, target (Project, Thread or Task Thread) and start time. Today's times omit the date and dates in the current year omit the year.
 
-That facts line's right edge holds the row's one control: `Stop` while the run is live, `View diagnostic` once it has ended.
+The heading shows the number of displayed runs. Live and unconfirmed runs take priority. The latest endings fill any remaining places up to five. All live runs remain visible even when there are more than five.
 
-One control per row is what keeps every row two lines: no row carries both, so nothing wraps under the facts line even in the narrow dialog. An unconfirmed run carries neither — this Host can neither stop it nor find its record — and says so in one line under its facts.
-
-The list is a window of five rows, and its heading row says so in four characters: live and unconfirmed runs hold their seats first, and the newest endings fill the rest by ending time. A Member with two runs going therefore sees three endings, and a live run is never the one the window drops — so more than five live runs make the list longer than the window.
-
-Only an ended run carries the diagnostic door — a live run has no native record yet, and an unconfirmed one has none this Host can find.
+Live runs offer Stop. Ended runs offer View diagnostic. An unconfirmed run explains why neither action is available.
 
 The visible word, the accessible name, `aria-expanded` and the click are one flag — a row reading `收起诊断` is also named `收起诊断：{task}`, and a second press while the read is in flight folds it rather than reading again. A receipt's ending wins over the snapshot, so a stopped or failed run stays listed in the state it really reached, and an answer that lands after the reader moved on does not replace the report they opened.
 
 There is no second door outside the window: a `worker:` number is never shown on this surface, so the Human has no source to type one, and the by-number field is gone — the row's own door is the Human's only entry, while reading by number stays the entry of the Member tool `team_worker`. That report states the summary, the failure stage, the recorded native identities or one line saying none were, and the engine's own bounded fragments — withheld ones counted, never printed — or the one reason it could not answer.
 
-The block reads through the `memberReminders` Remote and withdraws through `cancelMemberReminder`, never optimistically — the row keeps its withdraw affordance until the Host answers with the cancelled state, and then leaves the list. Project participation is derived from taking part in a Thread, so no surface manages it: the create dialog still seeds initial members and a Project-less Member stays reachable through its DM view.
+The block reads through the `memberReminders` Remote and withdraws through `cancelMemberReminder`, never optimistically — the row keeps its withdraw affordance until the Host answers with the cancelled state, and then leaves the list. Project participation follows Thread activity. Creating a Project starts with its Human owner. A Member outside any Project stays reachable by DM.
 
-The create dialog is also the one import entry: a single disclosure button toggles between creating a new Member and bringing an existing one in from another Workspace. The import view reuses the shared `TeamMemberRow` roster and offers only Members that exist globally and do not yet participate here (suspended Members included — joining does not depend on availability). Confirming routes the durable `joinWorkspace` and the row appears through the workspace refetch, with retry reusing the exact failed request.
+The Add Agent dialog uses the public `SegmentedControl` to switch between creating an Agent and bringing one from another Workspace. Arrow keys change tabs. The new Agent draft survives switching. The shared `TeamMemberRow` roster includes enabled or suspended Members who have yet to join this Workspace. A successful `joinWorkspace` appears after a refresh. Retry reuses the failed request.
 
 The row's destructive action splits by context — on a non-creation Workspace it withdraws that participation only (with its own confirm copy stating what stays), while on the creation Workspace it archives the whole Member, naming the other Workspaces it will disappear from. There is deliberately no per-Workspace badge on Agent rows: participation is visible through presence in each Workspace's list, not through labels. Members appear in every participated Workspace's list through the Host's participation projection — no Client-side filtering on top.
 
-The dialog body keeps one block rhythm — the mode switch is its first block, a 16px step above the content it switches. The roster inside it keeps the shared 2px row density and states its caption and its loading/empty lines at the dialog's own 12/18 caption scale. Bringing a Member in therefore does not draw the same list at a second density or its notice at title size.
+Roster rows keep a 2px gap. Captions and loading or empty states use 12px type with 18px line height. On very narrow rows, the action moves below the identity.
 
 The embedded Member Session input surface is the shipped composer itself, unmodified: the Team registers no member-session composer surface at all — no shadow, no trigger sources, no dock strip. The keyboard contract, command and reference menus, and attachments are exactly the ordinary session's.
 

@@ -135,7 +135,9 @@ function renderSection(host: GrantHost, identity = identityWith()) {
 }
 
 async function grantsGroup() {
-  return within(await screen.findByRole('region', { name: zh.extraToolsTitle }))
+  const group = within(await screen.findByRole('region', { name: zh.extraToolsTitle }))
+  fireEvent.click(group.getByRole('button', { name: new RegExp(zh.extraToolsTitle) }))
+  return group
 }
 
 afterEach(cleanup)
@@ -156,7 +158,7 @@ describe('Team settings: profile extra tool grants', () => {
     fireEvent.change(search, { target: { value: 'alpha' } })
     expect(group.queryByRole('checkbox', { name: 'Beta' })).toBeNull()
     fireEvent.click(group.getByRole('checkbox', { name: 'Alpha' }))
-    expect(group.getByText('已选 2 个名称')).not.toBeNull()
+    expect(group.getByText('已选 2 个工具')).not.toBeNull()
     fireEvent.click(group.getByRole('button', { name: zh.cancel }))
     expect((group.getByRole('checkbox', { name: 'Alpha' }) as HTMLInputElement).checked).toBe(false)
 
@@ -176,6 +178,25 @@ describe('Team settings: profile extra tool grants', () => {
       [{ op: 'set', path: ['extraToolGrants'], value: [] }],
       4,
     ))
+  })
+
+  it('omits idle controls for an empty catalog but still saves removal of the last unavailable grant', async () => {
+    renderSection(grantHost())
+    const empty = within(await screen.findByRole('region', { name: zh.extraToolsTitle }))
+    await empty.findByText(zh.extraToolsCatalogEmpty)
+    expect(empty.queryByRole('button')).toBeNull()
+    expect(empty.queryByRole('searchbox')).toBeNull()
+
+    cleanup()
+    const host = grantHost({ names: ['removed'] })
+    renderSection(host)
+    const group = await grantsGroup()
+    fireEvent.click(await group.findByRole('checkbox', { name: 'removed' }))
+    expect(group.queryByRole('searchbox')).toBeNull()
+    fireEvent.click(group.getByRole('button', { name: zh.save }))
+    await group.findByText(zh.extraToolsSaved)
+    expect(group.queryByRole('button')).toBeNull()
+    expect(host.names).toEqual([])
   })
 
   it('keeps a large loaded list editable without imposing a separate UI quota', async () => {
@@ -262,9 +283,9 @@ describe('Team settings: profile extra tool grants', () => {
     host.describe.mockImplementationOnce(() => pending.promise)
     renderSection(host)
     const group = await grantsGroup()
-    expect(group.queryByText(/已选 \d+ 个名称/)).toBeNull()
+    expect(group.queryByText(/已选 \d+ 个工具/)).toBeNull()
     pending.resolve(describeValue(['Alpha'], 1))
-    expect(await group.findByText('已选 1 个名称')).not.toBeNull()
+    expect(await group.findByText('已选 1 个工具')).not.toBeNull()
   })
 
   it('does not treat a failed list read as an empty saved list', async () => {
@@ -277,7 +298,7 @@ describe('Team settings: profile extra tool grants', () => {
     const group = await grantsGroup()
     expect(await group.findByRole('alert')).toBeTruthy()
     expect(group.getByRole('alert').textContent).toContain('settings offline')
-    expect(group.queryByText(/已选 \d+ 个名称/)).toBeNull()
+    expect(group.queryByText(/已选 \d+ 个工具/)).toBeNull()
     expect((group.getByRole('button', { name: zh.save }) as HTMLButtonElement).disabled).toBe(true)
     expect(host.mutate).not.toHaveBeenCalled()
   })

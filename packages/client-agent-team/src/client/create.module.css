@@ -1,12 +1,126 @@
-.form {
-  display: grid;
-  gap: 16px;
+/* Size against the Modal overlay's available space, including the native frame insets. */
+.editor[role='dialog'] {
+  --editor-inset: 24px;
+  gap: 0;
+  max-height: min(100%, 780px);
+  padding: 0;
+  width: min(536px, 100%);
 }
 
-/* The Modal body declares no gap, so this seat separates the switch from the first field. It sits on the switch rather than
-   on `.form`, which the Project create/edit forms share and keep their own first-child seat. */
-.modeSwitch {
+.editorHeader,
+.editorFooter {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 10px;
+  padding: 16px var(--editor-inset);
+}
+
+.editorHeader {
+  padding-inline-end: calc(var(--editor-inset) - 6px);
+}
+
+.editorTitle {
+  flex: none;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  margin: 0;
+}
+
+.editorSubject {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editorHeader .close {
+  border-radius: 50%;
+  corner-shape: round;
+  color: var(--dsw-alias-label-secondary);
+  flex: none;
+  height: 28px;
+  margin-inline-start: auto;
+  padding: 0;
+  width: 28px;
+}
+
+.editorBody {
+  container-type: inline-size;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 4px var(--editor-inset) 20px;
+  scroll-padding-block: 12px;
+}
+
+.editorFooter {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.editorFooter .error {
+  flex-basis: 100%;
+  max-height: min(108px, 20vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.editorActions {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+@media (max-width: 540px), (max-height: 540px) {
+  .editor[role='dialog'] {
+    --editor-inset: 16px;
+  }
+
+  .editorHeader,
+  .editorFooter {
+    padding-block: 12px;
+  }
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.agentModes {
+  box-sizing: border-box;
   margin-bottom: 16px;
+  width: 100%;
+}
+
+.modelFields {
+  display: flex;
+  gap: 12px;
+}
+
+.modelFields .field {
+  flex: 1;
+}
+
+.modelFields .field + .field {
+  flex: 0 0 34%;
+}
+
+@container (max-width: 400px) {
+  .modelFields {
+    flex-direction: column;
+  }
+
+  .modelFields .field + .field {
+    flex-basis: auto;
+  }
 }
 
 .field {
@@ -14,7 +128,9 @@
   display: grid;
   font-size: 12px;
   gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
   line-height: 18px;
+  min-width: 0;
 }
 
 /* border-box keeps padding+border inside width:100%, or every Input overflows the dialog body's right padding. */
@@ -194,6 +310,7 @@
   line-height: 18px;
   margin: 0;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 /* An unwritten grant is stated, not failure-painted: the same tertiary as every other state line. */
@@ -203,8 +320,8 @@
 
 /* The fold uses the reminder note's own alpha-mask fade so the cutoff reads as "there is more". */
 .ownerTextClamped {
-  -webkit-mask-image: linear-gradient(#000 68%, transparent 100%);
-  mask-image: linear-gradient(#000 68%, transparent 100%);
+  -webkit-mask-image: linear-gradient(currentColor 68%, transparent 100%);
+  mask-image: linear-gradient(currentColor 68%, transparent 100%);
   max-height: 54px;
   overflow: hidden;
 }
@@ -232,24 +349,25 @@
    cancel first, the primary save last. */
 .responsibilityActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
 }
 
-/* The dialog's Input primitive is single-line; a responsibility can be a sentence, so the edit field
-   takes that surface's frame — 14px/22px text, the md radius, the layer-1 fill, the dimmed
-   placeholder, and the l4 neutral at the 1px the model picker above already paints it with — and
-   grows to two rows instead of scrolling sideways. Focus moves the stroke exactly as it does on the
-   Input beside it, rather than adding a second focus language. */
+/* Multiline fields match the public single-line Input, including its focus stroke. */
 .textarea {
   background: var(--dsw-alias-bg-layer-1);
   border: 1px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md, 12px);
   box-sizing: border-box;
   color: var(--dsw-alias-label-primary);
+  field-sizing: content;
   font-family: inherit;
   font-size: 14px;
   line-height: 22px;
+  max-height: 168px;
+  min-height: 58px;
+  min-width: 0;
   padding: 6px 8px;
   resize: vertical;
   width: 100%;
@@ -261,19 +379,17 @@
 }
 
 .textarea::placeholder {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-tertiary);
 }
 
-/* The Project dialog's owners block sits under the form, which the Modal body does not space. */
-.ownersSection {
-  display: grid;
-  gap: 8px;
-  margin-top: 16px;
+.groupHeading {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  margin: 0;
 }
 
-/* A record block under the editor form opens on the Team settings page's own group break: a
-   hairline 16px under the block above, then 16px to the group heading. The hairline is what
-   separates a group from a field, since both use a 16px step inside the form. */
 .section {
   border-top: 1px solid var(--dsw-alias-border-l2);
   display: grid;
@@ -321,8 +437,8 @@
 /* A note long enough to be a wall folds to a three-line preview behind the same alpha-mask
    fade the Message body uses, so the cutoff reads as "there is more" rather than a hard clip. */
 .reminderNoteClamp {
-  -webkit-mask-image: linear-gradient(#000 68%, transparent 100%);
-  mask-image: linear-gradient(#000 68%, transparent 100%);
+  -webkit-mask-image: linear-gradient(currentColor 68%, transparent 100%);
+  mask-image: linear-gradient(currentColor 68%, transparent 100%);
   max-height: 60px;
   overflow: hidden;
 }
@@ -390,17 +506,40 @@
   margin-left: auto;
 }
 
-/* The recycle section's steps are one pair of peer actions rather than a footer
-   split: the dialog footer's own 8px gap, on the start edge instead of the end. */
+.recycleRow {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.recycleInfo {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 4px;
+}
+
 .recycleActions {
   display: flex;
   gap: 8px;
+  margin-inline-start: auto;
 }
 
 /* Native paths and identifiers must not set the report grid's minimum track width. */
 .workerReport {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: var(--dsw-radius-md);
+  gap: 6px;
+  margin-top: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
+  padding: 12px;
+}
+
+.workerReport > :first-child {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 /* The diagnostic report lives inside the row's fact grid. There is no global paragraph or
@@ -417,10 +556,6 @@
   padding-left: 16px;
 }
 
-/* The group heading and the window it lists, on one line: the heading keeps the settings
-   page's 13/600, the window trails at the far edge in the same tertiary 12px the Worker
-   settings group uses for its own summary. Four characters replace the paragraph that
-   used to explain the window under the list. */
 .sectionHead {
   align-items: baseline;
   display: flex;
@@ -432,12 +567,57 @@
   font-size: 12px;
   line-height: 1.5;
   margin-inline-start: auto;
-  white-space: nowrap;
+  text-align: end;
 }
 
-/* One run reads in two lines: the task it was given, then its facts beside its controls.
-   The task is the Host's bounded preview, held to one line so five runs stay scannable;
-   the full text stays reachable through the title. */
+.taskToggle {
+  align-items: baseline;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 4px);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0;
+  text-align: start;
+  width: 100%;
+}
+
+@media (pointer: coarse) {
+  .taskToggle {
+    padding-block: 5px;
+  }
+}
+
+.taskToggle svg {
+  align-self: flex-start;
+  flex: none;
+  margin-top: 3px;
+}
+
+.taskToggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.taskToggle[aria-expanded='true'] .workerRunTask {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.taskToggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .taskToggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
 .workerRunTask {
   color: var(--dsw-alias-label-primary);
   display: block;
@@ -454,6 +634,9 @@
 /* State, where the run was bound, and when it started: one line, so the row's second
    line is facts rather than a stack of them. */
 .workerRunFacts {
+  align-items: center;
+  display: flex;
+  gap: 6px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;

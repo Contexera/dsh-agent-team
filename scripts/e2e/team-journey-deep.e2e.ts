@@ -187,11 +187,15 @@ async function createMembersAndConfigureProjects(page: Page, scaffold: WebScaffo
     if (name === 'builder') {
       // The import entry shares the create dialog; toggling reveals the (empty)
       // global Member roster, and toggling back restores the form with its input.
-      await dialog.getByRole('button', { name: '从其他 Workspace 引入' }).click()
+      const createTab = dialog.getByRole('tab', { name: '创建新 Agent' })
+      await createTab.press('ArrowRight')
       await dialog.getByText('没有可引入的 Agent。').waitFor()
+      await settleAnimations(page)
       await page.screenshot({ path: join(UI03_SHOTS, 'agent-import-empty.png'), fullPage: true })
-      await dialog.getByRole('button', { name: '创建 Agent' }).click()
+      await dialog.getByRole('tab', { name: '引入已有 Agent' }).press('ArrowLeft')
       await expect.poll(() => dialog.getByLabel('名称').inputValue()).toBe('builder')
+      expect(await dialog.getByLabel('说明').inputValue()).toBe(description)
+      await settleAnimations(page)
       await page.screenshot({ path: join(UI03_SHOTS, 'agent-create-modal.png'), fullPage: true })
       await dialog.getByRole('button', { name: '模型' }).click()
       const createModelMenu = page.locator('[role="menu"]').last()
@@ -199,8 +203,13 @@ async function createMembersAndConfigureProjects(page: Page, scaffold: WebScaffo
       const createModelRows = createModelMenu.getByRole('menuitem')
       await expect.poll(() => createModelRows.count()).toBeGreaterThan(0)
       expect(await createModelRows.filter({ hasText: '跟随全局默认' }).count()).toBe(0)
+      await settleAnimations(page)
       await page.screenshot({ path: join(UI03_SHOTS, 'agent-create-model-menu.png'), fullPage: true })
-      // Escape would bubble to the Modal and close the dialog, so pick a row.
+      await page.keyboard.press('Escape')
+      await createModelMenu.waitFor({ state: 'hidden' })
+      const model = dialog.getByRole('button', { name: '模型' })
+      expect(await model.evaluate(button => button === document.activeElement)).toBe(true)
+      await model.press('Enter')
       await createModelRows.first().click()
       // The Input atoms sit evenly inside the dialog card (no lopsided right
       // gutter).
@@ -227,8 +236,7 @@ async function createMembersAndConfigureProjects(page: Page, scaffold: WebScaffo
   await joinEditor.getByRole('button', { name: '添加负责人 @reviewer' }).waitFor()
   expect(await joinEditor.locator('[data-team-project-owner-human]').count()).toBe(1)
   await joinEditor.getByRole('button', { name: '关闭', exact: true }).click()
-  // The 390 breakpoint unmounts sidebar panels (dialog state included), so reopen
-  // the dialog from the narrow-expanded sidebar after the collapse settles.
+  // Also exercise opening from the narrow drawer after the sidebar collapses.
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('[data-sidebar-collapsed="true"]').waitFor()
   await openSidebar(page)
@@ -239,6 +247,7 @@ async function createMembersAndConfigureProjects(page: Page, scaffold: WebScaffo
   expect(narrowBox).not.toBeNull()
   expect(narrowBox!.x).toBeGreaterThanOrEqual(0)
   expect(narrowBox!.x + narrowBox!.width).toBeLessThanOrEqual(390)
+  await settleAnimations(page)
   await page.screenshot({ path: join(UI03_SHOTS, 'agent-create-modal-narrow.png'), fullPage: true })
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1440, height: 960 })
@@ -396,6 +405,7 @@ async function createMembersAndConfigureProjects(page: Page, scaffold: WebScaffo
   await expect.poll(async () => await projectSave.isDisabled()).toBe(true)
   await projectEditor.getByLabel('说明').fill('Platform delivery work')
   await expect.poll(async () => await projectSave.isDisabled()).toBe(false)
+  await settleAnimations(page)
   await page.screenshot({ path: join(UI04_SHOTS, 'project-edit-modal.png'), fullPage: true })
   await projectSave.click()
   await expect.poll(() => page.getByRole('dialog', { name: '编辑项目' }).count()).toBe(0)
@@ -452,8 +462,10 @@ async function editMemberAndOpenSession(
   teamCurrentPage: Awaited<ReturnType<typeof enterTeamShell>>['teamCurrentPage'],
 ) {
   const builderRow = page.locator('[class*="agentRow"]').filter({ hasText: 'builder' }).first()
-  await builderRow.hover()
-  await builderRow.getByRole('button', { name: 'builder 的操作' }).click()
+  await builderRow.getByRole('button', { name: '打开 builder 的会话' }).press('Tab')
+  const actions = builderRow.getByRole('button', { name: 'builder 的操作' })
+  expect(await actions.evaluate(button => button === document.activeElement)).toBe(true)
+  await actions.press('Enter')
   await page.getByRole('menuitem', { name: '编辑 Agent' }).click()
   const agentEditor = page.getByRole('dialog', { name: '编辑 Agent' })
   await agentEditor.waitFor()
@@ -479,6 +491,7 @@ async function editMemberAndOpenSession(
   await modelRows.nth(1).click()
   await expect.poll(() => page.locator('[role="menu"]').count()).toBe(0)
   await expect.poll(() => modelTrigger.textContent()).toBe(replacementLabel)
+  await settleAnimations(page)
   await page.screenshot({ path: join(UI04_SHOTS, 'agent-edit-modal.png'), fullPage: true })
   // The Member's own reminders read under the form through the Human Remote. This
   // Agent has set none, so the block states that rather than rendering an empty list.
@@ -505,7 +518,7 @@ async function editMemberAndOpenSession(
   })
   expect(await agentEditor.getByRole('heading', { name: '提醒', level: 3 }).count()).toBe(1)
   expect(await agentEditor.getByRole('heading', { name: 'Worker 执行记录', level: 3 }).count()).toBe(1)
-  await expect.poll(() => reminders.textContent()).toContain('这个 Agent 当前没有生效中的提醒。')
+  await expect.poll(() => reminders.textContent()).toContain('暂无生效中的提醒')
   await page.screenshot({ path: join(UI04_SHOTS, 'agent-reminders-empty.png'), fullPage: true })
   // The same block at the narrow lane: the dialog reflows inside the 390px viewport
   // instead of overflowing it, exactly as the create and Project dialogs do.
@@ -544,7 +557,7 @@ async function editMemberAndOpenSession(
   // Withdrawing the last reminder leaves the management block empty: a cancelled
   // record stays in the ledger but no longer occupies a row here.
   await reminderRow.getByRole('button', { name: '取消提醒 · 每半小时看一眼 CI 队列' }).click()
-  await expect.poll(() => reminderSection.textContent()).toContain('这个 Agent 当前没有生效中的提醒。')
+  await expect.poll(() => reminderSection.textContent()).toContain('暂无生效中的提醒')
   await settleAnimations(page)
   await page.screenshot({ path: join(UI04_SHOTS, 'agent-reminders-after-cancel.png'), fullPage: true })
   // A note long enough to be a wall folds to a three-line preview. The fold has to be
@@ -589,9 +602,7 @@ async function editMemberAndOpenSession(
   await page.screenshot({ path: join(UI04_SHOTS, 'agent-reminders-long-narrow.png'), fullPage: true })
   await page.setViewportSize({ width: 1440, height: 960 })
   await longRow.getByRole('button', { name: `取消提醒 · ${longNote}` }).click()
-  await expect.poll(() => reminderSection.textContent()).toContain('这个 Agent 当前没有生效中的提醒。')
-  // No narrow seat for this dialog: below the wide breakpoint the sidebar renders
-  // its rail instead of the panels, and the Agent panel owns this dialog.
+  await expect.poll(() => reminderSection.textContent()).toContain('暂无生效中的提醒')
   await agentEditor.getByRole('button', { name: '关闭', exact: true }).click()
 
   // Row menus omit any clear-context entry: the Host recycles a Member's

@@ -4,6 +4,7 @@
 .row {
   align-items: center;
   border-radius: var(--dsw-radius-md, 12px);
+  box-sizing: border-box;
   display: grid;
   gap: 0 10px;
   /* The action track is declared only when rendered, so an actionless row gives its width to the description. */
@@ -62,7 +63,7 @@
 }
 
 /* Narrow dialogs drop the action under the identity, aligned with the copy, so the description keeps its width. */
-@media (max-width: 600px) {
+@container (max-width: 272px) {
   .row,
   .row:has(button) {
     align-items: start;

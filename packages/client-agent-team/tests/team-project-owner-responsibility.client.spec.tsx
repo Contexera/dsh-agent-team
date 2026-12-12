@@ -38,7 +38,7 @@ describe('Project owner responsibility', () => {
     const row = await within(owners).findByText('负责 Host 与账本')
     expect(row).toBeTruthy()
     // The grant consumed the draft, so the next one starts blank instead of inheriting this text.
-    expect((within(owners).getByLabelText('新负责人的责任（可留空）') as HTMLInputElement).value).toBe('')
+    expect((within(owners).getByLabelText('新负责人的责任（可留空）') as HTMLTextAreaElement).value).toBe('')
     fireEvent.keyDown(document, { key: 'Escape' })
     await b.runtime.dispose()
   })
@@ -68,7 +68,7 @@ describe('Project owner responsibility', () => {
     // The form opens on what is recorded, which here is nothing.
     expect(field.value).toBe('')
     fireEvent.change(field, { target: { value: '负责 Host 与账本' } })
-    fireEvent.click(within(owners).getByRole('button', { name: '保存' }))
+    fireEvent.click(within(owners).getByRole('button', { name: '保存责任' }))
     await waitFor(() => { expect(b.updateProjectOwner).toHaveBeenCalledWith(expect.objectContaining({
       workspaceId: 'w1', projectRef: 'project:engineering', memberId: 'member:builder',
       responsibility: '负责 Host 与账本', requestId: expect.any(String),
@@ -104,7 +104,7 @@ describe('Project owner responsibility', () => {
     await grant(b, owners, '负责 Host 与账本')
     fireEvent.click(within(owners).getByRole('button', { name: '编辑 @builder 的责任' }))
     fireEvent.change(within(owners).getByLabelText('@builder 的责任'), { target: { value: '   ' } })
-    fireEvent.click(within(owners).getByRole('button', { name: '保存' }))
+    fireEvent.click(within(owners).getByRole('button', { name: '保存责任' }))
     // Blank is a real instruction — clear the text — so it goes to the Host as an empty value rather than a no-op.
     await waitFor(() => { expect(b.updateProjectOwner).toHaveBeenCalledWith(expect.objectContaining({ memberId: 'member:builder', responsibility: '   ' })) })
     expect(await within(owners).findByText('未说明')).toBeTruthy()
@@ -119,11 +119,11 @@ describe('Project owner responsibility', () => {
     b.failProjectOwnerWrite('Project owner responsibility write refused')
     fireEvent.click(within(owners).getByRole('button', { name: '编辑 @builder 的责任' }))
     fireEvent.change(within(owners).getByLabelText('@builder 的责任'), { target: { value: '没写进去' } })
-    fireEvent.click(within(owners).getByRole('button', { name: '保存' }))
+    fireEvent.click(within(owners).getByRole('button', { name: '保存责任' }))
     expect((await within(owners).findByRole('alert')).textContent).toBe('Project owner responsibility write refused')
     // The form stays open on the draft so the Human can retry, and the projection still holds the old text.
     expect((within(owners).getByLabelText('@builder 的责任') as HTMLTextAreaElement).value).toBe('没写进去')
-    expect((within(owners).getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((within(owners).getByRole('button', { name: '保存责任' }) as HTMLButtonElement).disabled).toBe(false)
     fireEvent.keyDown(document, { key: 'Escape' })
     await b.runtime.dispose()
   })
@@ -143,7 +143,7 @@ describe('Project owner responsibility', () => {
     fireEvent.click(within(owners).getByRole('button', { name: '编辑 @builder 的责任' }))
     expect(document.activeElement).toBe(within(owners).getByLabelText('@builder 的责任'))
     fireEvent.change(within(owners).getByLabelText('@builder 的责任'), { target: { value: '负责 Host、账本与验收' } })
-    fireEvent.click(within(owners).getByRole('button', { name: '保存' }))
+    fireEvent.click(within(owners).getByRole('button', { name: '保存责任' }))
     await waitFor(() => {
       expect(document.activeElement).toBe(within(owners).getByRole('button', { name: '编辑 @builder 的责任' }))
     })

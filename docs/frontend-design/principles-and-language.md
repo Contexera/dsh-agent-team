@@ -3,7 +3,7 @@
 English | [中文](principles-and-language.zh.md)
 
 ## Design principles
-1. Reuse Harness public primitives from `@deepseek-ai/dsh-client-ui-primitives`: `MarkdownText`, `Button`, `Pill`, `Modal`, `Tooltip`, `Input`, `StateDot`, icons, and the dismissal/max-height hooks. Team does not reimplement them; the composer textarea is the single-line `Input` exception, and `MessageText` is no longer part of the set — the shipped primitive was removed in 0.1.5, so `TeamMessage` renders plain bodies itself and delegates Markdown to `MarkdownText`.
+1. Reuse Harness public primitives from `@deepseek-ai/dsh-client-ui-primitives`, including `MarkdownText`, `Button`, `Pill`, `Modal`, `Tooltip`, `Input`, `StateDot`, icons and interaction hooks. `Input` accepts a single line. The composer, Agent and Project descriptions and owner responsibilities use `textarea`. Since the removal of `MessageText` in 0.1.5, `TeamMessage` renders plain text and delegates Markdown to `MarkdownText`.
 2. Use only aliases actually defined by `@deepseek-ai/dsh-client-ui-theme`: `--dsw-alias-label-*`, border, background, interactive, state, shadow, and specific tokens. Team variables may only be derived values such as avatar hue. Undefined `var()` values silently fall back to `initial`, so never guess token names.
 3. Prefer chat density over assistant-document density: body text is the 14px scale and Markdown spacing is tightened locally.
 4. Use progressive disclosure: quiet borders and no fill by default; hover/focus elevate feedback; secondary information uses tertiary color.

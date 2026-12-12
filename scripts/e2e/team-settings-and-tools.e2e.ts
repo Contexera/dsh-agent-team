@@ -79,7 +79,7 @@ async function openGrants(page: Page) {
   const panel = page.getByRole('dialog')
   await panel.getByRole('button', { name: '团队', exact: true }).click()
   const group = panel.locator(GROUP)
-  await group.waitFor()
+  await group.getByRole('button', { name: /额外工具许可/ }).click()
   return { panel, group }
 }
 
@@ -117,7 +117,7 @@ async function openIdentitySettingsAndInspectControls() {
   await nameField.waitFor()
   const nameSave = panel.locator('form button[type="submit"]')
   expect(await nameField.inputValue()).toBe('human')
-  expect(await panel.textContent()).toContain('你在 Team 里的身份')
+  expect(await panel.textContent()).toContain('个人设置')
   expect(await panel.textContent()).toMatch(/版本 \d+\.\d+\.\d+/)
   expect(await panel.getByRole('link', { name: 'GitHub' }).getAttribute('href')).toBe('https://github.com/Contexera/dsh-agent-team')
   expect(await panel.getByRole('button', { name: '移除头像' }).count()).toBe(0)
@@ -140,9 +140,23 @@ async function openIdentitySettingsAndInspectControls() {
   await expect.poll(async () => await preview.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1)
   expect(await preview.getAttribute('src')).toMatch(/^data:image\/png;base64,/)
   await expect.poll(() => scaffold!.ctx.agentTeam.humanProfile().avatarRef !== undefined).toBe(true)
+  await settleLayout(page)
   await page.screenshot({ path: join(UI09_SHOTS, 'team-page.png'), fullPage: true })
 
   const context = panel.getByRole('region', { name: '上下文' })
+  const summary = context.getByRole('button', { name: /上下文/ })
+  await expect.poll(() => summary.textContent()).toContain('256K')
+  expect(await context.getByRole('textbox').count()).toBe(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  await page.screenshot({ path: join(UI09_SHOTS, 'team-overview-narrow.png') })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await settleLayout(page)
+  await page.screenshot({ path: join(UI09_SHOTS, 'team-overview-dark.png') })
+  await page.emulateMedia({ colorScheme: null })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+  await summary.press('Enter')
   const threshold = context.getByLabel('默认压缩阈值')
   await threshold.waitFor()
   expect(await threshold.inputValue()).toBe('256K')
@@ -448,7 +462,7 @@ async function grantToolsAndInspectProfile(
   await search.fill(second)
   const secondChoice = group.getByRole('checkbox', { name: second, exact: true })
   await secondChoice.click()
-  await expect.poll(async () => await group.getByText('已选 2 个名称').count()).toBe(1)
+  await expect.poll(async () => await group.getByText('已选 2 个工具').count()).toBe(1)
   await search.fill('')
 
   await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-desktop.png') })
@@ -536,7 +550,7 @@ async function reconcileStaleSettingsAndFailedMutations(
     await reload(page, consoleWatch)
     failed = await openGrants(page)
     await failed.group.getByText(/额外工具名单读取失败/).waitFor()
-    expect(await failed.group.getByText(/已选 \d+ 个名称/).count()).toBe(0)
+    expect(await failed.group.getByText(/已选 \d+ 个工具/).count()).toBe(0)
     expect((await failed.group.getByRole('button', { name: '保存', exact: true }).isDisabled())).toBe(true)
     settings.describe = originalDescribe
     await failed.group.getByRole('button', { name: '重试' }).first().click()
@@ -556,7 +570,7 @@ async function reconcileStaleSettingsAndFailedMutations(
     await failed.group.getByRole('button', { name: '清空名单' }).click()
     await failed.group.getByRole('button', { name: '保存', exact: true }).click()
     await failed.group.getByText(/设置写入被拒绝：pr83 write rejected/).waitFor()
-    expect(await failed.group.getByText('已选 0 个名称').count()).toBe(1)
+    expect(await failed.group.getByText('已选 0 个工具').count()).toBe(1)
   } finally {
     settings.mutate = originalMutate
   }

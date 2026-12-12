@@ -128,6 +128,22 @@ async function expectUnclippedReport(report: Locator): Promise<void> {
   expect(overflow).toBeLessThanOrEqual(1)
 }
 
+async function expectEditorControlsInView(editor: Locator): Promise<void> {
+  const bounds = (await editor.boundingBox({ timeout: 5000 }))!
+  const viewport = editor.page().viewportSize()!
+  expect(bounds.y).toBeGreaterThanOrEqual(0)
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height)
+  for (const control of [
+    editor.getByRole('heading', { name: '编辑 Agent' }),
+    editor.getByRole('button', { name: '关闭', exact: true }),
+    editor.getByRole('button', { name: '保存', exact: true }),
+  ]) {
+    const box = (await control.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(bounds.y)
+    expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height)
+  }
+}
+
 async function createAgent(page: Awaited<ReturnType<typeof openTeamPage>>['page'], name: string, description: string): Promise<void> {
   await page.getByRole('button', { name: '添加 Agent' }).click()
   const dialog = page.getByRole('dialog', { name: '添加 Agent' })
@@ -140,8 +156,19 @@ async function createAgent(page: Awaited<ReturnType<typeof openTeamPage>>['page'
 
 it('reads a Worker diagnostic from its row and keeps the list to five rows', async () => {
   const { row, page, outside, live, long, listed, consoleWatch } = await createDiagnosticAndLiveWorkerRuns()
-  const { editor } = await openWorkerDiagnostics(page, row, outside, live, long, listed)
-  await inspectWorkerListOnMobile(page, editor, row, long, live, listed, consoleWatch)
+  // The scaffold's default model has no effort picker. Supply choices only for the editor read.
+  const llm = scaffold!.ctx.llm
+  const resolve = llm.resolveModelInfo
+  llm.resolveModelInfo = async (...args) => ({
+    ...await resolve.apply(llm, args),
+    reasoning: { efforts: [{ id: 'high' as never, name: 'High' }, { id: 'xhigh' as never, name: 'Xhigh' }] },
+  })
+  try {
+    const { editor } = await openWorkerDiagnostics(page, row, outside, live, long, listed)
+    await inspectWorkerListOnMobile(page, editor, row, long, live, listed, consoleWatch)
+  } finally {
+    llm.resolveModelInfo = resolve
+  }
 }, 300_000)
 
 async function createDiagnosticAndLiveWorkerRuns() {
@@ -188,8 +215,8 @@ async function createDiagnosticAndLiveWorkerRuns() {
     { timeout: 60_000 }).toBe('failed')
   const outside = team.workerRunsForClient({ workspaceId, memberId: runner.memberId }).runs[0]!
   expect(outside.state).toBe('failed')
-  const longTask = '[FAIL] 填满窗口的第 1 条：这是一段足够长的任务描述，用来证明任务行只占一行、'
-    + '超出的部分以省略号收尾，而全文留在 title 上，读者hover 就能读到。'
+  const longTask = '[FAIL] 填满窗口的第 1 条：检查桌面和手机上的项目设置、成员列表和任务看板。'
+    + '请记录每个页面在键盘导航、长文本换行和错误恢复方面的表现。'
   for (let index = 0; index < 4; index += 1) {
     const marker = `[FAIL] 填满窗口的第 ${index + 1} 条`
     await delegate(runner, index === 0 ? longTask : marker)
@@ -239,6 +266,30 @@ async function openWorkerDiagnostics(
   expect(await workers.getByRole('textbox').count()).toBe(0)
   expect(await workers.locator('[data-worker-lookup]').count()).toBe(0)
 
+  const model = editor.getByRole('button', { name: '模型', exact: true })
+  const effort = editor.getByRole('button', { name: '推理强度', exact: true })
+  await effort.click({ timeout: 5000 })
+  await page.getByRole('menuitem', { name: 'Xhigh' }).click({ timeout: 5000 })
+  expect((await model.boundingBox())!.y).toBeCloseTo((await effort.boundingBox())!.y, 0)
+  expect(await effort.textContent()).toBe('Xhigh')
+  const description = editor.getByLabel('说明')
+  const draft = '负责推进已确认的功能，协调设计、开发和验收。\n遇到范围或排期变化，先和项目负责人确认，再更新相关任务。'
+  await description.fill(draft)
+  expect(await description.inputValue()).toBe(draft)
+  expect(await description.evaluate(input => input.scrollWidth <= input.clientWidth)).toBe(true)
+  await settleLayout(page)
+  await page.screenshot({ path: join(WORKER_INSPECT_SHOTS, 'agent-editor-desktop.png') })
+
+  await page.setViewportSize({ width: 960, height: 500 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await settleLayout(page)
+  await expectEditorControlsInView(editor)
+  await page.screenshot({ path: join(WORKER_INSPECT_SHOTS, 'agent-editor-short.png') })
+  await page.emulateMedia({ colorScheme: null })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+
+  expect(await effort.textContent()).toBe('Xhigh')
   const longRow = workers.locator(`[data-worker-run="${long.workerRef}"]`)
   const taskLine = longRow.locator('[data-worker-task]')
   expect(await taskLine.getAttribute('title')).toBe(long.task)
@@ -268,10 +319,10 @@ async function openWorkerDiagnostics(
   expect(await runRows.count()).toBe(5)
 
   await settleLayout(page)
-  await listedReport.scrollIntoViewIfNeeded()
-  await settleLayout(page)
   await expectUnclippedReport(listedReport)
+  await expectEditorControlsInView(editor)
   await page.screenshot({ path: join(WORKER_INSPECT_SHOTS, 'worker-inspect-desktop.png') })
+  expect(await description.inputValue()).toBe(draft)
   await closing.click()
   await expect.poll(async () => await listedRow.locator('[data-worker-report]').count()).toBe(0)
   expect(await listedRow.getByRole('button', { name: `查看诊断：${listed.task}` }).getAttribute('aria-expanded')).toBe('false')
@@ -302,6 +353,10 @@ async function inspectWorkerListOnMobile(
   await settleLayout(page)
   expect(await narrowWorkers.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
   expect(await narrowEditor.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+  const model = (await narrowEditor.getByRole('button', { name: '模型', exact: true }).boundingBox())!
+  const effort = (await narrowEditor.getByRole('button', { name: '推理强度', exact: true }).boundingBox())!
+  expect(effort.y).toBeGreaterThan(model.y + model.height)
+  await page.screenshot({ path: join(WORKER_INSPECT_SHOTS, 'agent-editor-narrow.png') })
   const narrowTask = narrowWorkers.locator(`[data-worker-run="${long.workerRef}"] [data-worker-task]`)
   expect(Math.round((await narrowTask.boundingBox())!.height)).toBe(20)
   const narrowLive = (await narrowWorkers.locator(`[data-worker-run="${live.workerRef}"] [class*="reminderBody"]`).boundingBox())!
@@ -309,7 +364,21 @@ async function inspectWorkerListOnMobile(
   expect(Math.round(narrowLive.height)).toBe(Math.round(narrowEnded.height))
   await narrowTask.scrollIntoViewIfNeeded()
   await settleLayout(page)
+  await expectEditorControlsInView(narrowEditor)
   await page.screenshot({ path: join(WORKER_INSPECT_SHOTS, 'worker-inspect-narrow.png') })
+  const preview = narrowWorkers.getByRole('button', { name: /^Codex · \[FAIL\] 填满窗口的第 1 条/ })
+  await preview.press('Enter')
+  expect(await preview.getAttribute('aria-expanded')).toBe('true')
+  expect((await narrowTask.boundingBox())!.height).toBeGreaterThan(20)
+  expect(await narrowTask.evaluate(line => line.scrollWidth <= line.clientWidth)).toBe(true)
+  await settleLayout(page)
+  const taskBox = (await preview.boundingBox())!
+  const footerTop = (await narrowEditor.locator('footer').boundingBox())!.y
+  expect(taskBox.y + taskBox.height).toBeLessThanOrEqual(footerTop)
+  await page.screenshot({ path: join(WORKER_INSPECT_SHOTS, 'worker-task-expanded-narrow.png') })
+  await preview.press('Space')
+  expect(await preview.getAttribute('aria-expanded')).toBe('false')
+  expect(await preview.evaluate(button => button === document.activeElement)).toBe(true)
   const narrowListed = narrowWorkers.locator(`[data-worker-run="${listed.workerRef}"]`)
   const narrowDoor = narrowListed.getByRole('button', { name: `查看诊断：${listed.task}` })
   await narrowDoor.focus()
@@ -319,9 +388,11 @@ async function inspectWorkerListOnMobile(
   expect(await narrowClosing.evaluate(node => node === document.activeElement)).toBe(true)
   const narrowReport = narrowListed.locator('[data-worker-report]')
   await expect.poll(async () => await narrowReport.textContent()).toContain('fake engine failed the turn')
-  await narrowReport.scrollIntoViewIfNeeded()
   await settleLayout(page)
+  const reportBox = (await narrowReport.boundingBox())!
+  expect(reportBox.y + reportBox.height).toBeLessThanOrEqual(footerTop)
   await expectUnclippedReport(narrowReport)
+  await expectEditorControlsInView(narrowEditor)
   await page.screenshot({ path: join(WORKER_INSPECT_SHOTS, 'worker-inspect-diagnostic-narrow.png') })
   await narrowEditor.getByRole('button', { name: '关闭', exact: true }).click()
   await page.setViewportSize({ width: 1440, height: 960 })
@@ -336,7 +407,7 @@ it('stops one of two live Worker runs from the edit-Agent dialog and leaves the 
 }, 300_000)
 
 async function startTwoLiveWorkerRuns() {
-  const { page, consoleWatch } = await openTeamPage()
+  const { page, consoleWatch } = await openTeamPage({ hasTouch: true })
   const team = scaffold!.ctx.agentTeam
   const workspaceId = scaffold!.ctx.workspaceRegistry.list()[0]!.id
 
@@ -371,9 +442,8 @@ async function stopOnlySelectedWorkerFromEditor(
   second: Awaited<ReturnType<typeof startTwoLiveWorkerRuns>>['second'],
 ) {
   const row = page.locator('[class*="agentRow"]').filter({ hasText: 'runner' }).first()
-  await row.hover()
-  await row.getByRole('button', { name: 'runner 的操作' }).click()
-  await page.getByRole('menuitem', { name: '编辑 Agent' }).click()
+  await row.getByRole('button', { name: 'runner 的操作' }).tap({ timeout: 5000 })
+  await page.getByRole('menuitem', { name: '编辑 Agent' }).tap({ timeout: 5000 })
   const editor = page.getByRole('dialog', { name: '编辑 Agent' })
   const workers = editor.locator('[data-team-member-workers]')
   await workers.waitFor({ timeout: 20_000 })
@@ -431,9 +501,9 @@ async function verifyStopProjectionInThread(
   await settleLayout(page)
   await openSidebar(page)
   await settleLayout(page)
-  await row.hover()
-  await row.getByRole('button', { name: 'runner 的操作' }).click()
-  await page.getByRole('menuitem', { name: '编辑 Agent' }).click()
+  await page.screenshot({ path: join(WORKER_STOP_SHOTS, 'sidebar-touch.png') })
+  await row.getByRole('button', { name: 'runner 的操作' }).tap({ timeout: 5000 })
+  await page.getByRole('menuitem', { name: '编辑 Agent' }).tap({ timeout: 5000 })
   const narrowEditor = page.getByRole('dialog', { name: '编辑 Agent' })
   await narrowEditor.locator('[data-team-member-workers]').waitFor({ timeout: 20_000 })
   expect(await maxHorizontalScroll(page, '[data-team-member-workers]')).toBe(0)

@@ -1,15 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { AgentTeamClientMemberStatus, AgentTeamWorkerInspection, AgentTeamWorkerRef, AgentTeamWorkerRunView, AgentTeamWorkerStopResult } from '@contexera/dsh-agent-team/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronDownOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
 import type { TeamKey } from './locales.ts'
 import { formatMessageTime } from './team-time.ts'
 import { workerEngineName } from './worker-copy.ts'
 import createCss from './create.module.css'
-import css from './sidebar.module.css'
-import settingsCss from './team-settings.module.css'
 
 type WorkerRunRowState = AgentTeamWorkerRunView['state'] | Extract<AgentTeamWorkerStopResult, { kind: 'ended' }>['state']
 
@@ -168,11 +166,12 @@ export function MemberWorkerRunsSection({ workspaceId, memberId, loadWorkerRuns,
   return (
     <div className={createCss.section} role="group" aria-labelledby={headingId} data-team-member-workers>
       <div className={createCss.sectionHead}>
-        <h3 className={settingsCss.groupHeading} id={headingId}>{t('memberWorkerRuns')}</h3>
-        {rows.length > 0 && <small className={createCss.sectionHeadMeta}>{t('memberWorkerRunsWindow')}</small>}
+        <h3 className={createCss.groupHeading} id={headingId}>{t('memberWorkerRuns')}</h3>
+        {runs === undefined && error === undefined && <small className={createCss.sectionHeadMeta}>{t('memberWorkerRunsLoading')}</small>}
+        {runs !== undefined && <small className={createCss.sectionHeadMeta}>
+          {rows.length === 0 ? t('memberWorkerRunsEmpty') : t('memberWorkerRunsWindow', { count: rows.length })}
+        </small>}
       </div>
-      {runs === undefined && error === undefined && <small className={css.editHint}>{t('memberWorkerRunsLoading')}</small>}
-      {runs !== undefined && rows.length === 0 && <small className={css.editHint}>{t('memberWorkerRunsEmpty')}</small>}
       {rows.length > 0 && (
         <ul className={createCss.reminderList}>
           {rows.map(({ run, outcome }) => <WorkerRunRow
@@ -202,6 +201,37 @@ export function MemberWorkerRunsSection({ workspaceId, memberId, loadWorkerRuns,
   )
 }
 
+function WorkerTask({ task, engine }: { task: string; engine: string }) {
+  const line = useRef<HTMLSpanElement>(null)
+  const [clipped, setClipped] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  useLayoutEffect(() => {
+    const element = line.current
+    if (expanded) {
+      element?.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    const row = element?.parentElement
+    if (!element || !row || typeof ResizeObserver === 'undefined') return
+    // Compare against the whole row so that adding the chevron cannot itself cause overflow.
+    const measure = () => setClipped(element.scrollWidth > row.clientWidth)
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    measure()
+    return () => observer.disconnect()
+  }, [task, engine, expanded, clipped])
+
+  const label = <span ref={line} className={createCss.workerRunTask} data-worker-task="" title={task}>
+    {`${engine} · ${task}`}
+  </span>
+  return clipped
+    ? <button type="button" className={createCss.taskToggle} aria-expanded={expanded} onClick={() => { setExpanded(!expanded) }}>
+        {label}
+        <IconChevronDownOutlineRegular size={14} aria-hidden />
+      </button>
+    : label
+}
+
 function WorkerRunRow({ run, state, notice, report, disabled, stopDisabled, stopping, onStop, onInspect, t }: {
   readonly run: AgentTeamWorkerRunView
   readonly state: WorkerRunRowState
@@ -215,15 +245,22 @@ function WorkerRunRow({ run, state, notice, report, disabled, stopDisabled, stop
   readonly t: TeamSidebarProps['t']
 }) {
   const open = report !== undefined
+  const row = useRef<HTMLLIElement>(null)
+  const inspectButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    // A late report must not take the reader back to an action they have left.
+    if (report && inspectButton.current === document.activeElement) row.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [report])
+  const indicator = state === 'failed' ? 'error' : state === 'completed' ? 'done'
+    : state === 'unconfirmed' ? 'warning' : state === 'stopped' ? 'idle' : 'ongoing'
   // Only an ended run has a native record the Host can return.
   const ended = state === 'stopped' || state === 'completed' || state === 'failed'
-  return <li className={createCss.reminderRow} data-worker-run={run.workerRef} data-worker-state={state}>
+  return <li ref={row} className={createCss.reminderRow} data-worker-run={run.workerRef} data-worker-state={state}>
     <div className={createCss.reminderBody}>
-      <span className={createCss.workerRunTask} data-worker-task="" title={run.task}>
-        {`${workerEngineName(t, run.engine)} · ${run.task}`}
-      </span>
+      <WorkerTask task={run.task} engine={workerEngineName(t, run.engine)} />
       <div className={createCss.reminderFooter}>
         <p className={createCss.workerRunFacts}>
+          <StateDot state={indicator} size={10} />
           {`${t(WORKER_RUN_STATE_KEYS[state])} · ${workerRunTargetText(run, t)} · `
             + t('memberWorkerStarted', { time: formatMessageTime(run.startedAt) })}
         </p>
@@ -242,6 +279,7 @@ function WorkerRunRow({ run, state, notice, report, disabled, stopDisabled, stop
             )}
             {ended && (
               <Button
+                ref={inspectButton}
                 size="sm"
                 variant="ghost"
                 aria-label={open
@@ -258,7 +296,7 @@ function WorkerRunRow({ run, state, notice, report, disabled, stopDisabled, stop
         )}
       </div>
       {notice !== undefined && <p className={createCss.error} role="alert">{notice}</p>}
-      {state === 'unconfirmed' && <small className={css.editHint}>{t('memberWorkerStopUnconfirmedHint')}</small>}
+      {state === 'unconfirmed' && <small className={createCss.state}>{t('memberWorkerStopUnconfirmedHint')}</small>}
       {report !== undefined && <WorkerReport report={report} t={t} />}
     </div>
   </li>
@@ -282,7 +320,7 @@ function WorkerReport({ report, t }: { readonly report: WorkerReportState; reado
     // A read in flight is a status; a read that failed is the same failure every
     // other read on this page reports, so it is an alert.
     return report.error === undefined
-      ? <p className={createCss.error} role="status">{t('memberWorkerInspectLoading')}</p>
+      ? <p className={createCss.state} role="status">{t('memberWorkerInspectLoading')}</p>
       : <p className={createCss.error} role="alert">{t('memberWorkerInspectFailed', { message: report.error })}</p>
   }
   const value = report.value

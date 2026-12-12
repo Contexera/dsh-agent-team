@@ -40,13 +40,13 @@
 
 ## 团队设置页（团队）
 
-- `TeamSettingsSection.tsx` 仅在普通模式下注册 `settings.section`（`team-settings`）与 `settings.section.icon`，管理 5 组独立写入：
-  1. **Human 身份**（`human-identity.ts`，Team Remote）：显示名表单、10 MB 头像上传/移除（`useAvatarImage` 对无法解码字节回退首字母）与版本脚注。共享单次在途读取，旧写不覆盖新刷新。
-  2. **压缩阈值**（`team-config.ts`，`SettingsFormScope` 适配 `configForms`）：仅写入 `memberCompaction.tokens`（留空发 `unset` 恢复 256,000 默认，保留隐藏的 `enabled` 开关）。
-  3. **Worker 委派**（`SettingsForm`，共享 `worker-settings` 引擎列表）：默认折叠，展开先声明全权限风险再给开关，仅写叶子路径（`worker.engines.<id>.executable`）保护同级配置。每个组各自挂一个 `SettingsForm`：一次保存就是一次 settings-document 写，所以两组不能共用一个按钮。
-  4. **换代回收**（与 Worker 组共用折叠语言）：收起摘要跳过不可读草稿；展开包含并排开关与三个 `SettingsValueField` 上限（`idleMs` 按分钟填，另两项沿用容量写法），关闭开关即禁用三项。
-  5. **额外工具许可**（`ExtraToolGrantsSettings.tsx`、`extra-tool-grants.ts`）：大小写敏感执行许可，经带 revision 的直接设置写入（显式清空写 `[]`，绝不用 `unset`）。列表读取失败禁用保存；版本冲突保留草稿并重读最新列表、焦点移至冲突/复核控件；与身份区块互不阻断。
-- 通过 `@container (max-width: 420px)` 纵向堆叠及 `< 200px` 标签换行，确保 390×844 窄栏零横向溢出且标签不塌陷。
+`TeamSettingsSection.tsx` 在普通模式下注册 `settings.section`（`team-settings`）与 `settings.section.icon`。个人设置始终可见。Agent 设置各组独立展开和保存，收起后显示摘要，保留草稿与校验状态。窄屏下，名字和头像控件移到标签下方，开关与说明保持并排。
+
+- **个人设置**通过 Team Remote 管理 Human 的显示名和头像（上限 10 MB）。头像无法解码时显示首字母。身份读取共享进行中的请求，旧响应不会覆盖新数据。聊天风格只影响当前浏览器。
+- **上下文**通过 `SettingsFormScope` 只写入 `memberCompaction.tokens`。留空提交 `unset`，恢复默认值 256,000，保留隐藏的 `enabled` 开关。
+- **换代回收**关闭时禁用三项阈值。表单接受按分钟填写的 `idleMs`、`minContextTokens` 和 `maxEvents`。摘要省略无效阈值。
+- **额外工具许可**在目录与已存名单均为空时只显示一行状态。工具从目录消失后仍可撤销已有许可。名称区分大小写，写入检查版本，显式清空写入 `[]`。名单读取失败时禁用保存。版本冲突时保留草稿，显示最新名单，并把焦点移到复核控件。身份读取失败不影响本组。
+- **Worker 委派**在开关前说明全权限风险，复用 `worker-settings` 引擎列表。只写入 `worker.engines.<id>.executable` 等单个字段，保留同级配置。上下文、换代回收和 Worker 各用独立的 `SettingsForm`。
 
 ## 环境检查（environment check）
 

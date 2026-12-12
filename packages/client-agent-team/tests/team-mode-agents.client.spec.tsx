@@ -17,7 +17,7 @@ describe('Team agent surfaces', () => {
     await b.view.findByText('builder')
     const trigger = b.view.getByRole('button', { name: '添加 Agent' })
     fireEvent.click(trigger)
-    fireEvent.click(b.view.getByRole('button', { name: '从其他 Workspace 引入' }))
+    fireEvent.click(b.view.getByRole('tab', { name: '引入已有 Agent' }))
     const dialog = await b.view.findByRole('dialog', { name: '添加 Agent' })
     const worker = (await within(dialog).findByText('@worker')).closest('[data-team-member-row]') as HTMLElement
     expect(within(dialog).getAllByRole('button', { name: '引入' })).toHaveLength(4)
@@ -57,14 +57,14 @@ describe('Team agent surfaces', () => {
     const suspended = { ...b.status('member:paused', 'w2', 'paused', 'unavailable'), workspaceIds: ['w2'] }
     Object.assign(suspended.member, { state: 'suspended' })
     b.members.mockResolvedValueOnce({ ok: true, value: [suspended] } as never)
-    fireEvent.click(b.view.getByRole('button', { name: '从其他 Workspace 引入' }))
+    fireEvent.click(b.view.getByRole('tab', { name: '引入已有 Agent' }))
     const dialog = b.view.getByRole('dialog', { name: '添加 Agent' })
     expect(await within(dialog).findByText('@paused')).toBeTruthy()
     // The failure line replaces the roster without masquerading as empty.
     const held = Promise.withResolvers<Awaited<ReturnType<typeof b.members>>>()
     b.members.mockReturnValueOnce(held.promise)
-    fireEvent.click(within(dialog).getByRole('button', { name: '创建 Agent' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '从其他 Workspace 引入' }))
+    fireEvent.click(within(dialog).getByRole('tab', { name: '创建新 Agent' }))
+    fireEvent.click(within(dialog).getByRole('tab', { name: '引入已有 Agent' }))
     held.resolve({ ok: false, error: { message: 'catalog offline' } } as never)
     expect((await within(dialog).findByRole('alert')).textContent).toContain('catalog offline')
     expect(within(dialog).queryByText('没有可引入的 Agent。')).toBeNull()

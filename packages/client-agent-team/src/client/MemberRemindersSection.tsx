@@ -8,8 +8,6 @@ import type { TeamKey } from './locales.ts'
 import { formatAbsoluteTime } from './team-time.ts'
 import { mintRequestId } from './requests.ts'
 import createCss from './create.module.css'
-import css from './sidebar.module.css'
-import settingsCss from './team-settings.module.css'
 
 function reminderTimingText(view: AgentTeamMemberReminderView, t: TeamSidebarProps['t']): string | undefined {
   if (view.pendingOccurrenceAt !== undefined) return t('memberReminderPending', { time: formatAbsoluteTime(view.pendingOccurrenceAt) })
@@ -84,9 +82,11 @@ export function MemberRemindersSection({ workspaceId, memberId, loadMemberRemind
   const headingId = useId()
   return (
     <div className={createCss.section} role="group" aria-labelledby={headingId} data-team-member-reminders>
-      <h3 className={settingsCss.groupHeading} id={headingId}>{t('memberReminders')}</h3>
-      {manageable === undefined && error === undefined && <small className={css.editHint}>{t('memberRemindersLoading')}</small>}
-      {manageable !== undefined && manageable.length === 0 && <small className={css.editHint}>{t('memberRemindersEmpty')}</small>}
+      <div className={createCss.sectionHead}>
+        <h3 className={createCss.groupHeading} id={headingId}>{t('memberReminders')}</h3>
+        {manageable === undefined && error === undefined && <small className={createCss.sectionHeadMeta}>{t('memberRemindersLoading')}</small>}
+        {manageable?.length === 0 && <small className={createCss.sectionHeadMeta}>{t('memberRemindersEmpty')}</small>}
+      </div>
       {manageable !== undefined && manageable.length > 0 && (
         <ul className={createCss.reminderList}>
           {manageable.map(view => (

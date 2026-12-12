@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { Button, IconQuestionOutlineRegular, Input, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconQuestionOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   AgentTeamClientMemberStatus,
@@ -136,15 +136,15 @@ export function TeamProjectOwners({ project, members, ownerIds, responsibilities
   }
 
   return (
-    <div className={createCss.ownersSection} role="group" aria-label={t('projectOwners')} data-team-project-owners>
-      <span className={createCss.sectionLabel}>
-        {t('projectOwners')}
+    <div className={createCss.section} role="group" aria-label={t('projectOwners')} data-team-project-owners>
+      <div className={createCss.sectionLabel}>
+        <h3 className={createCss.groupHeading}>{t('projectOwners')}</h3>
         <Tooltip label={t('projectOwnerHelp')} side="right" delayMs={200} portal maxWidth={280}>
           <button type="button" className={createCss.sectionHint} aria-label={t('projectOwnerHelpLabel')}>
             <IconQuestionOutlineRegular size={12} />
           </button>
         </Tooltip>
-      </span>
+      </div>
       <div className={createCss.roster}>
         <div className={rowCss.row} data-team-project-owner-human>
           {/* Same seat as the Agent rows' avatar, so the fixed Human row lines up with them. */}
@@ -180,10 +180,6 @@ export function TeamProjectOwners({ project, members, ownerIds, responsibilities
                   </div>
                 </form>
                 : <div className={createCss.ownerBlock} data-team-project-owner-responsibility={memberId}>
-                  {/* The recorded text takes the whole line it was written on; a text long enough to
-                      dominate the roster folds to a three-line preview behind the same alpha-mask fade
-                      the reminder note uses, and never shares a row with a control again — the last
-                      wrap fight is what broke this seat in the first place. */}
                   <p className={`${createCss.ownerText}${responsibility === undefined ? ` ${createCss.ownerTextUnspecified}` : ''}` +
                     `${clampable && !expanded ? ` ${createCss.ownerTextClamped}` : ''}`}>{responsibility ?? t('projectOwnerResponsibilityUnspecified')}</p>
                   <div className={createCss.ownerFoot}>
@@ -200,13 +196,15 @@ export function TeamProjectOwners({ project, members, ownerIds, responsibilities
           )
         })}
       </div>
-      <span className={createCss.sectionLabel}>{t('projectOwnersAddable')}</span>
       {eligible.length === 0
         ? <p className={createCss.state}>{t('projectOwnersNoneEligible')}</p>
         : <>
-          <label className={createCss.sectionLabel} htmlFor="team-owner-add-responsibility">{t('projectOwnerResponsibilityAddLabel')}</label>
-          <Input id="team-owner-add-responsibility" className={createCss.input!} value={addDraft} disabled={pending !== undefined}
-            placeholder={t('projectOwnerResponsibilityPlaceholder')} onChange={event => { setAddDraft(event.target.value) }} />
+          <h3 className={createCss.groupHeading}>{t('projectOwnersAddable')}</h3>
+          <label className={createCss.field}>
+            <span>{t('projectOwnerResponsibilityAddLabel')}</span>
+            <textarea className={createCss.textarea} rows={2} value={addDraft} disabled={pending !== undefined}
+              placeholder={t('projectOwnerResponsibilityPlaceholder')} onChange={event => { setAddDraft(event.target.value) }} />
+          </label>
           <div className={createCss.roster}>
             {eligible.map(status => <TeamMemberRow key={status.member.memberId} status={status} t={t} action={action('Add', status)} />)}
           </div>

@@ -44,7 +44,7 @@ describe('environment check block', () => {
   it('states the running version as inside the range, without a range line or an action', async () => {
     renderCheck()
     await waitFor(() => { expect(screen.getByText(zh.environmentOkTitle)).not.toBeNull() })
-    expect(screen.getByText('正在运行的 DSH 0.1.7-rc.1 在我们声明的支持范围内。')).not.toBeNull()
+    expect(screen.getByText('DSH 0.1.7-rc.1')).not.toBeNull()
     // The quiet tier states the fact and stops: no range line, no release link.
     expect(screen.queryByText(rangeLine())).toBeNull()
     expect(screen.queryByRole('link')).toBeNull()

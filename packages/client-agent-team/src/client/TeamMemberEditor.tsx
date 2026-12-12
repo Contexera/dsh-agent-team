@@ -1,15 +1,15 @@
 import { useId, useState } from 'react'
 import type { AgentTeamClientMemberStatus, AgentTeamModelSelection } from '@contexera/dsh-agent-team/types'
-import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
 import { ModelPickerField, sameModel } from './MemberModelPicker.tsx'
+import { TeamMemberAvatar } from './TeamMemberAvatar.tsx'
 import { MemberRemindersSection } from './MemberRemindersSection.tsx'
 import { MemberWorkerRunsSection } from './MemberWorkerRunsSection.tsx'
 import { mintRequestId } from './requests.ts'
 import { useEditDialogSave } from './team-dialog-save.ts'
+import { TeamEditorDialog, TeamEditorFields } from './TeamEditorDialog.tsx'
 import createCss from './create.module.css'
-import sidebarCss from './sidebar.module.css'
-import settingsCss from './team-settings.module.css'
 
 /**
  * The manual generation swap: an operator intervention, not a profile fact, so
@@ -56,25 +56,23 @@ export function MemberRecycleSection({ status, recycleMember, disabled, t }: {
   }
   return (
     <div className={createCss.section} role="group" aria-labelledby={headingId} data-team-member-recycle>
-      <div className={createCss.sectionHead}>
-        <h3 className={settingsCss.groupHeading} id={headingId}>{t('recycleSectionTitle')}</h3>
-      </div>
-      {/* The section always states what it is for, like the reminders and the
-          Worker runs: resting it is the one sentence, armed it is the cost of
-          the swap this Member would actually pay. */}
-      <p className={sidebarCss.editHint}>{armed ? t('recycleAgentNotice', { name }) : t('recycleIntro')}</p>
-      <div className={createCss.recycleActions}>
-        {!armed
-          ? <Button size="sm" variant="outline" disabled={busy} onClick={() => { setOutcome(undefined); setArmed(true) }}>{t('recycleAgent')}</Button>
-          : <>
-              {/* Named "not now" rather than "cancel": the dialog footer already
-                  owns the cancel that closes the whole editor. */}
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => { setArmed(false) }}>{t('recycleAgentDismiss')}</Button>
-              <Button size="sm" variant="primary" disabled={busy} onClick={() => { void recycle() }}>{t('recycleAgentConfirm')}</Button>
-            </>}
+      <div className={createCss.recycleRow}>
+        <div className={createCss.recycleInfo}>
+          <h3 className={createCss.groupHeading} id={headingId}>{t('recycleSectionTitle')}</h3>
+          <p className={createCss.notice}>{armed ? t('recycleAgentNotice', { name }) : t('recycleIntro')}</p>
+        </div>
+        <div className={createCss.recycleActions}>
+          <Button size="sm" variant="outline" disabled={busy} aria-expanded={armed}
+            onClick={() => { setOutcome(undefined); setArmed(!armed) }}>
+            {armed ? t('recycleAgentDismiss') : t('recycleAgent')}
+          </Button>
+          {armed && <Button size="sm" variant="primary" disabled={busy} onClick={() => { void recycle() }}>
+            {t('recycleAgentConfirm')}
+          </Button>}
+        </div>
       </div>
       {outcome !== undefined && outcome.failure && <p className={createCss.error} role="alert">{outcome.text}</p>}
-      {outcome !== undefined && !outcome.failure && <p className={sidebarCss.editHint} role="status">{outcome.text}</p>}
+      {outcome !== undefined && !outcome.failure && <p className={createCss.notice} role="status">{outcome.text}</p>}
     </div>
   )
 }
@@ -127,26 +125,22 @@ export function AgentEditorDialog({ status, updateMember, recycleMember, loadMod
   }
 
   return (
-    <Modal
+    <TeamEditorDialog
       open
       onClose={onClose}
       title={t('editAgent')}
-      description={`@${status.member.handle}`}
-      closeLabel={t('close')}
-      contentClassName={createCss.dialogContent!}
-      footer={<><Button variant="outline" disabled={saving} onClick={onClose}>{t('cancel')}</Button><Button type="submit" form="team-agent-edit-form" variant="primary" disabled={saving || !dirty || handle.trim().length === 0}>{saving ? t('editSaving') : t('editSave')}</Button></>}
+      avatar={<TeamMemberAvatar status={status} t={t} />}
+      subject={`@${status.member.handle.replace(/^@/, '')}`}
+      busy={saving}
+      error={error}
+      t={t}
+      submit={<Button type="submit" form="team-agent-edit-form" variant="primary" disabled={saving || !dirty || handle.trim().length === 0}>{saving ? t('editSaving') : t('editSave')}</Button>}
     >
       <form id="team-agent-edit-form" className={createCss.form} onSubmit={event => { void submit(event) }}>
-        <label className={createCss.field}>
-          <span>{t('agentName')}</span>
-          <Input className={createCss.input!} value={handle} onChange={event => { setHandle(event.target.value); invalidate() }} disabled={saving} data-modal-autofocus />
-        </label>
-        <label className={createCss.field}>
-          <span>{t('agentDescription')}{t('optionalSuffix')}</span>
-          <Input className={createCss.input!} value={description} placeholder={t('agentDescriptionPlaceholder')} onChange={event => { setDescription(event.target.value); invalidate() }} disabled={saving} />
-        </label>
+        <TeamEditorFields kind="agent" name={handle} description={description} disabled={saving} t={t}
+          onNameChange={value => { setHandle(value); invalidate() }}
+          onDescriptionChange={value => { setDescription(value); invalidate() }} />
         <ModelPickerField model={model} onModelChange={choice => { invalidate(); setModel(choice) }} loadModels={loadModels} disabled={saving} t={t} />
-        {error !== undefined && <p className={createCss.error} role="alert">{error}</p>}
       </form>
       {/* Outside the form: a generation swap is its own write, never part of the profile save. */}
       <MemberRecycleSection status={status} recycleMember={recycleMember} disabled={saving} t={t} />
@@ -168,6 +162,6 @@ export function AgentEditorDialog({ status, updateMember, recycleMember, loadMod
         disabled={saving}
         t={t}
       />
-    </Modal>
+    </TeamEditorDialog>
   )
 }

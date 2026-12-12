@@ -31,7 +31,9 @@ function renderSection(row = hostRow()) {
 
 /** The context group's own region: the identity rows above it also carry a Save. */
 async function contextGroup() {
-  return within(await screen.findByRole('region', { name: zh.memberCompactionTitle }))
+  const group = within(await screen.findByRole('region', { name: zh.memberCompactionTitle }))
+  fireEvent.click(group.getByRole('button', { name: new RegExp(zh.memberCompactionTitle) }))
+  return group
 }
 
 afterEach(cleanup)
@@ -55,6 +57,24 @@ describe('Team settings page: the Host row configuration group', () => {
     // badge and its reset stay away until the user layer carries the field.
     expect(group.queryByText(zh.overridden)).toBeNull()
     expect(group.queryByRole('button', { name: zh.reset })).toBeNull()
+  })
+
+  it('keeps a collapsed draft distinct from an accepted threshold, including invalid edits', async () => {
+    const { row } = renderSection()
+    const group = await contextGroup()
+    const toggle = group.getByRole('button', { name: new RegExp(zh.memberCompactionTitle) })
+    const field = group.getByLabelText<HTMLInputElement>(zh.memberCompactionTokens)
+    fireEvent.change(field, { target: { value: '1M' } })
+    fireEvent.click(toggle)
+    expect(toggle.textContent).toContain(zh.settingsUnsaved)
+    expect(group.queryByRole('textbox')).toBeNull()
+    fireEvent.click(toggle)
+    expect(group.getByRole<HTMLInputElement>('textbox').value).toBe('1M')
+    fireEvent.change(field, { target: { value: '2GB' } })
+    fireEvent.click(toggle)
+    expect(toggle.textContent).toContain(zh.settingsInvalid)
+    expect(toggle.textContent).not.toContain('2GB')
+    expect(row.mutate).not.toHaveBeenCalled()
   })
 
   it('writes a typed capacity as a child path of the group, never restating its siblings', async () => {

@@ -40,13 +40,13 @@ Start with each component's source, CSS module, and client specs (`packages/clie
 
 ## Team settings page
 
-- `TeamSettingsSection.tsx` registers `settings.section` (`team-settings`) and `settings.section.icon` in ordinary mode only, writing five independent groups:
-  1. **Human identity** (`human-identity.ts`, Team Remote): display name form, 10 MB image avatar upload/remove (`useAvatarImage` falls back to initial on undecodable bytes), and version footnote. Shares one in-flight read; stale writes never overwrite newer refreshes.
-  2. **Compaction threshold** (`team-config.ts`, `SettingsFormScope` over `configForms`): edits only `memberCompaction.tokens` (blank stages `unset` to restore 256,000 default; preserves hidden `enabled` flag).
-  3. **Worker delegation** (`SettingsForm`, `worker-settings` shared engine list): collapsed disclosure by default; open states full-permission disclaimer before the switch; writes leaf paths only (`worker.engines.<id>.executable`) so sibling fields survive. Each group stages its own `SettingsForm`: one save is one settings-document write, so no shared button.
-  4. **Wake recycling** (same collapsible disclosure language as Worker): closed summary omits unreadable drafts; open pairs the switch with three `SettingsValueField` ceilings (`idleMs` in minutes, `minContextTokens`, `maxEvents`), disabling all three while off.
-  5. **Extra tool grants** (`ExtraToolGrantsSettings.tsx`, `extra-tool-grants.ts`): case-sensitive execution grants via revision-checked direct settings write (explicit clear writes `[]`, never `unset`). Failed list reads block Save; version conflicts reload latest list beside preserved draft and focus the conflict/review flow; independent of identity failures.
-- Uses `@container (max-width: 420px)` stacking and `< 200px` label wrapping so the narrow column at 390×844 never overflows or collapses labels to zero width.
+`TeamSettingsSection.tsx` registers `settings.section` (`team-settings`) and `settings.section.icon` in ordinary mode. Personal settings stay visible. Agent settings open independently, show a summary when collapsed and keep unsaved edits and validation state. Narrow columns stack the name and avatar controls under the labels and keep switches alongside their text.
+
+- **Personal settings** use the Team Remote for the Human display name and avatar (10 MB limit). An undecodable image falls back to the initial. Identity reads share an in-flight request and stale responses cannot overwrite a refresh. Chat style is a preference for this browser.
+- **Context** writes only `memberCompaction.tokens` through `SettingsFormScope`. Clearing it stages `unset` to restore the 256,000 default and preserves the hidden `enabled` flag.
+- **Generation recycling** disables the three thresholds while off. The form takes `idleMs` in minutes, `minContextTokens` and `maxEvents`. The summary omits invalid thresholds.
+- **Extra tool grants** show a single status row when the catalog and saved list are empty. Existing grants stay removable if a tool disappears. Names are case-sensitive. The revision-checked write uses `[]` to clear the list. A read failure blocks saving. On conflict, the draft stays available beside the latest list and focus moves to review. Identity errors are independent.
+- **Worker delegation** explains full permissions before the switch. It uses the shared `worker-settings` engine list and writes individual fields such as `worker.engines.<id>.executable` to preserve adjacent values. Context, recycling and Worker each use a separate `SettingsForm` and save independently.
 
 ## Environment check
 

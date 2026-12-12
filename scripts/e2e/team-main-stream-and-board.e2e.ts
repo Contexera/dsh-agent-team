@@ -299,7 +299,7 @@ it('edits Project owners from the Project dialog under rules version 2 in real W
 }, 180_000)
 
 async function addProjectOwnerFromDialog() {
-  const { page, consoleWatch } = await openTeamPage()
+  const { page, consoleWatch } = await openTeamPage({ hasTouch: true })
   const activeScaffold = scaffold!
 
   await page.getByRole('button', { name: '新建项目' }).click()
@@ -317,9 +317,8 @@ async function addProjectOwnerFromDialog() {
   await page.getByText('steward', { exact: true }).waitFor({ timeout: 20_000 })
 
   const openEditor = async () => {
-    await page.getByRole('button', { name: '# owners-web', exact: true }).hover()
-    await page.getByRole('button', { name: 'owners-web 的操作' }).click()
-    await page.getByRole('menuitem', { name: '编辑项目' }).click()
+    await page.getByRole('button', { name: 'owners-web 的操作' }).tap({ timeout: 5000 })
+    await page.getByRole('menuitem', { name: '编辑项目' }).tap({ timeout: 5000 })
     const editor = page.getByRole('dialog', { name: '编辑项目' })
     await editor.waitFor()
     return editor
@@ -330,15 +329,16 @@ async function addProjectOwnerFromDialog() {
   await owners.getByText('始终是负责人').waitFor()
   expect(await owners.getByRole('button', { name: /^移除负责人/ }).count()).toBe(0)
 
-  await owners.getByLabel('新负责人的责任（可留空）').fill('负责交付与验收')
+  const responsibility = '负责交付与验收\n负责跟进发布后的反馈'
+  await owners.getByLabel('新负责人的责任（可留空）').fill(responsibility)
   await owners.getByRole('button', { name: '添加负责人 @steward' }).click()
   const remove = owners.getByRole('button', { name: '移除负责人 @steward' })
   await remove.waitFor()
-  await owners.getByText('负责交付与验收').waitFor()
+  await owners.getByText('负责交付与验收 负责跟进发布后的反馈').waitFor()
   expect(await owners.getByRole('button', { name: '添加负责人 @steward' }).count()).toBe(0)
   const workspaceId = activeScaffold.ctx.workspaceRegistry.list()[0]!.id
   expect(activeScaffold.ctx.agentTeam.view({ workspaceId }).owners).toHaveLength(1)
-  expect(activeScaffold.ctx.agentTeam.view({ workspaceId }).owners[0]!.responsibility).toBe('负责交付与验收')
+  expect(activeScaffold.ctx.agentTeam.view({ workspaceId }).owners[0]!.responsibility).toBe(responsibility)
   return { owners, editor, page, activeScaffold, workspaceId, openEditor, consoleWatch }
 }
 
@@ -376,20 +376,25 @@ async function editProjectOwnerResponsibility(
   await field.fill('负责交付、验收与发布')
   const [cancelBox, saveBox, fieldBox] = await Promise.all([
     owners.getByRole('button', { name: '取消' }).boundingBox(),
-    owners.getByRole('button', { name: '保存' }).boundingBox(),
+    owners.getByRole('button', { name: '保存责任' }).boundingBox(),
     field.boundingBox(),
   ])
   expect(saveBox!.x).toBeCloseTo(cancelBox!.x + cancelBox!.width + 8, 0)
   expect(saveBox!.x + saveBox!.width).toBeCloseTo(fieldBox!.x + fieldBox!.width, 0)
   await settleLayout(page)
   await page.screenshot({ path: join(UI04_SHOTS, 'project-owners-responsibility-edit.png'), fullPage: true })
-  await owners.getByRole('button', { name: '保存' }).click()
+  await owners.getByRole('button', { name: '保存责任' }).click()
   await owners.getByText('负责交付、验收与发布').waitFor()
   expect(activeScaffold.ctx.agentTeam.view({ workspaceId }).owners[0]!.responsibility).toBe('负责交付、验收与发布')
   await expect.poll(() => owners.getByRole('button', { name: '编辑 @steward 的责任' })
     .evaluate(element => element === element.ownerDocument.activeElement)).toBe(true)
   await page.screenshot({ path: join(UI04_SHOTS, 'project-owners-desktop.png'), fullPage: true })
-  await editor.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.setViewportSize({ width: 960, height: 620 })
+  await page.locator('[data-sidebar-collapsed="true"]').waitFor()
+  await settleLayout(page)
+  await editor.getByRole('button', { name: '关闭', exact: true }).click({ timeout: 5000 })
+  const projectsRail = page.getByRole('button', { name: '项目', exact: true })
+  await expect.poll(() => projectsRail.evaluate(button => button === document.activeElement)).toBe(true)
 }
 
 async function removeProjectOwnerOnMobile(

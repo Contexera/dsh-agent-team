@@ -5,7 +5,7 @@ import type {
   AgentTeamModelSelection,
 } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import { Button, IconArchiveOutlineRegular, IconEditOutlineRegular, IconPlayOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Input, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconArchiveOutlineRegular, IconEditOutlineRegular, IconPlayOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Modal, SegmentedControl, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
 import { TeamMemberIdentity } from './TeamMemberRow.tsx'
 import { SortableRow, useSidebarRowDrag } from './sidebar-drag.tsx'
@@ -18,6 +18,7 @@ import { TeamSidebarSection } from './TeamSidebarSection.tsx'
 import { AgentEditorDialog } from './TeamMemberEditor.tsx'
 import { ModelPickerField, sameModel, warmModelCatalog } from './MemberModelPicker.tsx'
 import { TeamAgentImport } from './TeamAgentImport.tsx'
+import { TeamEditorDialog, TeamEditorFields } from './TeamEditorDialog.tsx'
 import createCss from './create.module.css'
 import css from './sidebar.module.css'
 
@@ -258,28 +259,36 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
 
   return (
     <div className={css.panel}>
-      <Modal
+      <TeamEditorDialog
         open={formOpen}
         onClose={closeForm}
         title={t('addAgent')}
-        closeLabel={t('close')}
-        contentClassName={createCss.dialogContent!}
-        footer={<><Button variant="outline" disabled={creating} onClick={closeForm}>{t('cancel')}</Button>{!importing && <Button type="submit" form="team-agent-create-form" variant="primary" disabled={creating || handle.trim().length === 0 || model === undefined}>{creating ? t('creatingAgent') : t('createAgent')}</Button>}</>}
+        busy={creating}
+        error={formOpen && !importing ? error : undefined}
+        t={t}
+        submit={!importing && <Button type="submit" form="team-agent-create-form" variant="primary" disabled={creating || handle.trim().length === 0 || model === undefined}>{creating ? t('creatingAgent') : t('createAgent')}</Button>}
       >
-        <Button className={createCss.modeSwitch!} variant="outline" disabled={creating} aria-expanded={importing} onClick={() => { setImporting(value => !value); setError(undefined) }}>{importing ? t('createAgent') : t('importAgentTitle')}</Button>
-        {formOpen && importing ? <TeamAgentImport workspaceId={workspaceId} loadMembers={loadMembers} joinWorkspace={joinWorkspace} onPending={setCreating} onJoined={async () => { await refresh(); setFormOpen(false); queueMicrotask(() => { triggerRef.current?.focus() }) }} t={t} /> : <form id="team-agent-create-form" className={createCss.form} onSubmit={submit}>
-          <label className={createCss.field}>
-            <span>{t('agentName')}</span>
-            <Input className={createCss.input!} value={handle} onChange={event => { setHandle(event.target.value); setRetryRequest(undefined) }} disabled={creating} autoFocus />
-          </label>
-          <label className={createCss.field}>
-            <span>{t('agentDescription')}{t('optionalSuffix')}</span>
-            <Input className={createCss.input!} value={description} placeholder={t('agentDescriptionPlaceholder')} onChange={event => { setDescription(event.target.value); setRetryRequest(undefined) }} disabled={creating} />
-          </label>
-          <ModelPickerField model={model} onModelChange={choice => { setModel(choice); setRetryRequest(undefined) }} loadModels={loadModels} disabled={creating} t={t} />
-          {formOpen && error !== undefined && <p className={createCss.error} role="alert">{error}</p>}
-        </form>}
-      </Modal>
+        <SegmentedControl
+          id="team-agent-mode"
+          className={createCss.agentModes}
+          label={t('addAgent')}
+          value={importing ? 'import' : 'create'}
+          disabled={creating}
+          options={[{ value: 'create', label: t('createAgentTitle') }, { value: 'import', label: t('importAgentTitle') }]}
+          onChange={value => { setImporting(value === 'import'); setError(undefined) }}
+        />
+        <div role="tabpanel" id="team-agent-mode-create-panel" aria-labelledby="team-agent-mode-create" hidden={importing}>
+          <form id="team-agent-create-form" className={createCss.form} onSubmit={submit}>
+            <TeamEditorFields kind="agent" name={handle} description={description} disabled={creating} t={t}
+              onNameChange={value => { setHandle(value); setRetryRequest(undefined) }}
+              onDescriptionChange={value => { setDescription(value); setRetryRequest(undefined) }} />
+            <ModelPickerField model={model} onModelChange={choice => { setModel(choice); setRetryRequest(undefined) }} loadModels={loadModels} disabled={creating} t={t} />
+          </form>
+        </div>
+        <div role="tabpanel" id="team-agent-mode-import-panel" aria-labelledby="team-agent-mode-import" hidden={!importing}>
+          {importing && <TeamAgentImport workspaceId={workspaceId} loadMembers={loadMembers} joinWorkspace={joinWorkspace} onPending={setCreating} onJoined={async () => { await refresh(); setFormOpen(false); queueMicrotask(() => { triggerRef.current?.focus() }) }} t={t} />}
+        </div>
+      </TeamEditorDialog>
       <TeamSidebarSection
         title={t('agents')}
         open={sectionOpen}

@@ -46,6 +46,7 @@ async function setScenarioPhase(phase: 'harness-boot' | 'page-action'): Promise<
 
 export async function openTeamPage(options: {
   readonly stayInOrdinaryMode?: boolean
+  readonly hasTouch?: boolean
   readonly webhookOrigin?: string
   /** Device pixels per CSS pixel; a scenario reading a glyph needs more than one. */
   readonly deviceScaleFactor?: number
@@ -74,6 +75,7 @@ export async function openTeamPage(options: {
     const context = await activeBrowser.newContext({
       viewport: { width: 1440, height: 960 },
       locale: 'zh-CN',
+      hasTouch: options.hasTouch ?? false,
       ...(options.deviceScaleFactor === undefined ? {} : { deviceScaleFactor: options.deviceScaleFactor }),
     })
     activeContext = context

@@ -56,7 +56,7 @@ async function openDelegationSettingsAndInspectDefaultControls() {
   const wireView = JSON.parse(JSON.stringify(hostView))
   expect(() => new z(wireView.schema)(wireView.value)).not.toThrow()
 
-  const { panel, group } = await openWorkerGroup(page)
+  const { group } = await openWorkerGroup(page)
   const summary = disclosure(group)
   expect(await summary.getAttribute('aria-expanded')).toBe('false')
   expect(await summary.textContent()).toContain('已关闭')
@@ -112,6 +112,8 @@ async function configureAndInspectWorkerOverrides(
   group: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['group'],
   consoleWatch: Awaited<ReturnType<typeof openDelegationSettingsAndInspectDefaultControls>>['consoleWatch'],
 ) {
+  const context = page.getByRole('region', { name: '上下文' }).getByRole('button', { name: /上下文/ })
+  await context.click()
   const geometry = await page.evaluate(() => {
     const group = document.querySelector('[data-worker-settings]') as HTMLElement
     const codex = group.querySelector('[data-worker-engine="codex"]') as HTMLElement
@@ -150,6 +152,7 @@ async function configureAndInspectWorkerOverrides(
       separators,
     }
   })
+  await context.click()
   expect(geometry.titleFont).toBe('14px')
   expect(geometry.titleLine).toBe('22px')
   expect(geometry.labelFont).toBe('13px')
@@ -190,20 +193,20 @@ async function inspectDelegationControlsOnMobile(
 ) {
   await page.setViewportSize({ width: 390, height: 844 })
   await settleLayout(page)
-  const stacked = await page.evaluate(() => {
+  const aligned = await page.evaluate(() => {
     const group = document.querySelector('[data-worker-settings]') as HTMLElement
     const master = group.querySelector('button[role="switch"]') as HTMLElement
     const row = master.parentElement!.parentElement as HTMLElement
     const title = row.children[0].children[0] as HTMLElement
     return {
-      switchTop: master.getBoundingClientRect().top,
-      titleBottom: title.getBoundingClientRect().bottom,
+      switchLeft: master.getBoundingClientRect().left,
+      titleRight: title.getBoundingClientRect().right,
       switchRight: master.getBoundingClientRect().right,
       groupRight: group.getBoundingClientRect().right,
     }
   })
-  expect(stacked.switchTop).toBeGreaterThanOrEqual(stacked.titleBottom - 1)
-  expect(stacked.switchRight).toBeLessThanOrEqual(stacked.groupRight + 1)
+  expect(aligned.switchLeft).toBeGreaterThanOrEqual(aligned.titleRight)
+  expect(Math.abs(aligned.switchRight - aligned.groupRight)).toBeLessThanOrEqual(1)
   const legible = await page.evaluate(() => {
     const selects = [...document.querySelectorAll('[data-worker-settings] select')] as HTMLSelectElement[]
     const canvas = document.createElement('canvas').getContext('2d')!

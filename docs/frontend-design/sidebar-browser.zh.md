@@ -28,34 +28,36 @@ Team manager 和收件箱、任务看板一样是全局面，不是某个 Worksp
 
 嵌入的 Member Session 与 manager 目的地都能压在「读者仍身处的 Team 面」之上。那可能是 Inbox 页、任务看板页，也可能是 Project/Thread。Member 视图的高亮归自己的 Agent 卡片；manager 的高亮归自己的入口行。下层那个面保留原位，但不携带高亮。覆盖层关闭后原样取回。Inbox 与任务看板入口同样如此：入口页面在屏上时才是被标记的那一行。
 
-行级 ⋯ 菜单是 `TeamRowMenu`，复用公共 `Menu`。`Menu` 用 `portal` + `closeOnPointerLeave`，锚为裸 ellipsis 图标按钮。hover、focus-within、菜单开启三种状态下可见。菜单开启时该行钉住 hover 底色（`data-menu-open`）。菜单含「编辑」入口，打开对应编辑器。
-- error 态成员额外出现「恢复」项，走 `recoverMember` Remote。Host 向这个成员的活跃会话 steer 续作 prompt。这是运行时动作，不落 ledger。没有任何界面提供重置 Member 上下文的入口；换代由 Host 在唤醒边界决定。
+行级 ⋯ 菜单是 `TeamRowMenu`，复用公共 `Menu`。`Menu` 用 `portal` + `closeOnPointerLeave`，锚为裸 ellipsis 图标按钮。触屏常显操作按钮。使用鼠标时，悬停、键盘聚焦、菜单开启时可见。即使 Session 按钮被禁用，也能用 Tab 到达操作按钮。菜单开启时保持行高亮。菜单含「编辑」入口，打开对应编辑器。
+- error 状态的 Member 可通过「恢复」调用 `recoverMember`。Host 向其活跃 Session 发送续作提示。该操作不写入账本。
 
-项目编辑器（`编辑项目`）：名称/说明输入框。保存钮无改动即禁用，这是 dirty 门。提交走 `updateProject` Remote，幂等 request 同载荷复用。成功后由投影刷新回填行文案，不做乐观行内改名。成员增删入口已撤销——Project 参与由 Thread 参与派生。
+Agent 与 Project 的创建、编辑共用 `TeamEditorDialog`。公共 `Modal` 保留标题、已保存的身份、关闭按钮和表单操作，中间内容独立滚动。说明支持多行输入。编辑中侧栏收起时保留面板，直至弹窗关闭。若侧栏图标可见，焦点回到对应按钮。
+
+「编辑项目」提供名称和说明输入框。内容未变时禁用保存。提交调用 `updateProject`，相同内容重试复用请求。行文案在 Host 投影刷新后更新。Project 的参与关系由 Thread 参与派生。
 
 项目编辑器的负责人区块（`负责人`，`TeamProjectOwners`）始终渲染：首行是固定的 Human（无移除钮），其后是 Agent 负责人（移除钮名为「移除负责人 @handle」），再列出该 Workspace 内尚非负责人的 enabled/suspended Agent（添加钮）。写入走 `addProjectOwner`/`removeProjectOwner`，非乐观，提交后随投影刷新出现；Host 报错显示在区块内的 alert。
 
-每个 Agent 负责人还带一块缩进到名册 copy 列的责任说明：已记录的文本（12px/18px 次要色），或授权没有记录时的「未说明」/`Unspecified`（三级灰）。文本超过 120 字时折叠为三行预览，沿用提醒条同款的渐隐遮罩，块脚行左端放「展开全文」/「收起」，右端是一枚 ghost「编辑」——文本不再和控件抢同一行。条目之间画一道发丝分隔线，多位负责人不会糊成一块。
+每个 Agent 负责人的责任说明与名称左对齐，使用次要色和 12px/18px 字号与行高。未记录时显示三级灰「未说明」。超过 120 个字符时，默认只显示三行预览，末尾渐隐。下一行左侧可展开或收起，右侧是「编辑责任」。
 
-编辑态把这一块换成同列的表单：textarea 以已存文本开场，沿用对话框字段自己的表面（与 Input 同一档字号、圆角、描边、底色与 placeholder，焦点只换描边而不另起环），行尾是 outline「取消」与 primary「保存」；留空是明确指令——清空文本——因此按空值提交而不是无操作；写入被拒时表单停在草稿上并显示 Host 的消息，投影仍保留旧文本。可添加列表上方有一个可选字段，声明下一次授权要记录的责任；授权提交后它被消费，字段重新为空。显示的一律是投影的文本而不是草稿：只有刷新把 Host 存下的内容带回来之后，行上才会显示它。
+编辑时，多行输入框显示已记录的内容，沿用 Input 的字号、底色、边框和焦点样式。独立按钮为「取消」和「保存责任」。留空提交会清空原文。Host 拒绝写入时，草稿与错误信息保留在原处。
+
+候选 Agent 列表上方的多行输入框用于填写下一位负责人的责任，可留空，添加成功后清空。无候选时只显示一行提示。责任说明在 Host 投影刷新后更新。
 
 侧栏「项目」标签旁、以及这个区块的「负责人」标签旁，各有一枚问号，悬停时把说明显示在问号右侧。盖住旁边那一行是可以的。项目是一块长期协作范围，点名项目外的人会把他加入。谁会收到一条消息，取决于关注和点名。两枚问号都是自己的按钮，看说明不会折叠分区，也不会提交编辑器。
 
-Agent 编辑器（`编辑 Agent`）：名称/说明输入框 + 模型选择。模型选择复用公共 `Menu` 原语。触发钮**就是 Input 的框**（32px 高、md 圆角、l4 描边，按本仓约定写成 1px）：当前值 + 旋转 chevron，与上方两个输入框同粗同圆角。选项按 provider 分组标题 + 模型行，选中尾勾，**没有「跟随全局默认」一项**：创建必须先选一条具体路由，未选之前触发钮显示「选择模型」、创建钮禁用。目录经宿主级 `llm.models` 取得，不依赖任何活跃会话。提交走 `updateMember` Remote。
+「编辑 Agent」提供名称、说明和模型选择。模型目录来自 `session.modelCatalog`，不依赖活跃 Session。创建时必须指定具体模型，选定前显示「选择模型」并禁用创建。公共 `Menu` 按提供商分组，选中项带勾。按钮沿用 32px 高的 Input 外观。模型支持推理强度时，两项并排，窄屏改为上下排列。提交调用 `updateMember`。
 
 编辑只能替换模型，不能清空回 Host 默认；既有账本里没有模型的旧记录仍按当时默认运行。改模型对活跃 Member 原地更新 live model selection，保持 Agent 与 Session 身份不变。后续请求使用新选择。纯展示编辑不重启。
 
-编辑器还带这个 Member 自己的 reminder 区块，放在表单之外而不是表单里，并沿用设置页的分组语言开场——13/600 的分组标题压在一条 `border-l2` 细线上、线下再让 16px，于是它比周围的字段标签高一档：只列出仍可能触发的 reminder。每行先以 note 领起，过长时折到「展开全文」后面；独立一条页脚行把存储的 schedule、state 与 occurrence 事实和撤回按钮放在一起；已触发或已取消的 reminder 留在账本里，但不再出现在这个管理面。区块经 `memberReminders` Remote 读取，撤回走 `cancelMemberReminder`，全程非乐观——在 Host 以 cancelled 状态作答之前，那一行一直保留撤回按钮，作答后离开列表。
+会话换代是独立操作。确认后调用 `recycleMember`，以 Host 的结果为准。换代保留记忆和 Task 状态。
 
-编辑器还带这个 Member 的 Worker 执行记录，同样放在表单之外，用同一个分组标题与细线开场，但一行只占两行：任务行写引擎与被委派的任务，单行省略，`title` 上挂的是 Host 给的有界任务预览（240 字符），不是整段委派任务；事实行一行写完 `状态 · 绑定范围（「仅 Project」／「Thread」／「Task 的 Thread」） · 开始时间`（当天只到分钟、同年省年份）。
+提醒区位于表单下方，通过 `memberReminders` 读取仍可能触发的提醒。每行显示可展开的内容、时间安排、状态、触发信息和取消按钮。`cancelMemberReminder` 返回取消成功后移除该行。已触发或取消的记录留在账本中。没有提醒或 Worker 执行记录时，在分组标题旁显示空状态。
 
-事实行右侧只放这一行的那一个控件：运行中是「停止」，已结束是「查看诊断」。
+每条 Worker 执行记录先显示引擎和单行任务预览。超出可用宽度时可点击，或按 Enter、空格展开 Host 提供的预览（最多 240 个字符）。第二行显示状态图标与文字、关联范围（Project、Thread 或 Task 的 Thread）和开始时间。当天只显示时分，同年省略年份。
 
-一行一个控件正是每行只占两行的原因：没有哪一行同时带两个，窄窗口里也就不会有东西折到事实行下面。未确认的执行两个都没有——本 Host 既停不掉它、也找不到它的记录——只在事实行下面用一行说明这件事。
+标题显示实际条数。运行中和未确认的记录优先，剩余位置按结束时间从新到旧补齐至五条。运行中的记录超过五条时全部保留。
 
-列表是五行的窗口，标题右侧用四个字交代它——「最近 5 条」：活着与未确认的执行先占座位，已结束的按结束时间补满其余。于是有两条在跑的 Member 看到三条已结束，而窗口永远不会丢掉一条还能停的执行——因此在跑的执行超过五条时，列表会比窗口更长。
-
-只有已结束的行带诊断门——运行中的还没有原生记录，未确认的则没有本 Host 找得到的记录。
+运行中可「停止」，已结束可「查看诊断」。状态未确认时，行内说明两项操作不可用的原因。
 
 可见字、无障碍名、`aria-expanded` 与点击由同一个标志驱动——读作「收起诊断」的行，名字也是「收起诊断：{task}」；读取还在飞行中再按一次是收起，不会重读一遍。停止回执的终态压过快照，所以被停或失败的执行留在列表里、显示它真正到达的状态；读者换行之后迟到的应答，不会顶掉他已经打开的那份报告。
 
@@ -68,13 +70,13 @@ Member 换代时，Agents 面板观察这个 Member 的旧→新 Session 绑定�
 
 窄屏 rail 的内容图标自上而下：收件箱（`IconQueueOutlineRegular`）→ 任务看板（`IconChecklistOutlineRegular`）→ Team manager（`IconSlidersTwoOutlineRegular`）→ 项目（`IconListPenOutlineRegular`）→ Agents（`IconAgentPresetOutlineRegular`），均为 16px。成员图标 rail 不用。收件箱与任务看板图标是目的地。点击打开各自页面并请求展开侧栏。Team manager 图标直接打开 manager 目的地；项目/Agents 图标点击请求展开侧栏，并聚焦对应分区头部。
 
-Agent 创建流程没有项目选择页，Agent 编辑器没有成员区块。Project 成员只在 Project 侧管理（创建对话框初始 Member、项目编辑器成员行、成员管理对话框）。未入 Project 的 Member 仍可经 DM 触达。
+Agent 创建和编辑不管理 Project 参与关系。新建 Project 时只有 Human 负责人。未参与 Project 的 Member 仍可经 DM 联系。
 
-引入入口（`从其他 Workspace 引入`）是创建对话框内的 disclosure 按钮，它在新建与引入两个视图间切换。引入视图复用共享 `TeamMemberRow` 名册，仅列全局存在且尚未参与此处的 Member。suspended 也在列，因为加入不依赖可用性。确认走持久 `joinWorkspace` Remote。失败保留弹层与请求以便重试，requestId 复用。成功后行经 workspace 重取出现。
+「添加 Agent」使用公共 `SegmentedControl` 切换「创建新 Agent」与「引入已有 Agent」，支持方向键切换，保留新建草稿。`TeamMemberRow` 只列出尚未加入当前 Workspace 的 enabled 或 suspended Member。提交调用 `joinWorkspace`，失败重试复用请求，成功后随 Workspace 重取显示。
 
-Agent 行上的破坏性动作按上下文分档。非创建 workspace 显示「从此 Workspace 撤回」。退出仅针对该参与。确认文案陈述其他 workspace 的工作、session 与私有记忆不受影响。创建 workspace 显示「归档」。全量归档，多参与时注明同时从其他 N 个 workspace 收起。Agent 行上刻意不加按 workspace 的归属徽标。参与关系就在每个已参与 workspace 列表中的出现里，依据 Host 参与投影。Client 不再叠加过滤。
+行上的破坏性动作按上下文分档。非创建 workspace 显示「从此 Workspace 撤回」。退出仅针对该参与。确认文案陈述其他 workspace 的工作、session 与私有记忆不受影响。创建 workspace 显示「归档」。全量归档，多参与时注明同时从其他 N 个 workspace 收起。Agent 行上刻意不加按 workspace 的归属徽标。参与关系就在每个已参与 workspace 列表中的出现里，依据 Host 参与投影。Client 不再叠加过滤。
 
-对话框主体只保留一条块节奏。模式切换按钮是主体第一个块，与所切换的内容之间留 16px。名册保持共享的 2px 行距。说明行与加载/空态行走对话框自己的 12/18 说明标尺。这样引入 Member 时不会把同一份名册画成第二种密度，也不会让说明文字顶上标题的字号。
+名册行距为 2px，说明、加载与空状态使用 12px 字号和 18px 行高。可用宽度很小时，操作按钮移到身份信息下方。
 
 嵌入的 Member Session 输入面就是 shipped composer 本身，不做任何修改。Team 不注册任何 member-session composer surface：没有 shadow、没有 trigger sources、没有 dock strip。键盘契约、命令与引用菜单、附件都与普通会话完全一致。
 

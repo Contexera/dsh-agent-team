@@ -141,7 +141,7 @@ describe('Member detail reminder list', () => {
         view({ reminder: { ...view().reminder, reminderRef: CANCELLED, state: 'cancelled' } }),
       ]),
     })
-    expect(await screen.findByText('这个 Agent 当前没有生效中的提醒。')).toBeTruthy()
+    expect(await screen.findByText('暂无生效中的提醒')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^取消提醒 · / })).toBeNull()
   })
 })
@@ -158,7 +158,7 @@ describe('Member detail reminder withdrawal', () => {
     expect(cancel.mock.calls[0]?.[0]).toMatchObject({ workspaceId: WORKSPACE, reminderRef: ACTIVE })
     // The row keeps its withdraw affordance until the Host answers with the cancelled state.
     await waitFor(() => { expect(screen.queryByRole('button', { name: /^取消提醒 · / })).toBeNull() })
-    expect(await screen.findByText('这个 Agent 当前没有生效中的提醒。')).toBeTruthy()
+    expect(await screen.findByText('暂无生效中的提醒')).toBeTruthy()
   })
 
   it('keeps the answered refusal visible with a retry that re-reads, and leaves the row withdrawable', async () => {

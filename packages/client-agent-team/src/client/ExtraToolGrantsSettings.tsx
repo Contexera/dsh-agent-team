@@ -1,8 +1,19 @@
 import { useEffect, useId, useRef } from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
-import { extraToolGrantsDraftLocked, useExtraToolGrants, type ExtraToolGrantsFace } from './extra-tool-grants.ts'
+import { extraToolGrantsDraftLocked, useExtraToolGrants, type ExtraToolGrantsFace, type ExtraToolGrantsState } from './extra-tool-grants.ts'
 import type { TeamSettingsProps } from './TeamSettingsSection.tsx'
+import { SettingsGroup } from './SettingsGroup.tsx'
 import css from './team-settings.module.css'
+
+function grantStatus(state: ExtraToolGrantsState, t: TeamSettingsProps['t']): string | undefined {
+  if (state.notice?.kind === 'conflict') return t('extraToolsConflictTitle')
+  if (state.saving) return t('saving')
+  if (state.notice?.kind === 'failed' || state.notice?.kind === 'rejected') return t('settingsSaveFailed')
+  if (state.dirty) return t('settingsUnsaved')
+  if (state.catalogStatus === 'error') return t('extraToolsCatalogUnavailable')
+  if (state.catalogStatus === 'ready' && state.missing.length > 0) return t('extraToolsMissingSummary')
+  return undefined
+}
 
 function ToolChoices({ names, selected, locked, toggle, label }: {
   readonly names: readonly string[]
@@ -30,7 +41,6 @@ function ToolChoices({ names, selected, locked, toggle, label }: {
 export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face: ExtraToolGrantsFace }) {
   const { t, face } = props
   const state = useExtraToolGrants(face)
-  const headingId = useId()
   const searchId = useId()
   const conflictRef = useRef<HTMLDivElement | null>(null)
   const reviewRef = useRef<HTMLButtonElement | null>(null)
@@ -65,15 +75,19 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
     if (active === document.body || active === conflictRef.current) reviewRef.current?.focus()
   }, [reviewReady])
 
-  return <section className={css.extraTools} aria-labelledby={headingId} data-extra-tool-grants>
-    <div className={css.extraToolHeading}>
-      <h3 className={css.groupHeading} id={headingId}>{t('extraToolsTitle')}</h3>
-      {state.listStatus === 'ready'
-        ? <span className={css.extraToolCount}>{t('extraToolsSelected', { count: state.draft.length })}</span>
-        : null}
+  // An empty catalog can still have saved grants to revoke, including a pending removal of the last one.
+  if (state.catalogStatus === 'ready' && state.listStatus === 'ready' && state.catalog.length === 0
+    && state.draft.length === 0 && state.committed.length === 0 && (!notice || notice.kind === 'saved')) {
+    return <SettingsGroup data-extra-tool-grants title={t('extraToolsTitle')}
+      summary={notice ? <span role="status">{t('extraToolsSaved')}</span> : t('extraToolsCatalogEmpty')} />
+  }
+  const summary = state.listStatus === 'ready' ? t('extraToolsSelected', { count: state.draft.length })
+    : state.listStatus === 'loading' ? t('extraToolsListLoading') : t('settingsUnavailable')
+  return <SettingsGroup data-extra-tool-grants title={t('extraToolsTitle')} summary={summary} status={grantStatus(state, t)}>
+    <div>
+      <p className={css.groupIntro}>{t('extraToolsIntro')}</p>
+      <p className={css.fieldHint}>{t('extraToolsRegistrationHint')}</p>
     </div>
-    <p className={css.groupIntro}>{t('extraToolsIntro')}</p>
-    <p className={css.fieldHint}>{t('extraToolsRegistrationHint')}</p>
 
     {state.listStatus === 'loading'
       ? <p className={css.state} role="status">{t('extraToolsListLoading')}</p>
@@ -90,19 +104,20 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
       ? <p className={css.state}>{t('readOnly')}</p>
       : null}
 
-    <div className={css.extraSearch}>
+    {state.catalog.length > 0 && <div className={css.extraSearch}>
       <label className={css.fieldLabel} htmlFor={searchId}>{t('extraToolsSearch')}</label>
       <Input
         id={searchId}
         type="search"
+        aria-describedby={`${searchId}-hint`}
         value={state.search}
         placeholder={t('extraToolsSearchPlaceholder')}
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => { face.setSearch(event.target.value) }}
       />
-      <p className={css.fieldHint}>{t('extraToolsSearchHint')}</p>
-    </div>
+      <p className={css.fieldHint} id={`${searchId}-hint`}>{t('extraToolsSearchHint')}</p>
+    </div>}
 
     {state.catalogStatus === 'loading'
       ? <p className={css.state} role="status">{t('extraToolsCatalogLoading')}</p>
@@ -132,7 +147,7 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
 
     {state.catalogStatus !== 'ready' || state.missing.length === 0 ? null
       : <div className={css.unavailableTools} data-extra-tool-missing>
-      <p className={css.fieldHint}>{t('extraToolsMissingTitle')}</p>
+        <p className={css.fieldHint}>{t('extraToolsMissingTitle')}</p>
         <ToolChoices names={state.missing} selected={state.draft} locked={locked} toggle={toggle} />
       </div>}
 
@@ -166,7 +181,7 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
       </div>
     </div>}
 
-    <div className={css.extraActions}>
+    {(state.listStatus !== 'ready' || state.catalog.length > 0 || state.committed.length > 0 || state.dirty || conflictShown) && <div className={css.extraActions}>
       <Button
         disabled={locked || state.draft.length === 0}
         onClick={() => { face.clear() }}
@@ -185,7 +200,7 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
       >
         {state.saving ? t('saving') : t('save')}
       </Button>
-    </div>
+    </div>}
     {notice?.kind === 'saved'
       ? <p className={css.success} role="status">{t('extraToolsSaved')}</p>
       : null}
@@ -195,5 +210,5 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
     {notice?.kind === 'failed'
       ? <p className={css.notice} role="alert">{t('extraToolsWriteFailed', { message: notice.message })}</p>
       : null}
-  </section>
+  </SettingsGroup>
 }

@@ -1,6 +1,7 @@
-import type { ReactNode, Ref } from 'react'
+import { useCallback, useRef, useState, type ReactNode, type Ref } from 'react'
 import { IconAgentPresetOutlineRegular, IconChecklistOutlineRegular, IconChevronLeftOutlineMedium, IconChevronLeftOutlineRegular, IconListPenOutlineRegular, IconQueueOutlineRegular, IconSlidersTwoOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
+import { SidebarEditorContext } from './TeamEditorDialog.tsx'
 import css from './sidebar.module.css'
 
 export type SidebarSection = 'projects' | 'agents'
@@ -32,12 +33,29 @@ type SidebarLayoutProps = Pick<TeamSidebarProps, 'wide' | 'expandSidebar' | 'sel
   } | undefined
 }
 
+// Only retain a collapsed panel while its editor is open. Modal's original focus target
+// is hidden in this case, so closing returns to the corresponding rail button.
+function usePanelEditor() {
+  const [open, setOpen] = useState(false)
+  const railButton = useRef<HTMLButtonElement>(null)
+  const onOpen = useCallback(() => {
+    setOpen(true)
+    return () => {
+      setOpen(false)
+      railButton.current?.focus({ preventScroll: true })
+    }
+  }, [])
+  return { open, railButton, onOpen }
+}
+
 export function TeamWorkspaceSidebarLayout({
   wide, expandSidebar, selectInbox, selectBoard, selectManager, leaveTeam, t,
   inboxTotal, inboxLabel, inboxIsCurrent, boardIsCurrent, managerIsCurrent, onExpandSection, workspaceSelector, panels,
 }: SidebarLayoutProps) {
-  if (!wide) {
-    return <nav className={css.railWorkspace} aria-label={t('workspaceSections')}>
+  const projects = usePanelEditor()
+  const agents = usePanelEditor()
+  const rail = !wide && (
+    <nav className={css.railWorkspace} aria-label={t('workspaceSections')}>
       <Tooltip label={t('backToConversations')} side="right">
         <button type="button" className={css.railButton} aria-label={t('backToConversations')} data-team-action="leave" onClick={leaveTeam}>
           <IconChevronLeftOutlineRegular size={18} />
@@ -59,19 +77,19 @@ export function TeamWorkspaceSidebarLayout({
         </button>
       </Tooltip>
       <Tooltip label={t('projects')} side="right">
-        <button type="button" className={css.railButton} aria-label={t('projects')} onClick={() => { onExpandSection('projects') }}>
+        <button ref={projects.railButton} type="button" className={css.railButton} aria-label={t('projects')} onClick={() => { onExpandSection('projects') }}>
           <IconListPenOutlineRegular size={16} />
         </button>
       </Tooltip>
       <Tooltip label={t('agents')} side="right">
-        <button type="button" className={css.railButton} aria-label={t('agents')} onClick={() => { onExpandSection('agents') }}>
+        <button ref={agents.railButton} type="button" className={css.railButton} aria-label={t('agents')} onClick={() => { onExpandSection('agents') }}>
           <IconAgentPresetOutlineRegular size={16} />
         </button>
       </Tooltip>
     </nav>
-  }
+  )
 
-  return <section className={css.workspaceBrowser} aria-label={t('workspaces')}>
+  const browser = (wide || projects.open || agents.open) && <section hidden={!wide} className={wide ? css.workspaceBrowser : undefined} aria-label={t('workspaces')}>
     {/* Takes the New Session bar's slot, which the mode hides: directly under the shell's brand row in the same 38px slab. */}
     <button type="button" className={css.leaveCard} aria-label={t('backToConversations')} data-team-action="leave" onClick={leaveTeam}>
       <span className={css.leaveCardGroup}>
@@ -89,8 +107,13 @@ export function TeamWorkspaceSidebarLayout({
     <button type="button" className={css.taskBoardCard} aria-label={t('teamManager')} aria-current={managerIsCurrent ? 'page' : undefined} data-team-action="manager" onClick={() => { selectManager() }}><span className={css.taskBoardGlyph}><IconSlidersTwoOutlineRegular size={16} /></span><span className={css.inboxCardLabel}>{t('teamManager')}</span></button>
     {workspaceSelector}
     {panels !== undefined && <div className={css.workspaceSection}>
-      <div ref={panels.projectsRef}>{panels.projects}</div>
-      <div ref={panels.agentsRef}>{panels.agents}</div>
+      <div ref={panels.projectsRef}>
+        <SidebarEditorContext.Provider value={projects.onOpen}>{panels.projects}</SidebarEditorContext.Provider>
+      </div>
+      <div ref={panels.agentsRef}>
+        <SidebarEditorContext.Provider value={agents.onOpen}>{panels.agents}</SidebarEditorContext.Provider>
+      </div>
     </div>}
   </section>
+  return <>{rail}{browser}</>
 }

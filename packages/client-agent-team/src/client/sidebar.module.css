@@ -710,23 +710,21 @@
   width: 7px;
 }
 
-/* Surfaces on hover only and replaces the trailing meta cell, mirroring the harness session rows (time → ellipsis). */
 .rowMenu {
   align-items: center;
-  display: none;
+  display: inline-flex;
   flex: none;
   padding-right: 4px;
 }
-.projectRow:focus-within .rowMenu,
-.projectRow[data-menu-open] .rowMenu,
-.agentRow:focus-within .rowMenu,
-.agentRow[data-menu-open] .rowMenu {
-  display: inline-flex;
-}
-@media (hover: hover) {
-  .projectRow:hover .rowMenu,
-  .agentRow:hover .rowMenu {
-    display: inline-flex;
+
+/* A disabled session button cannot reveal its neighbour on Tab. Keep the menu in
+   the tab order while returning its space to the resting row on desktop. */
+@media (hover: hover) and (pointer: fine) {
+  :is(.projectRow, .agentRow):not(:hover, :focus-within, [data-menu-open]) .rowMenu {
+    inset-inline-end: 0;
+    opacity: 0;
+    pointer-events: none;
+    position: absolute;
   }
 }
 .projectRow[data-menu-open],
@@ -756,8 +754,16 @@
   padding: 0;
   width: 20px;
 }
-.rowMenuButton:focus-visible {
-  color: var(--dsw-alias-label-primary);
+@media (hover: none), (pointer: coarse) {
+  .rowMenu {
+    padding-right: 0;
+  }
+
+  .rowMenuButton {
+    color: var(--dsw-alias-label-secondary);
+    height: 36px;
+    width: 36px;
+  }
 }
 @media (hover: hover) {
   .rowMenuButton:hover {
@@ -765,6 +771,7 @@
   }
 }
 .rowMenuButton:focus-visible {
+  color: var(--dsw-alias-label-primary);
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }

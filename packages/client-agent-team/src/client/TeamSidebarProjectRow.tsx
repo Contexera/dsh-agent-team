@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import type { AgentTeamClientMemberStatus, AgentTeamMemberId, AgentTeamProject } from '@contexera/dsh-agent-team/types'
-import { Button, IconArchiveOutlineRegular, IconEditOutlineRegular, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconArchiveOutlineRegular, IconEditOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
 import { mintRequestId } from './requests.ts'
 import { TeamProjectOwners } from './TeamProjectOwners.tsx'
 import { TeamRowMenu } from './TeamRowMenu.tsx'
 import { useEditDialogSave } from './team-dialog-save.ts'
+import { TeamEditorDialog, TeamEditorFields } from './TeamEditorDialog.tsx'
 import createCss from './create.module.css'
 import css from './sidebar.module.css'
 
@@ -144,25 +145,20 @@ function ProjectEditorDialog({ project, members, ownerIds, responsibilities, add
   }
 
   return (
-    <Modal
+    <TeamEditorDialog
       open
       onClose={onClose}
       title={t('editProject')}
-      description={`# ${project.name}`}
-      closeLabel={t('close')}
-      contentClassName={createCss.dialogContent!}
-      footer={<><Button variant="outline" disabled={saving} onClick={onClose}>{t('cancel')}</Button><Button type="submit" form="team-project-edit-form" variant="primary" disabled={saving || !dirty || name.trim() === ''}>{saving ? t('editSaving') : t('editSave')}</Button></>}
+      subject={`# ${project.name}`}
+      busy={saving}
+      error={error}
+      t={t}
+      submit={<Button type="submit" form="team-project-edit-form" variant="primary" disabled={saving || !dirty || name.trim() === ''}>{saving ? t('editSaving') : t('editSave')}</Button>}
     >
       <form id="team-project-edit-form" className={createCss.form} onSubmit={event => { void submit(event) }}>
-        <label className={createCss.field}>
-          <span>{t('projectName')}</span>
-          <Input className={createCss.input!} value={name} onChange={event => { setName(event.target.value); invalidate() }} disabled={saving} data-modal-autofocus />
-        </label>
-        <label className={createCss.field}>
-          <span>{t('projectDescription')}{t('optionalSuffix')}</span>
-          <Input className={createCss.input!} value={description} placeholder={t('agentDescriptionPlaceholder')} onChange={event => { setDescription(event.target.value); invalidate() }} disabled={saving} />
-        </label>
-        {error !== undefined && <p className={createCss.error} role="alert">{error}</p>}
+        <TeamEditorFields kind="project" name={name} description={description} disabled={saving} t={t}
+          onNameChange={value => { setName(value); invalidate() }}
+          onDescriptionChange={value => { setDescription(value); invalidate() }} />
       </form>
       <TeamProjectOwners
         project={project}
@@ -176,6 +172,6 @@ function ProjectEditorDialog({ project, members, ownerIds, responsibilities, add
         onCommitted={onCommitted}
         t={t}
       />
-    </Modal>
+    </TeamEditorDialog>
   )
 }

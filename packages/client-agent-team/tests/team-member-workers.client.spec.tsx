@@ -231,7 +231,7 @@ describe('the diagnostic behind one Worker run', () => {
     expect(screen.getAllByRole('button', { name: /查看诊断/ })).toHaveLength(1)
     expect(screen.getByRole('button', { name: '查看诊断：check the nightly run' })).toBeTruthy()
     // The list is a window, and it says so.
-    expect(screen.getByText(zh.memberWorkerRunsWindow)).toBeTruthy()
+    expect(screen.getByText('最近 2 条')).toBeTruthy()
   })
 
   it('renders the Host report as it came: summary, stage, native identities and fragments', async () => {
