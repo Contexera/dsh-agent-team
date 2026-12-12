@@ -25,6 +25,7 @@ export function SettingsGroup({ title, summary, status, children, ...attributes 
             {label}
             <span className={css.summary}>
               {!open && status && <span className={css.draftStatus}>{status}</span>}
+              {!open && status && summary && <span className={css.summaryDot} aria-hidden>·</span>}
               {summary && <span>{summary}</span>}
             </span>
             <span className={css.chevron} aria-hidden><IconChevronDownOutlineRegular size={14} /></span>

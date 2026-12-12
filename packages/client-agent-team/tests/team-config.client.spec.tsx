@@ -66,7 +66,8 @@ describe('Team settings page: the Host row configuration group', () => {
     const field = group.getByLabelText<HTMLInputElement>(zh.memberCompactionTokens)
     fireEvent.change(field, { target: { value: '1M' } })
     fireEvent.click(toggle)
-    expect(toggle.textContent).toContain(zh.settingsUnsaved)
+    // The pending state and the draft it belongs to are one line, joined the way every summary joins its facts.
+    expect(toggle.textContent).toContain(`${zh.settingsUnsaved}·${zh.memberCompactionSummary.replace('{tokens}', '1M')}`)
     expect(group.queryByRole('textbox')).toBeNull()
     fireEvent.click(toggle)
     expect(group.getByRole<HTMLInputElement>('textbox').value).toBe('1M')
@@ -74,6 +75,8 @@ describe('Team settings page: the Host row configuration group', () => {
     fireEvent.click(toggle)
     expect(toggle.textContent).toContain(zh.settingsInvalid)
     expect(toggle.textContent).not.toContain('2GB')
+    // An invalid draft has no summary to join, so the row states the state alone rather than a trailing dot.
+    expect(toggle.textContent).not.toContain('·')
     expect(row.mutate).not.toHaveBeenCalled()
   })
 

@@ -175,6 +175,13 @@ button.groupRow {
   font-weight: 500;
 }
 
+/* The pending state joins its summary the way every derived summary joins its own facts — a middle dot,
+   not the summary's own 10px column gap, which reads as a run-on ("未保存压缩阈值 1M") for a one-line row. */
+.summaryDot {
+  color: var(--dsw-alias-label-tertiary);
+  margin-inline: -6px;
+}
+
 .chevron {
   color: var(--dsw-alias-label-tertiary);
   display: inline-flex;
