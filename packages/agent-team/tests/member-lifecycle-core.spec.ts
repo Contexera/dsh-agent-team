@@ -29,18 +29,15 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 
 import { EmptyAdapter, GatedAdapter, realHarness, ScriptedAdapter, textResponse, toolCallResponse, waitFor, waitForArchive, waitForIdle, requestId, persistenceRaceError } from './helpers/member-harness.ts'
 import { changeBaseline, nextChange } from './helpers/change-stream.ts'
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve, basename, sep } from 'node:path'
-import { SessionId } from '@deepseek-ai/dsh-session'
-import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
+import { join, sep } from 'node:path'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { AGENT_TEAM_HUMAN_MEMBER_ID, teamPresetScopeMismatchMessage } from '../src/index.ts'
 import { AGENT_TEAM_PLUGIN_ID } from '../src/context-source.ts'
 import { RECOVERY_DELAY_MS } from '../src/recovery.ts'
 import { AgentTeamLedger } from '../src/ledger.ts'
-import type { AgentTeamProjectRef, AgentTeamClaimRef, AgentTeamMemberId, AgentTeamRequestId } from '../src/types.ts'
+import type { AgentTeamProjectRef } from '../src/types.ts'
 
 describe('Agent Team Member lifecycle', () => {
   it('keeps Member reader and writer participation fences ahead of ledger work', async () => {

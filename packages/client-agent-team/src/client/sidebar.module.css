@@ -701,15 +701,6 @@
   white-space: nowrap;
 }
 
-.unavailableDot {
-  background: var(--dsw-alias-label-tertiary);
-  border-radius: 50%;
-  corner-shape: round;
-  display: inline-block;
-  height: 7px;
-  width: 7px;
-}
-
 .rowMenu {
   align-items: center;
   display: inline-flex;
@@ -801,21 +792,6 @@
   padding: 2px 8px 6px;
 }
 
-.editDescription {
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
-  margin: 0 0 10px;
-}
-.editMemberList { display: grid; gap: 2px; }
-.editProjectName {
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 18px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .editHint {
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
@@ -823,16 +799,3 @@
   margin: 0;
 }
 
-.menuHint {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 10px;
-  line-height: 14px;
-  margin-left: 4px;
-}
-.rowError {
-  color: var(--dsw-alias-state-error-primary);
-  font-size: 11px;
-  grid-column: 1 / -1;
-  line-height: 16px;
-  margin: 2px 0;
-}

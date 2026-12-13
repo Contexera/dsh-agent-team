@@ -16,7 +16,7 @@ import { renderInboxNotice } from '../src/inbox-notice.ts'
 import { MemoryMediaPool } from './helpers/memory-backend.ts'
 import { openTestLedger, openTestTable } from './helpers/ledger-harness.ts'
 import { drainCleanups } from './helpers/team-host-fixture.ts'
-import { AGENT_TEAM_HUMAN_MEMBER_ID, AGENT_TEAM_RULES_VERSION, AgentTeamLedger, agentTeamHumanActor } from '../src/ledger.ts'
+import { AGENT_TEAM_RULES_VERSION, AgentTeamLedger, agentTeamHumanActor } from '../src/ledger.ts'
 import type { AgentTeamAgentMember, AgentTeamMemberActor, AgentTeamMemberId, AgentTeamOperation,
   AgentTeamOperationId, AgentTeamProjectRef, AgentTeamRequestId, AgentTeamTaskRef, AgentTeamThreadRef,
   AgentTeamWorkerRef } from '../src/types.ts'

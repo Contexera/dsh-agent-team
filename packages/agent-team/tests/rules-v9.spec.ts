@@ -4,7 +4,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool } from './helpers/memory-backend.ts'
 import { openTestTable } from './helpers/ledger-harness.ts'
-import { AGENT_TEAM_HUMAN_MEMBER_ID, AgentTeamLedger, agentTeamHostActor, agentTeamHumanActor } from '../src/ledger.ts'
+import { AgentTeamLedger, agentTeamHostActor, agentTeamHumanActor } from '../src/ledger.ts'
 import { snapshotScript } from '../src/subscriptions.ts'
 import type {
   AgentTeamAgentMember, AgentTeamMemberActor, AgentTeamMemberId, AgentTeamOperation, AgentTeamOperationId,

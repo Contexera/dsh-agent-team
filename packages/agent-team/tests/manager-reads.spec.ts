@@ -43,7 +43,7 @@ async function startTask(ctx: Context, workspaceId: WorkspaceId, projectRef: str
 
 describe('Team manager read-only Team surface', () => {
   it('reads the whole Team for the manager: Workspaces, Projects, owners, Members and switches', async () => {
-    const { ctx, workspaceId } = await realHarness()
+    const { ctx } = await realHarness()
     const manager = await openManager(ctx)
     const project = await ctx.agentTeam.createProject({
       requestId: requestId('read-project'), workspaceId, name: 'Alignment', description: '对齐讨论与任务拆解',
@@ -99,7 +99,7 @@ describe('Team manager read-only Team surface', () => {
   })
 
   it('reports a Project with only the Human as owner and an owner grant with no responsibility', async () => {
-    const { ctx, workspaceId } = await realHarness()
+    const { ctx } = await realHarness()
     const manager = await openManager(ctx)
     const project = await ctx.agentTeam.createProject({
       requestId: requestId('read-human-project'), workspaceId, name: 'Unowned', description: '',
@@ -182,7 +182,7 @@ describe('Team manager read-only Team surface', () => {
     // provisions and migrates the sanitized spelling instead. The manager's
     // memberRef read must name that directory — not the dead recorded one.
     const memberId = `member:agent-${crypto.randomUUID()}` as AgentTeamMemberId
-    const { ctx, workspaceId } = await realHarness(new EmptyAdapter(), 'jsonl', undefined, false, async (seeded, seededWorkspaceId) => {
+    const { ctx } = await realHarness(new EmptyAdapter(), 'jsonl', undefined, false, async (seeded, seededWorkspaceId) => {
       const domain = await seeded.storageDomain.open(agentTeamDomainSpec)
       const table = domain.table('operations') as unknown as KvTable<AgentTeamOperationId, AgentTeamOperation>
       const initialized = `operation:${crypto.randomUUID()}` as AgentTeamOperationId
@@ -215,7 +215,7 @@ describe('Team manager read-only Team surface', () => {
   })
 
   it('refuses an unknown Project ref instead of answering empty', async () => {
-    const { ctx, workspaceId } = await realHarness()
+    const { ctx } = await realHarness()
     const manager = await openManager(ctx)
     const project = await ctx.agentTeam.createProject({
       requestId: requestId('read-unknown-project'), workspaceId, name: 'Known', description: '',
@@ -271,7 +271,7 @@ describe('Team manager read-only Team surface', () => {
   })
 
   it('refuses an unknown Workspace and an out-of-range limit instead of answering empty', async () => {
-    const { ctx, workspaceId } = await realHarness()
+    const { ctx } = await realHarness()
     const manager = await openManager(ctx)
     const unknown = WorkspaceId('workspace:not-in-the-directory')
     expect(() => ctx.agentTeam.managerOverviewForAgent(manager, { workspaceId: unknown }))
@@ -339,7 +339,7 @@ describe('Team manager read-only Team surface', () => {
     const second = new EmptyAdapter()
     const list = vi.spyOn(mock, 'listModels').mockResolvedValue([{ provider: 'mock', id: 'mock', name: 'Mock' }])
     const other = vi.spyOn(second, 'listModels').mockRejectedValue(new Error('catalog offline'))
-    const { ctx, workspaceId } = await realHarness(mock)
+    const { ctx } = await realHarness(mock)
     ctx.llm.registerAdapter(['other'], second)
     await ctx.plugin(ModelController)
     const manager = await openManager(ctx)

@@ -5632,7 +5632,7 @@ export class AgentTeamLedger {
    */
   private normalizeReplayRecord(cursor: AgentTeamValidationCursor, operation: AgentTeamOperation): AgentTeamOperation {
     const projection = cursor.projection
-    return this.repairLegacyProjectCleanup(this.repairLegacyMainStreamRead(this.repairLegacyMainAttentionGrantOverwrite(this.repairLegacyMainAttentionGrant(this.repairLegacyAttentionSource(this.normalizeOperation(operation, cursor.occurrences, cursor.instants), projection), projection), projection), projection), projection)
+    return this.repairLegacyProjectCleanup(this.repairLegacyMainStreamRead(this.repairLegacyMainAttentionGrantOverwrite(this.repairLegacyMainAttentionGrant(this.repairLegacyAttentionSource(this.normalizeOperation(operation, cursor.occurrences, cursor.instants), projection)), projection), projection), projection)
   }
 
   /**
@@ -8090,7 +8090,7 @@ export class AgentTeamLedger {
 
   /** Departure ends every Main stream Attention this Member holds, as it ends its Thread Attention. */
   private dropMainAttention(target: Projection, memberId: AgentTeamMemberId): void {
-    for (const key of [...target.mainAttention.keys()]) {
+    for (const key of target.mainAttention.keys()) {
       if (key.startsWith(`${memberId}|`)) target.mainAttention.delete(key)
     }
   }
@@ -10583,7 +10583,7 @@ export class AgentTeamLedger {
    * Restore the implicit owner follow so these grants still validate. Only the
    * exact marker-only delta qualifies; other omissions must still fail validation.
    */
-  private repairLegacyMainAttentionGrant(operation: AgentTeamOperation, projection: Projection): AgentTeamOperation {
+  private repairLegacyMainAttentionGrant(operation: AgentTeamOperation): AgentTeamOperation {
     if (operation.kind !== 'team/project-owner-added') return operation
     const { inbox, memberId, projectRef } = operation.data
     if (inbox.mainAttention !== undefined) return operation

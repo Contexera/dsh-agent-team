@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { AGENT_TEAM_HUMAN_MEMBER_ID } from '../src/index.ts'
 import { MemoryMediaPool } from './helpers/memory-backend.ts'
-import { addLedgerMember, alpha, committed, harness, ledgerAtBoot, requestId, storedPool } from './helpers/host-harness.ts'
+import { addLedgerMember, alpha, harness, ledgerAtBoot, requestId, storedPool } from './helpers/host-harness.ts'
 import type { AgentTeamHostActor, AgentTeamOperation } from '../src/types.ts'
 
 describe('AgentTeam Host-initiated Session recycling ledger command', () => {

@@ -8,7 +8,6 @@ import AgentTeam from '../src/index.ts'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 
 import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
-import { SessionId } from '@deepseek-ai/dsh-session'
 import { isAcceptanceNotice } from '../src/context-projection.ts'
 import { ACCEPTANCE_COMPACT_TOKENS } from '../src/acceptance-context.ts'
 import { MEMBER_COMPACT_TOKENS } from '../src/member-compaction.ts'

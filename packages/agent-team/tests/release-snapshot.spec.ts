@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import { agentTeamHumanActor } from '../src/ledger.ts'
 import { AGENT_TEAM_HUMAN_MEMBER_ID } from '../src/index.ts'
 import type { AgentTeamOperation } from '../src/types.ts'
-import { MemoryMediaPool } from './helpers/memory-backend.ts'
 import { addLedgerMember, alpha, committed, harness, ledgerAtBoot, makeOwner, requestId, storedPool, withTask, type TeamHarness } from './helpers/host-harness.ts'
 
 describe('AgentTeam release snapshot assembly', () => {

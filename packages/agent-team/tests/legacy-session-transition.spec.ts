@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 // of 11 CI runs, 2026-09-17..21), so the file runs in the integration project.
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { MemoryMediaPool } from './helpers/memory-backend.ts'
-import { addLedgerMember, alpha, committed, harness, ledgerAtBoot, requestId, storedPool, type TeamHarness } from './helpers/host-harness.ts'
-import type { AgentTeamHostActor, AgentTeamOperation, AgentTeamOperationId, AgentTeamRequestId } from '../src/types.ts'
+import { addLedgerMember, harness, ledgerAtBoot, storedPool, type TeamHarness } from './helpers/host-harness.ts'
+import type { AgentTeamOperation, AgentTeamOperationId, AgentTeamRequestId } from '../src/types.ts'
 
 describe('AgentTeam legacy session-transition records', () => {
   /**

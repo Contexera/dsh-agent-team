@@ -351,7 +351,7 @@ async function deliverOnlyToCurrentRecipients(
   consoleWatch: Awaited<ReturnType<typeof publishSubscriptionWebhook>>['consoleWatch'],
 ) {
   expect(await block.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
-  const narrowColumns = await Promise.all([label.boundingBox(), (await title.boundingBox())])
+  const narrowColumns = await Promise.all([label.boundingBox(), title.boundingBox()])
   expect(Math.abs(narrowColumns[0]!.x - narrowColumns[1]!.x)).toBeLessThanOrEqual(1)
   await settleAnimations(page)
   await page.screenshot({ path: join(SUBSCRIPTION_SHOTS, 'subscription-event-mobile.png'), fullPage: true })

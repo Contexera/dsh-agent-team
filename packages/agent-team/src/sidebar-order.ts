@@ -52,6 +52,9 @@ export function sidebarOrderKey(workspaceId: string, kind: TeamSidebarListKind):
 }
 
 /** Why a stored list key is unusable, or `undefined` when it names one Workspace's one list. */
+/** Whitespace or a control character the ledger must never carry in a stored key or ref. */
+const hasWhitespaceOrControl = (value: string): boolean => /\s/u.test(value) || [...value].some(char => char.charCodeAt(0) <= 0x1f)
+
 export function sidebarOrderKeyProblem(key: unknown): string | undefined {
   if (typeof key !== 'string') return 'a sidebar order key must be a string'
   const separator = key.lastIndexOf('|')
@@ -60,7 +63,7 @@ export function sidebarOrderKeyProblem(key: unknown): string | undefined {
   const kind = key.slice(separator + 1)
   if (!(SIDEBAR_ORDER_KINDS as readonly string[]).includes(kind)) return `sidebar order key '${key}' names an unknown list kind`
   if (workspacePart.length > SIDEBAR_ORDER_MAX_WORKSPACE_PART) return `sidebar order key '${key}' names an over-long Workspace id`
-  if (workspacePart.trim() !== workspacePart || workspacePart === '' || /[\s\u0000-\u001f]/u.test(workspacePart)) {
+  if (workspacePart.trim() !== workspacePart || workspacePart === '' || hasWhitespaceOrControl(workspacePart)) {
     return `sidebar order key '${key}' names an unusable Workspace id`
   }
   return undefined
@@ -75,7 +78,7 @@ export function sanitizeSidebarOrderRefs(refs: unknown): readonly string[] {
   for (const ref of refs) {
     if (typeof ref !== 'string' || ref === '') throw new Error('a sidebar order ref must be a non-empty string')
     if (ref.length > SIDEBAR_ORDER_MAX_REF_LENGTH) throw new Error('a sidebar order ref is too long')
-    if (/[\s\u0000-\u001f]/u.test(ref)) throw new Error('a sidebar order ref must not contain whitespace or control characters')
+    if (hasWhitespaceOrControl(ref)) throw new Error('a sidebar order ref must not contain whitespace or control characters')
     if (seen.has(ref)) continue
     seen.add(ref)
     clean.push(ref)

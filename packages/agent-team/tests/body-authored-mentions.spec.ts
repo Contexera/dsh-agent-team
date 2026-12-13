@@ -8,8 +8,7 @@ import { AGENT_TEAM_HUMAN_MEMBER_ID } from '../src/index.ts'
 import { MemoryMediaPool } from './helpers/memory-backend.ts'
 import { addLedgerMember, alpha, beta, committed, harness, ledgerAtBoot, requestId, storedPool, type TeamHarness, withTask } from './helpers/host-harness.ts'
 import { AgentTeamLedger, agentTeamHumanActor } from '../src/ledger.ts'
-import { AGENT_TEAM_HUMAN_HANDLE } from '../src/index.ts'
-import type { AgentTeamAgentMember, AgentTeamMemberActor, AgentTeamRequestId } from '../src/types.ts'
+import type { AgentTeamAgentMember } from '../src/types.ts'
 
 describe('body-authored mentions', () => {
   /** One Project and every write in it run through the same ledger projection. */

@@ -222,7 +222,7 @@ async function mount(registerDefaultMock = false) {
   return { ...host, dispose: async () => { await Promise.all(cleanups.splice(0).map(cleanup => cleanup())) } }
 }
 
-async function bundleSizeSample(sample: number): Promise<SampleBody> {
+async function bundleSizeSample(_sample: number): Promise<SampleBody> {
   const bundlePath = join(root, 'packages/client-agent-team/lib/client.js')
   const begin = now()
   const bundle = await readFile(bundlePath).catch(error => {
@@ -236,7 +236,7 @@ async function bundleSizeSample(sample: number): Promise<SampleBody> {
     counters: { rawBytes: bundle.byteLength, gzipBytes, brotliBytes } }
 }
 
-async function bootSample(sample: number): Promise<SampleBody> {
+async function bootSample(_sample: number): Promise<SampleBody> {
   const begin = now()
   const child = fork(fileURLToPath(import.meta.url), ['--boot-child'], { execArgv: ['--import', 'tsx'], stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
   const result = await new Promise<{ stages: Record<string, number>; counters: Record<string, number> }>((resolveResult, reject) => {

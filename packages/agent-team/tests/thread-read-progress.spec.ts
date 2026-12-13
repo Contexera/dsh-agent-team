@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest'
 // stretched one cold replay to 2.7s against the unit project's 5s budget (worst
 // of 11 CI runs, 2026-09-17..21), so the file runs in the integration project.
 import { agentTeamHumanActor } from '../src/ledger.ts'
-import { MemoryMediaPool } from './helpers/memory-backend.ts'
-import { addLedgerMember, alpha, beta, committed, harness, ledgerAtBoot, requestId, storedPool, withTask, type TeamHarness } from './helpers/host-harness.ts'
+import { addLedgerMember, alpha, committed, harness, ledgerAtBoot, requestId, storedPool, withTask, type TeamHarness } from './helpers/host-harness.ts'
 import { counterfactualReceiptReadData, fabricateLegacyThreadReadSnapshot } from './helpers/legacy-thread-read.ts'
 import { isThreadReadSnapshot } from '../src/ledger.ts'
 import type { AgentTeamThreadReadData, AgentTeamThreadReadOperation, AgentTeamThreadReadReceipt, AgentTeamThreadReadResult, AgentTeamOperation, AgentTeamRequestId } from '../src/types.ts'

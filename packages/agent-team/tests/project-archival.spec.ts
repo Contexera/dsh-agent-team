@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 // of 11 CI runs, 2026-09-17..21), so the file runs in the integration project.
 import { agentTeamHumanActor } from '../src/ledger.ts'
 import type { AgentTeamOperation } from '../src/types.ts'
-import { MemoryMediaPool } from './helpers/memory-backend.ts'
 import { addLedgerMember, alpha, committed, harness, ledgerAtBoot, requestId, storedPool, withTask } from './helpers/host-harness.ts'
 
 describe('AgentTeam Project archival ledger', () => {

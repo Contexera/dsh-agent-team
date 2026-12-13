@@ -21,10 +21,8 @@ import type {
   AgentTeamRequestId,
   AgentTeamTaskRef,
   AgentTeamThreadRef,
-  AgentTeamWorkerExecution,
-  AgentTeamWorkerRef,
-  AgentTeamWorkerStartRecord,
-  AgentTeamSubscriptionEventRef,
+    AgentTeamWorkerRef,
+    AgentTeamSubscriptionEventRef,
   AgentTeamSubscriptionRef,
 } from './types.ts'
 

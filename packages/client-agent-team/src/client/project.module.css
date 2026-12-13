@@ -19,17 +19,6 @@
 /* A `#` name is one unbreakable token, so the description gives up width first. */
 .headerIdentity h1 { flex: none; }
 
-.memberList {
-  display: grid;
-  gap: 2px;
-  margin: 0 -6px;
-}
-
-.modalBody {
-  max-height: min(65vh, 520px);
-  overflow-y: auto;
-}
-
 /* Shares the header's flush-left edge: the strip and title are one band. */
 .tabs {
   display: flex;

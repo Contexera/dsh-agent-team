@@ -257,7 +257,6 @@ import type {
   AgentTeamUpdateProjectRequest,
   AgentTeamUpdateSubscriptionRequest,
   AgentTeamOwnedProject,
-  AgentTeamProject,
   AgentTeamProjectOwnerRequest,
   AgentTeamProjectOwnerUpdateRequest,
   AgentTeamProjectOwnerResult,
