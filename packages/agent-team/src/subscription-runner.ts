@@ -59,11 +59,11 @@ export async function missingCredentials(credentials: SubscriptionCredentials | 
 }
 
 /** A probe must never outlive a run's own budget, and a hung executor must not hang the scheduler. */
-export const SUBSCRIPTION_PROBE_TIMEOUT_MS = 10_000
+const SUBSCRIPTION_PROBE_TIMEOUT_MS = 10_000
 
 
 /** How much of one stream a refusal returns: enough to fix the script, never a whole log. */
-export const SUBSCRIPTION_FAILURE_TAIL_BYTES = 8 * 1024
+const SUBSCRIPTION_FAILURE_TAIL_BYTES = 8 * 1024
 
 /**
  * The shell seam exposes only decoded stdout. A one-byte collector cap forces
@@ -222,9 +222,6 @@ export async function probeShellFamily(executor: SubscriptionShellExecutor | und
 }
 
 /** The family the executor runs, or undefined when no probe answered at all. */
-export async function detectShellFamily(executor: SubscriptionShellExecutor | undefined): Promise<SubscriptionShell | undefined> {
-  return (await probeShellFamily(executor)).family
-}
 
 async function probe(executor: SubscriptionShellExecutor, family: SubscriptionShell): Promise<ShellFamilyProbe> {
   let spec: ShellExecSpec

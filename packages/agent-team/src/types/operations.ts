@@ -740,18 +740,6 @@ export interface AgentTeamSubscriptionEventPublishedOperation extends AgentTeamO
   }
 }
 
-/** Every subscription record: its lifecycle writes, the deduplication waterline, and event acceptance/publication. */
-export type AgentTeamSubscriptionOperation =
-  | AgentTeamSubscriptionCreatedOperation
-  | AgentTeamSubscriptionUpdatedOperation
-  | AgentTeamSubscriptionPausedOperation
-  | AgentTeamSubscriptionResumedOperation
-  | AgentTeamSubscriptionDeletedOperation
-  | AgentTeamSubscriptionBaselineOperation
-  | AgentTeamSubscriptionEventsAcceptedOperation
-  | AgentTeamSubscriptionEventPublishedOperation
-  | AgentTeamSubscriptionWebhookResetOperation
-
 /** Closed union of durable Agent Team operations. */
 export type AgentTeamOperation =
   | AgentTeamInitializedOperation
