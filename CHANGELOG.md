@@ -4,45 +4,30 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
-**Upgrade note**
-
-- This build requires DSH `0.3.0-rc.1` (`>=0.3.0-rc.1 <0.3.0-rc.2`). Stay on Team `0.2.9` for DSH `0.2.2-rc.5`. Back up session and Team data together before upgrading. Older directory selections are ignored on restore.
+## [0.3.0] - 2026-12-13
 
 **Added**
 
-- Members can switch their current Session to a joined Workspace with `team_switch_workspace`. Joining or claiming work leaves the current directory unchanged, and Team managers no longer offer a directory switch.
-- Wake recycling gains a hard event-count ceiling (`maxEvents`, default 20000): a generation whose own durable log grows past it is recycled at the next wake even if the idle gap is still short, because resident Host memory grows with the log itself rather than the compacted context. A new `recycleMember` Remote action swaps one Member's generation on demand, honoring the master switch, the idle turn boundary, queued input, and owned-job guards. The Team settings page exposes the wake-recycle group and the Member editor offers the explicit recycle action.
-- Adds an opt-in chat style for Team conversations, switched on in Settings → Team: every Message keeps its own avatar and name, the reader's own Messages move to the trailing side in a tinted bubble, and Member Messages sit opposite, with colours following the light and dark theme. The preference is a per-browser reading choice, and the default stays the existing shared reading column.
+- Adds `team_switch_workspace` so Members can switch their current Session to another joined Workspace; joining, receiving messages, or claiming work never switches automatically, and the Team manager no longer offers a directory switch.
+- Adds an opt-in chat bubble style for Team conversations under Settings → Team, placing your own Messages in a tinted bubble on the trailing side and adapting to light and dark themes; it is saved per browser and defaults to the existing shared reading column.
+- Adds a session-size ceiling to automatic wake recycling to keep resident Host memory bounded, together with wake-recycle controls in Team settings and an on-demand Recycle action in the Member editor.
 
 **Improved**
 
-- The Member model picker reports unavailable providers and offers a Retry action while keeping models from available providers selectable.
-- Team settings keep personal preferences visible and summarize Agent settings in expandable rows. Collapsing a row keeps pending edits. An empty tool catalog with no grants takes one line.
-- Agent and Project dialogs keep the title and actions in view while scrolling. Descriptions and owner responsibilities accept multiple lines. The Agent editor fits the model and reasoning effort side by side on wider screens and lets readers expand clipped Worker task previews by touch or keyboard.
-- Team reads and the Web Client start faster: the browser bundle drops by about half by dropping LLM-only tool schema metadata from its copy while keeping every parameter validator, and Thread, Inbox, task board and timeline scrolling no longer re-scan facts they have already seen. A cold Team start and a pinned timeline scroll see the largest gains.
-- Typing in a draft no longer redraws the timeline or other composers, and a Project reads its subscription list only when the Subscriptions tab is open.
+- Streamlines Team settings into expandable Agent summary rows that preserve pending edits when collapsed, and improves Agent and Project dialogs with sticky headers and actions, multi-line descriptions and responsibilities, better touch and keyboard access, and mobile Safari composer zoom prevention.
+- The Member model picker now flags unavailable providers and offers a Retry action while keeping models from available providers selectable; profile-only edits still work when a provider is unavailable.
+- Significantly improves Web Client startup, Team read speed, and timeline scrolling, trims the browser bundle size, and avoids unnecessary redraws while typing drafts or browsing Projects.
 
 **Fixed**
 
-- The Team composer's draft text takes a 16px floor on touch devices, so focusing a draft no longer zooms the page in mobile Safari.
-- Creating a Member or changing its model checks the current DSH catalog. A profile-only edit still works when a provider is unavailable.
-- Member compaction counts the accepted system instructions and preserves pending input when restoring interrupted sessions.
-- Project and Agent menus stay visible on touchscreens and are reachable by keyboard even when an Agent session is unavailable.
-- Resizing the window while editing an Agent or Project keeps the dialog and its draft open when the DSH sidebar collapses.
-- A Member routed to a model that declares no output cap no longer inflates its request maxTokens toward the whole context window. The invented cap persisted in the request header, so the compaction engine rejected every model switch as over-budget and the Member deadlocked until its generation was replaced; uncapped routes now stay uncapped, and only routes with an explicit or adapter-declared cap are clamped against the window.
-- A Member whose previous Session log was deleted or moved away no longer stays permanently unavailable: the carried-input replay treats a missing artifact like a corrupt one and is skipped, instead of failing the generation transition.
-- Expanding a Message in the Project panel no longer moves the Message the reader is scrolled to: the timeline keeps watching its content after the panel's projection replaces the loading placeholder.
-- When a message arrives or older history loads during a scroll, the timeline preserves the reader's latest position instead of snapping back to an earlier one.
-- Task and Member reminder checks can run again on a later trigger after a failed check, and no longer share a pending flag.
-- A fresh Thread reply uses the revision returned by the previous committed reply or Task action, even before another read succeeds. This applies to both the Task page and discussion panel; uncertain retries still replay their original request.
-- Opening Team manager still replaces an archived or missing Session, even if the Host discovers the loss during restore. Startup and stale new-conversation requests no longer create an unintended replacement.
-- An incoming webhook token whose hex hash is malformed or odd-length is refused instead of reaching the constant-time compare that could throw on it.
-- The Inbox keeps its “more unread Threads” notice when a Workspace refresh fails and its last successful read reported more unread Threads than the page showed.
-- Keep the expanded finished column on the Project board when an earlier refresh returns a shorter page.
-- A Human avatar whose stored metadata is corrupt is reported as having invalid metadata instead of a raw JSON parse or property-access error.
-- Upgrading from a pre-rename Host row also carries its Worker, webhook, sidebar order and extra tool grant settings; before, only the name, avatar, wake recycle and Member compaction settings were saved, so a Worker that had been enabled came back off.
-- Trial metrics use the Project owners and Thread followers at the time of each event and include task reminders in owners' daily totals.
-- Trial metrics count a Main stream post once for a recipient who both follows the stream and is mentioned in the post.
+- Fixes a deadlock when switching models on routes without a declared output cap, and allows Members to recover automatically when a previous Session log is missing.
+- Fixes timeline scroll jumps when messages expand, arrive, or load history, keeps Agent and Project dialogs open when resizing collapses the sidebar, and preserves Thread reply state and expanded finished board columns across refreshes.
+- Fixes Member compaction accounting and pending-input recovery after interrupted sessions, Team manager session recovery, independent retries for task and Member reminders, malformed webhook token rejection, full settings carry-over on legacy Host-row upgrades, and vulnerable worker dependencies.
+
+**Other**
+
+- Certified against DSH `0.3.0-rc.1` (`>=0.3.0-rc.1 <0.3.0-rc.2`) and published under the npm `next` tag; npm `latest` stays on `0.2.9` for DSH `0.2.2` users.
+- Back up DSH session data and Team data together before upgrading from `0.2.9`; older directory selections are ignored on restore.
 
 ## [0.2.9] - 2026-11-22
 

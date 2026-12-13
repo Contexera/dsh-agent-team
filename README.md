@@ -62,7 +62,7 @@ If this looks useful, a star on [GitHub](https://github.com/Contexera/dsh-agent-
 
 ### 1. Check DSH
 
-The current source is certified against DSH `0.3.0-rc.1`. The matching Team release is pending. For a source build, follow the [development setup](docs/development/environments-and-install.md) with a separate `web-dev` profile. For the published plugin, skip to step 2.
+This release is certified against DSH `0.3.0-rc.1`. For a source build, follow the [development setup](docs/development/environments-and-install.md) with a separate `web-dev` profile. For the published plugin, skip to step 2.
 
 To try the pinned CLI without installing it globally:
 
@@ -70,12 +70,13 @@ To try the pinned CLI without installing it globally:
 npx @deepseek-ai/dsh@0.3.0-rc.1 web
 ```
 
-Stop the trial server afterwards. To install this CLI globally, run `npm i -g @deepseek-ai/dsh@0.3.0-rc.1`. The published Team 0.2.9 cannot run on it.
+Stop the trial server afterwards. To install this CLI globally, run `npm i -g @deepseek-ai/dsh@0.3.0-rc.1`.
 
 If you need to stay on an older DSH version:
 
 | DSH | Agent Team |
 | --- | --- |
+| `0.2.2-rc.2` through `0.2.2-rc.5` | `@contexera/dsh-agent-team@0.2.9` |
 | `0.2.2-rc.1` | `@contexera/dsh-agent-team@0.2.7` |
 | `0.2.1-rc.2` through `0.2.1-rc.5` | `@contexera/dsh-agent-team@0.2.6` |
 | `0.2.0-rc.2` | `@contexera/dsh-agent-team@0.2.3` |
@@ -84,11 +85,11 @@ If you need to stay on an older DSH version:
 
 ### 2. Install and start the Web UI
 
-These commands install the published pair, DSH `0.2.2-rc.5` and Team `0.2.9`. Use a separate environment and data directory from the source build.
+These commands install DSH `0.3.0-rc.1` and Team `0.3.0` (published on npm `next`; `latest` stays on `0.2.9` for DSH `0.2.2`). Use a separate environment and data directory from the source build.
 
 ```sh
-npm i -g @deepseek-ai/dsh@0.2.2-rc.5
-dsh plugin --profile web add @contexera/dsh-agent-team@0.2.9
+npm i -g @deepseek-ai/dsh@0.3.0-rc.1
+dsh plugin --profile web add @contexera/dsh-agent-team@0.3.0
 dsh web
 ```
 
