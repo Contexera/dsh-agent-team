@@ -22,7 +22,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedData from '@deepseek-ai/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import { harnessDir } from './harness-dir.mjs'
@@ -192,7 +194,9 @@ interface Composition {
 
 async function mount(dshHome: string): Promise<Composition> {
   const ctx = new Context()
+  await ctx.plugin(PersistedData)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(JsonlSessionPersistence, { root: `${dshHome}/sessions` })
   await ctx.plugin(class TraceQuery extends SessionQueryEngine {
     override async searchSessions(): Promise<never> {

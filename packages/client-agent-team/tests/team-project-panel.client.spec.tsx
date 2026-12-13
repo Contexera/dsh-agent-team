@@ -321,6 +321,7 @@ describe('Team Project discussion panel', () => {
     // A second row, so the container's single child is the wrapper rather than an
     // accident of a one-row timeline.
     fireEvent.change(within(panel).getByRole('textbox', { name: '消息内容' }), { target: { value: '第二条消息' } })
+    await waitFor(() => expect(within(panel).getByRole('button', { name: '发送' }).hasAttribute('disabled')).toBe(false))
     fireEvent.click(within(panel).getByRole('button', { name: '发送' }))
     await within(panel).findByText('第二条消息')
     const timeline = await within(panel).findByRole('region', { name: '消息时间线' })
@@ -332,7 +333,7 @@ describe('Team Project discussion panel', () => {
     // also have exactly one child.
     const content = timeline.firstElementChild!
     expect(content.className).toContain('panelContent')
-    expect(content.querySelectorAll('[data-message-ref]').length).toBeGreaterThan(1)
+    await waitFor(() => expect(content.querySelectorAll('[data-message-ref]').length).toBeGreaterThan(1))
     await b.runtime.dispose()
   })
 

@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Changed**
+
+- This build requires DSH `0.3.0-rc.1`. Stay on Team `0.2.9` for DSH `0.2.2-rc.5`. Back up session and Team data together before upgrading. Older directory selections are ignored on restore.
+- Members can switch their current Session to a joined Workspace with `team_switch_workspace`. Joining or claiming work leaves the current directory unchanged. Team managers no longer offer a directory switch.
+
 **Added**
 
 - Wake recycling gains a hard event-count ceiling (`maxEvents`, default 20000): a generation whose own durable log grows past it is recycled at the next wake even if the idle gap is still short, because resident Host memory grows with the log itself rather than the compacted context. A new `recycleMember` Remote action swaps one Member's generation on demand, honoring the master switch, the idle turn boundary, queued input, and owned-job guards. The Team settings page exposes the wake-recycle group and the Member editor offers the explicit recycle action.
@@ -17,6 +22,9 @@ All notable changes to this project are documented in this file. The format foll
 - Typing in a draft no longer redraws the timeline or other composers, and a Project reads its subscription list only when the Subscriptions tab is open.
 
 **Fixed**
+
+- Creating a Member or changing its model checks the current DSH catalog. A profile-only edit still works when a provider is unavailable.
+- Member compaction counts the accepted system instructions and preserves pending input when restoring interrupted sessions.
 
 - Project and Agent menus stay visible on touchscreens and are reachable by keyboard even when an Agent session is unavailable.
 - Resizing the window while editing an Agent or Project keeps the dialog and its draft open when the DSH sidebar collapses.

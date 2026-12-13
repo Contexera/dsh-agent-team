@@ -30,7 +30,7 @@ concurrency:
 env:
   # Single adjustable variable: the certified harness release tag. Advance it
   # per certification (docs/dsh-release-compatibility.md).
-  DSH_HARNESS_TAG: dsh-v0.2.2-rc.2
+  DSH_HARNESS_TAG: dsh-v0.3.0-rc.1
 
 jobs:
   checks:
@@ -66,6 +66,11 @@ jobs:
               - '!.github/PULL_REQUEST_TEMPLATE.md'
               - '!.github/dependabot.yml'
               - '!LICENSE'
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
 
       - name: Enable the corepack shims
         run: |
@@ -114,6 +119,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
 
       - name: Enable the corepack shims
         # The certified Harness calls a bare `pnpm` from inside its own scripts
@@ -217,6 +227,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
 
       - name: Enable the corepack shims
         run: |

@@ -1,7 +1,8 @@
+import { testSession } from '../../../../scripts/test-session.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SubagentActivation, SubagentResult, SubagentRuntime } from '@deepseek-ai/dsh-subagent'
 import type AgentTeam from '../../src/index.ts'
 import * as agentTeamInvariant from '../../src/invariant.ts'
@@ -208,7 +209,7 @@ export async function addWorkerMember(
   const agent = {
     id: SessionId(`session:${memberId}`),
     ctx: host.ctx,
-    session: Session.create(SessionId(`session:${memberId}`)),
+    session: testSession(SessionId(`session:${memberId}`)),
     status: 'idle',
     inbox: { nextTurn: [], nextStep: [], remove: () => {} },
     steer: wake,

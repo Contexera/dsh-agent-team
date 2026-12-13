@@ -66,12 +66,12 @@ export function useThreadControllerState(options: TeamThreadControllerOptions) {
   // The Message this opening lands on, held until its row exists: the jump is
   // decided from the first read, and rows render a paint later.
   const [pendingJump, setPendingJump] = useState<AgentTeamMessageRef>()
-  const pulsedRef = useRef<AgentTeamMessageRef>()
+  const pulsedRef = useRef<AgentTeamMessageRef>(undefined)
   const [pendingAction, setPendingAction] = useState<ThreadWriteAction>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
   const [pendingFiles, setPendingFiles] = useState<readonly File[]>([])
-  const activeGenerationRef = useRef<ThreadOpening>()
+  const activeGenerationRef = useRef<ThreadOpening>(undefined)
   const mutationRequests = useRef(new Map<TaskWriteAction, AgentTeamRequestId>())
   const writes = useRef(new Map<AgentTeamThreadRef, ThreadWriteAction>())
   const uploads = useRef<readonly ComposerUpload[]>([])

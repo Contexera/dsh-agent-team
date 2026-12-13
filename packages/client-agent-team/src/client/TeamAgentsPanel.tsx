@@ -352,7 +352,7 @@ function AgentRow({ workspaceId, leaveWorkspace, status, current, updateMember, 
   const [archivePending, setArchivePending] = useState(false)
   const rowRef = useRef<HTMLDivElement>(null)
   const selectRef = useRef<HTMLButtonElement>(null)
-  const archiveRequest = useRef<ReturnType<typeof mintRequestId>>()
+  const archiveRequest = useRef<ReturnType<typeof mintRequestId>>(undefined)
   const withdrawing = workspaceId !== status.member.workspaceId
   // The Host steers a live session, rebuilds an orphaned composition, or re-runs a failed activation.
   const recover = async (): Promise<void> => {

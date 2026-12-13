@@ -1,8 +1,9 @@
+import { presetDefinitions } from './preset-tools.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { scopeOf, scopeParentOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolStep } from '@deepseek-ai/dsh-tools'
 import type {
   AgentTeamAgentMember,
   AgentTeamCapabilityWarning,
@@ -27,6 +28,7 @@ export const AGENT_TEAM_TOOL_NAMES = Object.freeze([
   'team_subscription',
   'team_reminder',
   'team_worker',
+  'team_switch_workspace',
 ] as const)
 
 /** The DSH tool names that hand a Member an arbitrary shell on the Host. */
@@ -46,7 +48,7 @@ interface MemberToolPolicySnapshot {
 type MemberToolPolicyReader = () => MemberToolPolicySnapshot
 
 /** Team-owned tools and the shared directory control are never extra grants. */
-const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set([...AGENT_TEAM_TOOL_NAMES, ...MANAGER_TOOL_NAMES, 'working_directory'])
+const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set([...AGENT_TEAM_TOOL_NAMES, ...MANAGER_TOOL_NAMES, 'working_directory', 'run_code'])
 
 /** DSH's tree-local task board overlaps Team's ledger-owned Tasks and is not a Member grant surface. */
 const DSH_TASK_BOARD_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -120,7 +122,7 @@ export class MemberToolPolicy {
     const state = this.members.get(memberId)
     const grants = state?.turnGrants
     const bindings = state?.bindings
-    return this.deps.ctx.tools.schemas(scope)
+    return this.deps.ctx.tools.getAll(scope)
       .map(tool => tool.name)
       .filter(name => {
         if (grants?.has(name) && !isReservedToolName(name)) return false
@@ -279,12 +281,10 @@ export class MemberToolPolicy {
     const baseline = [...new Set([
       ...(configured ?? known).filter(name => knownSet.has(name) && (workerEnabled || name !== WORKER_TOOL_NAME)),
       ...AGENT_TEAM_TOOL_NAMES.filter(name => workerEnabled || name !== WORKER_TOOL_NAME),
-      // An allow-list narrows capability, not the checkout the Member works in, so `working_directory` survives like the Team tools.
-      ...knownSet.has('working_directory') ? ['working_directory'] : [],
     ])]
     const inherited = this.inheritedToolNames(agentCtx)
     const grantNames = sanitizeExtraToolGrants(grants)
-      .filter(name => !isReservedToolName(name))
+      .filter(isExtraToolGrantCandidate)
     const desired = [...new Set([
       ...baseline,
       ...grantNames.filter(name => inherited.has(name)),
@@ -349,7 +349,7 @@ export class MemberToolPolicy {
     const scope = scopeOf(agentCtx)
     const presetScope = scope === undefined ? undefined : scopeParentOf(scope)
     if (presetScope === undefined) throw new Error('Member tool policy requires a mounted preset scope')
-    return new Set(this.deps.ctx.tools.schemas(presetScope).map(tool => tool.name))
+    return new Set(this.deps.ctx.tools.getAll(presetScope).map(tool => tool.name))
   }
 
   private mountMemberToolBindings(agentCtx: Context, memberId: AgentTeamMemberId): ReadonlyMap<string, ToolDefinition> {
@@ -357,26 +357,34 @@ export class MemberToolPolicy {
     if (scope === undefined) throw new Error('Member tool policy requires a mounted Agent scope')
     const presetScope = scopeParentOf(scope)
     if (presetScope === undefined) throw new Error('Member tool policy requires a mounted preset scope')
-    const tools = this.deps.ctx.tools
-    const bindings = new Map<string, ToolDefinition>()
-    for (const { name } of tools.schemas(presetScope)) {
-      const definition = tools.get(name, presetScope)
-      // The preset view also inherits Host tools. Only its own definitions and
-      // the explicitly shared directory tool belong to the Member's baseline.
-      if (definition !== undefined && (name === 'working_directory' || definition !== tools.get(name))) {
-        bindings.set(name, definition)
-      }
-    }
+    const bindings = presetDefinitions(this.deps.ctx, presetScope)
     this.stateFor(memberId).bindings = bindings
+    // DSH pins definition identity. Removing and re-registering the very
+    // same object must still retire its declaration for the current step.
+    let current: ToolStep | undefined
+    const withdrawn = new Set<string>()
+    agentCtx.on('system-prompt/assemble', (_presentation, context, next) => {
+      if (context.toolStep?.agent === scope && current !== context.toolStep) {
+        current = context.toolStep
+        withdrawn.clear()
+      }
+      return next()
+    })
+    agentCtx.on('tools/change', () => {
+      if (current === undefined) return
+      const grants = this.members.get(memberId)?.turnGrants
+      if (!grants?.size) return
+      for (const entry of current.declarations) {
+        if (grants.has(entry.name) && this.deps.ctx.tools.get(entry.name, scope) !== entry) withdrawn.add(entry.name)
+      }
+    })
     agentCtx.tools.guard(execution => {
       if (execution.agent !== scope) return undefined
       const name = execution.name
       const grants = this.members.get(memberId)?.turnGrants
       if (grants?.has(name) && !isReservedToolName(name)) {
-        // Grant execution follows exactly the registration DSH admitted for this
-        // Member and step. It never compares definition identity or infers origin.
-        if (execution.toolSet === undefined) return `Tool "${name}" requires step admission for this Team Member`
-        return execution.toolSet.view(scope).get(name) === undefined
+        if (execution.toolStep?.agent !== scope) return `Tool "${name}" requires step admission for this Team Member`
+        return (execution.toolStep === current && withdrawn.has(name)) || execution.definition === undefined || !execution.toolStep.declares(execution.definition)
           ? `Tool "${name}" is not admitted for this Team Member`
           : undefined
       }

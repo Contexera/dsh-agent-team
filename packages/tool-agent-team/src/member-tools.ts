@@ -40,6 +40,20 @@ function taskNumberOf(host: AgentTeam, workspaceId: WorkspaceId, task: { taskRef
   return resolved === undefined ? {} : { taskNumber: resolved.taskNumber }
 }
 
+export const teamSwitchWorkspace = defineTool({
+  name: 'team_switch_workspace',
+  description: 'Switch this Session’s working directory to a joined Workspace. Use its exact Workspace id from team_view. This changes relative paths and checkout instructions without changing participation or permissions.',
+  parameters: { workspace: { type: 'string', required: true, description: 'Exact joined Workspace id.' } },
+  output: {
+    schema: { type: 'string' },
+    render: (_args, cwd) => [{ type: 'text', text: cwd }],
+  },
+  async execute({ workspace }, { agent, signal }) {
+    if (agent === undefined) throw new Error('team_switch_workspace requires an Agent session')
+    return service(agent).switchWorkspaceForAgent(agent, workspace as WorkspaceId, signal)
+  },
+})
+
 export const teamInbox = defineTool({
   name: 'team_inbox',
   description: 'List your bounded Team Inbox across all joined Workspaces for triage: unread Thread summaries and one row per Project Main stream with unread for you, with counts, without message bodies and without marking anything read. Read a selected Thread with team_thread read; the inbox itself authorizes no mutation. This is your own unread queue; to see work in flight (whether or not you have unread on it), use team_task board.',

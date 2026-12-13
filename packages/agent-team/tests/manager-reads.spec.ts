@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { ModelController } from '@deepseek-ai/dsh-api-settings-controller'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
@@ -333,11 +334,55 @@ describe('Team manager read-only Team surface', () => {
     expect(renderText(teamTools().get('team_overview')!, {}, cut)).toContain('Truncated: Workspaces, Projects, Members')
   })
 
-  it('reads the model catalog from the Session controller and never offers the manager preset', async () => {
+  it('keeps working routes available and retries failed providers through the Host catalog', async () => {
+    const mock = new EmptyAdapter()
+    const second = new EmptyAdapter()
+    const list = vi.spyOn(mock, 'listModels').mockResolvedValue([{ provider: 'mock', id: 'mock', name: 'Mock' }])
+    const other = vi.spyOn(second, 'listModels').mockRejectedValue(new Error('catalog offline'))
+    const { ctx, workspaceId } = await realHarness(mock)
+    ctx.llm.registerAdapter(['other'], second)
+    await ctx.plugin(ModelController)
+    const manager = await openManager(ctx)
+    const read = async () => (await ctx.agentTeam.managerModelsForAgent(manager)).catalog
+
+    const partial = await read()
+    expect(partial.groups.map(group => group.id)).toEqual(['mock'])
+    expect(partial.failures).toEqual([{ id: 'other', name: 'other', message: 'catalog offline' }])
+    const details = { workspaceId, handle: 'routed', description: 'Model validation' }
+    const invalid = { provider: 'mock', model: 'ghost' }
+    await expect(ctx.agentTeam.addMember({
+      ...details, requestId: requestId('web-invalid-create'), model: invalid, presetId: 'team-member', projectRefs: [],
+    })).rejects.toThrow('is not offered by provider')
+    await expect(ctx.agentTeam.managerCreateMemberForAgent(manager, {
+      ...details, requestId: requestId('invalid-create'), model: invalid,
+    })).rejects.toThrow('is not offered by provider')
+    await ctx.agentTeam.managerCreateMemberForAgent(manager, {
+      ...details, requestId: requestId('valid-create'), model: { provider: 'mock', model: 'mock' },
+    })
+    const { memberRef } = ctx.agentTeam.managerOverviewForAgent(manager, {}).members[0]!
+    await expect(ctx.agentTeam.managerUpdateMemberForAgent(manager, {
+      requestId: requestId('invalid-edit'), memberRef, model: invalid,
+    })).rejects.toThrow('is not offered by provider')
+    const memberId = ctx.agentTeam.membersForClient({})[0]!.member.memberId
+    await expect(ctx.agentTeam.updateMember({
+      requestId: requestId('web-invalid-edit'), memberId, model: invalid,
+      handle: details.handle, description: details.description,
+    })).rejects.toThrow('is not offered by provider')
+    list.mockRejectedValue(new Error('connection lost'))
+    const unavailable = await read()
+    expect(unavailable.groups).toEqual([])
+    expect(unavailable.failures.map(item => item.id).sort()).toEqual(['mock', 'other'])
+    other.mockResolvedValue([{ provider: 'other', id: 'recovered', name: 'Recovered' }])
+    const recovered = await read()
+    expect(recovered.groups[0]?.models[0]?.id).toBe('recovered')
+    expect(recovered.failures.map(item => item.id)).toEqual(['mock'])
+  })
+
+  it('reads the model catalog from the model controller and never offers the manager preset', async () => {
     const { ctx } = await realHarness()
     const manager = await openManager(ctx)
-    ctx.provide('sessionController', {
-      modelCatalog: async () => ({
+    ctx.provide('modelController', {
+      catalog: async () => ({
         default: { provider: 'mock', model: 'mock' },
         routableProviders: ['mock'],
         groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
@@ -356,8 +401,8 @@ describe('Team manager read-only Team surface', () => {
 
   it('executes both read tools through the manager Session and refuses them for any other Session', async () => {
     const { ctx, workspaceId, checkout } = await realHarness()
-    ctx.provide('sessionController', {
-      modelCatalog: async () => ({
+    ctx.provide('modelController', {
+      catalog: async () => ({
         default: { provider: 'mock', model: 'mock' },
         routableProviders: ['mock'],
         groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
@@ -409,14 +454,13 @@ describe('Team manager read-only Team surface', () => {
     expect(refused.isError).toBe(true)
     if (refused.isError) expect(refused.error.message).toContain('team manager tool requires the live Team manager Session')
 
-    // A Member never holds the tools at all: the member preset declares the
-    // ten Member tools and neither the read nor the write surface.
+    // The Member preset has neither the manager reads nor the manager writes.
     const member = await ctx.agentTeam.addMember({
       requestId: requestId('read-tool-member'), workspaceId, handle: 'no-reads', description: '无只读面',
       presetId: 'team-member', projectRefs: [project.project.projectRef], model: { provider: 'mock', model: 'mock' },
     })
     const memberAgent = ctx.agents.get(member.status.member.sessionId)!
-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
+    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
     for (const absent of ['team_overview', 'team_models', 'member_create', 'project_create', 'project_owner']) {
       expect(memberTools).not.toContain(absent)
     }

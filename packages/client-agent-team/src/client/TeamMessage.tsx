@@ -355,7 +355,7 @@ function useResolvedBodyRefs({ plan, mentionNames, onOpenRef, onOpenMemberSessio
   readonly memberOf: ((ref: AgentTeamMemberId) => ResolvedMemberRef | undefined) | undefined
   readonly t: TeamConversationProps['t'] | undefined
 }): {
-  readonly markdownRef: RefObject<HTMLDivElement>
+  readonly markdownRef: RefObject<HTMLDivElement | null>
   readonly markdownLabels: MarkdownLabels
   readonly taskLabel: (taskNumber: number) => string
   readonly renderRefs: (text: string) => ReactNode

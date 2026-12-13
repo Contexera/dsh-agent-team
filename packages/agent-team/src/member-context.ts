@@ -188,7 +188,7 @@ export function renderMemberWorkspaces(workspaces: readonly { readonly workspace
   const lines = [header, ...workspaces.map(workspace => `${workspace.workspaceId}${workspace.default ? ' (creation Workspace)' : ''}: ${workspace.path === undefined
     ? 'Workspace path unavailable; ask @human before filesystem work.'
     : `${JSON.stringify(workspace.path)}; instructions: ${JSON.stringify(join(workspace.path, 'AGENTS.md'))}`}`)]
-  lines.push('Your Session lineage stays bound to your creation Workspace; Team write permissions come from your Workspace participation, and your working directory follows working_directory({cd: <path>}).')
+  lines.push('Your Session lineage stays bound to your creation Workspace; Team write permissions come from your Workspace participation, and your working directory follows team_switch_workspace({workspace: <id>}).')
   if (workspaces.length > 1) {
     lines.push('Work where the work is: relative paths, glob and grep, and instruction and skill discovery resolve from the current directory, so editing another checkout through absolute paths leaves its instructions unloaded.')
     lines.push('Pass workspace explicitly to team_view, team_thread, team_attention, team_message, team_dm and team_task. team_inbox is the cross-Workspace triage entry point.')

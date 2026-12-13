@@ -1,3 +1,4 @@
+import { canonicalHeader } from '@deepseek-ai/dsh-session-store'
 import { describe, expect, it, vi } from 'vitest'
 
 /** The `rm` fault this spec injects into the fs mock below. */
@@ -32,7 +33,7 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, basename, sep } from 'node:path'
-import { canonicalHeader, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { AGENT_TEAM_HUMAN_MEMBER_ID, teamPresetScopeMismatchMessage } from '../src/index.ts'
@@ -629,7 +630,7 @@ describe('Agent Team Member lifecycle', () => {
     const rebuilt = ctx.agents.get(added.status.member.sessionId)!
     expect(rebuilt).not.toBe(live)
     expect(ctx.agentPresets.serviceFor(rebuilt, 'compaction')).toBeDefined()
-    expect(ctx.tools.schemas(rebuilt).length).toBeGreaterThan(0)
+    expect(ctx.tools.getAll(rebuilt).length).toBeGreaterThan(0)
   })
 
   it('does not hold Host boot on a persisted Member restore', async () => {
@@ -848,7 +849,7 @@ describe('Agent Team Member lifecycle', () => {
     expect(restarted.status.availability).toBe('active')
     expect(restarted.status.member.sessionId).toBe(added.status.member.sessionId)
     const live = ctx.agents.get(restarted.status.member.sessionId)!
-    expect(ctx.tools.schemas(live).length).toBeGreaterThan(0)
+    expect(ctx.tools.getAll(live).length).toBeGreaterThan(0)
     // Restart is runtime-only: the durable ledger stays replay-consistent.
     expect(() => ctx.agentTeam.validateLedger()).not.toThrow()
 
@@ -1022,7 +1023,7 @@ describe('Agent Team Member lifecycle', () => {
       expect.objectContaining({ memberId: reviewer.status.member.memberId, handle: 'reviewer' }),
     ]))
     expect(discovered).not.toHaveProperty('items')
-    expect(ctx.tools.schemas(agent).every(schema => !Object.hasOwn(schema.parameters.properties ?? {}, 'workspaceId'))).toBe(true)
+    expect(ctx.tools.getAll(agent).every(schema => !Object.hasOwn(schema.parameters.properties ?? {}, 'workspaceId'))).toBe(true)
 
     // team_view enumerates every top-level Thread of joined Projects, taskless
     // included, without message bodies: a Member who joined late and was never

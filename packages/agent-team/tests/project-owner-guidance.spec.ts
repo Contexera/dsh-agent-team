@@ -14,11 +14,11 @@ async function sectionText(agent: Agent): Promise<string> {
   return assembly.sections.find(section => section.name === PROJECT_OWNER_SECTION)?.text ?? ''
 }
 
-/** The system prompt a loop-built request sends: its leading system-role message. */
+/** RC appends section updates. Only the latest owner instructions remain effective. */
 function systemText(request: GenerateOptions): string {
-  const [first] = request.messages
-  if (first === undefined || first.role !== 'system') return ''
-  return first.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+  return request.messages.filter(message => message.role === 'system')
+    .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
+    .findLast(text => text.includes('# Owning a Project')) ?? ''
 }
 
 /** The tools one request declares, by name. */
@@ -86,7 +86,7 @@ describe('Project-owner guidance section', () => {
     expect(await sectionText(agent)).not.toContain('team_worker')
 
     setWorkerSwitch(ctx, true)
-    await waitFor(() => ctx.tools.schemas(agent as never).some(schema => schema.name === 'team_worker') ? true : undefined)
+    await waitFor(() => ctx.tools.getAll(agent as never).some(schema => schema.name === 'team_worker') ? true : undefined)
     adapter.enqueue(textResponse('The switch is on.'))
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Check the surface.' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
@@ -96,7 +96,7 @@ describe('Project-owner guidance section', () => {
     expect(declaredTools(withWorker)).toContain('team_worker')
 
     setWorkerSwitch(ctx, false)
-    await waitFor(() => ctx.tools.schemas(agent as never).some(schema => schema.name === 'team_worker') ? undefined : true)
+    await waitFor(() => ctx.tools.getAll(agent as never).some(schema => schema.name === 'team_worker') ? undefined : true)
     adapter.enqueue(textResponse('The switch is off.'))
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Check the surface again.' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)

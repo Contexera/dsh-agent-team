@@ -74,7 +74,7 @@ function managerAgents(ctx: Context): Agent[] {
 }
 
 function toolNames(ctx: Context, agent: Agent): readonly string[] {
-  return ctx.tools.schemas(agent as never).map(schema => schema.name).sort()
+  return ctx.tools.getAll(agent as never).map(schema => schema.name).sort()
 }
 
 async function execute(ctx: Context, agent: Agent, name: string, callId: string) {
@@ -779,7 +779,7 @@ describe('Team manager Session Host runtime', () => {
     await runtime.dispose()
   })
 
-  it('mounts only the manager surface: preset tools and working_directory execute, foreign and late tools do not', async () => {
+  it('mounts only the manager surface: only preset tools execute, foreign and late tools do not', async () => {
     const { ctx, workspaceId, checkout, root } = await realHarness()
     const disposeWorking = ctx.tools.register(defineContentToolFixture({
       name: 'working_directory', description: 'directory fixture', parameters: {},
@@ -811,13 +811,13 @@ describe('Team manager Session Host runtime', () => {
     // read-only tools plus the seven manager write tools, and no tool from the
     // Member preset — because the model's visible list is read from this
     // scope's own schemas.
-    expect(toolNames(ctx, agent)).toEqual(['manager_fixture', 'working_directory', 'late_manager_tool', 'skill', 'team_overview', 'team_models',
+    expect(toolNames(ctx, agent)).toEqual(['manager_fixture', 'late_manager_tool', 'skill', 'team_overview', 'team_models',
       'member_create', 'project_create', 'project_owner', 'project_update', 'member_update', 'member_state', 'member_workspace'].sort())
     expect(toolNames(ctx, agent)).not.toContain('foreign_global')
-    for (const writeTool of ['team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker']) {
+    for (const writeTool of ['team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker', 'team_switch_workspace']) {
       expect(toolNames(ctx, agent)).not.toContain(writeTool)
     }
-    expect(await execute(ctx, agent, 'working_directory', 'manager-working-directory')).toMatchObject({ isError: false })
+    expect(await execute(ctx, agent, 'working_directory', 'manager-working-directory')).toMatchObject({ isError: true })
     let nested: Awaited<ReturnType<typeof executeToolFixture>> | undefined
     const nestedHook = ctx.on('tools/pre-execute', async (execution, next) => {
       if (execution.agent === agent && execution.name === 'manager_fixture' && nested === undefined) {
@@ -827,7 +827,7 @@ describe('Team manager Session Host runtime', () => {
           name: 'late_manager_tool',
           callId: ToolCallId('manager-late-nested'),
           arguments: {},
-          parent: execution.token,
+          parent: { token: execution.token, host: execution.host },
         })
       }
       return next()

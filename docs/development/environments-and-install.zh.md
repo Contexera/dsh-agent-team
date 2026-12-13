@@ -8,9 +8,9 @@ Host 测试、类型检查和构建都需要相邻的 `../deepseek-harness`。�
 
 不要把主 checkout 的整个 `node_modules` 符号链接进新 worktree：其中的自身链接会指回主树的 `lib/`，导致 Host 测试以 `Agent is not an active Team Member` 失败。将 worktree 建在 `deepseek-harness` 同级，并独立完成安装、链接与构建。
 
-Node 和 Corepack 需满足已认证 Harness 的 manifest 要求。首次配置按以下顺序操作：
+使用 Node `^24.22.3 || >=26.13.1` 和 Corepack。首次配置按以下顺序操作：
 
-1. 将 Harness 克隆到相邻的 `../deepseek-harness`，检出最新认证标签，当前是 `dsh-v0.2.2-rc.2`。执行 `corepack enable pnpm` 启用 shim，因为 Harness 构建脚本会直接调用 `pnpm`。在正在操作的仓库里运行 Corepack；它会读取该仓库的 `packageManager` 版本，而不是相邻仓库的版本。
+1. 将 Harness 克隆到相邻的 `../deepseek-harness`，检出最新认证标签，当前是 `dsh-v0.3.0-rc.1`。执行 `corepack enable pnpm` 启用 shim，因为 Harness 构建脚本会直接调用 `pnpm`。在正在操作的仓库里运行 Corepack；它会读取该仓库的 `packageManager` 版本，而不是相邻仓库的版本。
 2. 在 Harness 目录执行 `corepack pnpm install`、`corepack pnpm build:lib` 和 `corepack pnpm build:native-system`。Team 直接运行 Vitest，不会调用 Harness 的测试脚本来构建原生扩展。原生构建使用 `--host-addon-only`，会跳过不支持的平台。要跑浏览器测试或任一预览，再执行 `corepack pnpm build:web`。
 3. 在 Team 仓库执行 `corepack pnpm install`。不要用 `npm install`，它可能破坏 pnpm 的链接。若遇到 `ERR_PNPM_IGNORED_BUILDS`，审查依赖的构建脚本，在引入依赖的同一次改动中用 `pnpm-workspace.yaml` 的 `allowBuilds` 明确允许或禁止。
 4. 仍在 Team 仓库执行 `node scripts/link-harness-packages.mjs` 和 `npm run build`。这些链接和构建后的导出不只供 TypeScript 使用；Host 测试也从仓库根目录解析 preset。
@@ -75,7 +75,7 @@ corepack pnpm dsh --profile web-dev
 
 在新构建中打开 Team 之前，先按[发布手册](../release-runbook.zh.md)备份 `agent_team.sqlite`，再升级共享该数据库的每个 profile。
 
-本 bundle 的最低兼容版本是 DSH `0.2.2-rc.2`。DSH 的 JSONL Session persistence 会自行迁移已发布的旧格式（v0/v1/v2 → V3 → V4）。旧格式 Session 数据无需手动处置。不要为 Team ledger 或 Member Session 添加迁移、读取旧格式或静默回退逻辑。
+本 bundle 的最低兼容版本是 DSH `0.3.0-rc.1`，当前仅认证该版本。升级前停止写入，备份完整的 `$DSH_HOME` 和外置的存储目录。DSH 负责读取旧会话。旧版目录切换记录不再生效，恢复后需重新选择已加入的 Workspace。回退时同时恢复原版 DSH、Team、会话和账本备份。
 
 ### 重写与推送历史
 

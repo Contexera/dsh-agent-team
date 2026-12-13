@@ -1,7 +1,7 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
-import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
+import type { CommandId } from '@deepseek-ai/dsh-commands'
 import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { MEMBER_SUMMARY_INSTRUCTION_TOKENS } from './member-compaction.ts'
@@ -120,9 +120,20 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
   }
 
   private attemptSummary(input: SummaryInput, agent: Agent, decision: SummaryDecision, signal?: AbortSignal) {
-    return decision.kind === 'route'
-      ? super.summarize(input, this.routedView(agent, decision.route), signal)
-      : super.summarize(input, agent, signal)
+    if (decision.kind === 'committed') return super.summarize(input, agent, signal)
+    // DSH chooses the last answered route from a Session projection. Override
+    // only this call's summary policy, keeping the real Session and its history.
+    const route = decision.route
+    const policy = this.policyFor(route)
+    const config = {
+      ...this.config,
+      modelPolicies: [],
+      summarizationProvider: policy?.summarizationProvider || route.provider,
+      summarizationModel: policy?.summarizationModel || route.model,
+      maxTokens: this.summaryCap(route),
+    }
+    const engine = Object.create(this, { config: { value: config } })
+    return super.summarize.call(engine, input, agent, signal)
   }
 
   private recordFailure(agent: Agent, route: MemberSummaryRoute | undefined): void {
@@ -138,9 +149,14 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
     const stepRoute = { provider: step.provider, model: step.model }
     // The shipped resolution for the committed route already reaches a global
     // target and one configured for that route, so only a target configured for
-    // the step's own route needs the routed view.
+    // the step's own route needs an explicit target.
     if (this.config.summarizationProvider !== '' || this.explicitSummaryTarget(committed)) return { kind: 'committed' }
-    if (stepRoute.provider === committed.provider && stepRoute.model === committed.model) return { kind: 'committed' }
+    // An overflow already logged the new header, but the last answered route
+    // still belongs to the previous model until this step succeeds.
+    if (stepRoute.provider === committed.provider && stepRoute.model === committed.model) {
+      const reply = agent.session.snapshotEvents().findLast(event => event.type === 'assistant/message')
+      if (reply === undefined || sameRoute(reply.data.message.source, stepRoute)) return { kind: 'committed' }
+    }
     // A target on the step's policy outranks that route's window: the route is only
     // its key, and the shipped switch path reaches this branch first.
     if (this.explicitSummaryTarget(stepRoute)) return { kind: 'route', route: stepRoute }
@@ -177,20 +193,5 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
 
   private policyFor(route: MemberSummaryRoute) {
     return this.config.modelPolicies.find(policy => policy.provider === route.provider && policy.model === route.model)
-  }
-
-  /** The agent the shipped summarizer reads: one route supplied, the rest forwarded, real session methods bound. */
-  private routedView(agent: Agent, route: MemberSummaryRoute): Agent {
-    const session = agent.session
-    const header = session.requestHeader()
-    const view = Object.create(agent) as Agent
-    Object.defineProperty(view, 'session', {
-      value: {
-        id: session.id,
-        requestHeader: () => (header === undefined ? undefined : { ...header, config: { ...header.config, ...route } }),
-        toolHistory: () => session.toolHistory(),
-      },
-    })
-    return view
   }
 }

@@ -27,8 +27,8 @@ async function openManager(ctx: Context): Promise<Agent> {
 
 /** The one catalog the manager's writes are validated against, with a provider whose lookup failed. */
 function provideModelCatalog(ctx: Context): void {
-  ctx.provide('sessionController', {
-    modelCatalog: async () => ({
+  ctx.provide('modelController', {
+    catalog: async () => ({
       default: { provider: 'mock', model: 'mock' },
       routableProviders: ['mock'],
       groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
@@ -359,7 +359,7 @@ describe('Team manager write path', () => {
     }
 
     const memberAgent = ctx.agents.get(ctx.agentTeam.membersForClient({}).find(entry => entry.member.memberId === memberRef)!.member.sessionId)!
-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
+    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
     for (const absent of ['member_create', 'project_create', 'project_owner', 'team_overview', 'team_models']) {
       expect(memberTools).not.toContain(absent)
     }
@@ -453,8 +453,8 @@ describe('Team manager write path', () => {
   it('answers the original receipt when the model catalog moved after the commit', async () => {
     const { ctx, workspaceId } = await realHarness()
     let catalogReadable = true
-    ctx.provide('sessionController', {
-      modelCatalog: async () => {
+    ctx.provide('modelController', {
+      catalog: async () => {
         if (!catalogReadable) throw new Error('catalog lookup failed')
         return {
           default: { provider: 'mock', model: 'mock' },
@@ -470,7 +470,7 @@ describe('Team manager write path', () => {
     })
     expect(committed.outcome).toBe('committed')
 
-    // The catalog the Session controller can read now fails outright. A replay
+    // The catalog the model controller can read now fails outright. A replay
     // of a committed request must still answer with the receipt the commit
     // produced, which is why the route check sits after the idempotency answer.
     catalogReadable = false

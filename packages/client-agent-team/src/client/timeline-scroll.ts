@@ -10,7 +10,7 @@ interface Anchor {
 }
 
 export interface TimelineScroll {
-  readonly ref: React.RefObject<HTMLElement>
+  readonly ref: React.RefObject<HTMLElement | null>
   onScroll: () => void
   isPinned: () => boolean
   scrollToBottom: () => void
@@ -75,9 +75,9 @@ function messageByRef(element: HTMLElement, messageRef: string): HTMLElement | u
 export function useTimelineScroll(contentKey: string): TimelineScroll {
   const ref = useRef<HTMLElement>(null)
   const pinnedRef = useRef(true)
-  const anchorRef = useRef<Anchor>()
-  const correctedTop = useRef<number>()
-  const scrollFrameRef = useRef<number>()
+  const anchorRef = useRef<Anchor>(undefined)
+  const correctedTop = useRef<number>(undefined)
+  const scrollFrameRef = useRef<number>(undefined)
 
   // A scroll event for a component-owned write may arrive after content grows. Remember an actual
   // position change so that stale event cannot be mistaken for the reader leaving the tail.

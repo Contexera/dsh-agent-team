@@ -8,7 +8,7 @@ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { afterEach, describe, expect, it } from 'vitest'
 import MemberCompactionEngine from '../src/member-compaction-engine.ts'
-import { DEFAULT_MEMBER_COMPACTION, installMemberCompaction, MEMBER_SUMMARY_INSTRUCTION_TOKENS, MEMBER_SUMMARY_TOKENS, type MemberCompactionConfig } from '../src/member-compaction.ts'
+import { DEFAULT_MEMBER_COMPACTION, installMemberCompaction, memberOutputTokens, MEMBER_SUMMARY_INSTRUCTION_TOKENS, MEMBER_SUMMARY_TOKENS, type MemberCompactionConfig } from '../src/member-compaction.ts'
 
 class BudgetAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
@@ -92,6 +92,31 @@ async function send(agent: Agent, tokens: number): Promise<void> {
 }
 
 describe('Member compaction through real requests', () => {
+  it('prices the accepted prompt across unchanged, equal-length, and retired instructions', async () => {
+    const { agent, ctx, adapter } = await fixture('small', undefined, 270_000)
+    let text = 'A'.repeat(8192)
+    let reads = 0
+    const remove = ctx.systemPrompt.section({
+      name: 'changing', order: 1, replacement: 'Use the new instruction.',
+      text: () => ++reads === 1 ? text : 'stale'.repeat(100_000),
+    })
+    for (const change of ['initial', 'unchanged', 'edited', 'retired']) {
+      if (change === 'edited') text = 'B'.repeat(8192)
+      if (change === 'retired') remove()
+      reads = 0
+      await send(agent, 2500)
+      const request = adapter.requests.at(-1)!
+      const messages = request.messages.reduce((sum, message) => {
+        if (message.role === 'user' && message.id === undefined) throw new Error('expected a durable input')
+        return sum + ctx.tokenMeter.estimateMessage(message)
+      }, 0)
+      const input = messages + estimateToolsTokens(agent.session.requestHeader())
+      expect(request.maxTokens, change).toBe(memberOutputTokens(input, 272_000, 270_000))
+    }
+    expect(adapter.requests).toHaveLength(4)
+    expect(adapter.summaries).toHaveLength(0)
+  })
+
   it('compacts a 2M model at 256K, including pending input, without a proportional retained tail', async () => {
     const { agent, adapter, ctx } = await fixture()
     await send(agent, 180_000)
@@ -438,6 +463,8 @@ describe('Member summary target and bounded fallback', () => {
 
   it('refuses a request whose route left the step selection before summarizing', async () => {
     const { agent, adapter } = await fixture()
+    // Leave headroom for DSH's model-switch check before the request hook.
+    adapter.windows.set('small', 1_000_000)
     await history(agent)
     agent.model.select({ provider: 'budget-test', model: 'small' })
     agent.ctx.on('agent/request', async (_payload, next) => ({ ...(await next()), model: 'large' }))
@@ -448,6 +475,8 @@ describe('Member summary target and bounded fallback', () => {
 
   it('keeps the step route out of a later manual compaction', async () => {
     const { agent, adapter, engine } = await fixture()
+    // Leave headroom for DSH's model-switch check before the request hook.
+    adapter.windows.set('small', 1_000_000)
     await history(agent)
     adapter.silentRoutes.add('small')
     agent.model.select({ provider: 'budget-test', model: 'small' })

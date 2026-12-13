@@ -12,7 +12,7 @@ This page owns tool rosters, preset composition, and model-guidance placement. [
 
 ### Execution baseline and extra grants
 
-- Every Member starts restricted (`member-tool-policy.ts`) to its preset baseline plus `working_directory`; `capabilities.tools.allow` only narrows that baseline.
+- Every Member starts restricted (`member-tool-policy.ts`) to its preset baseline including `team_switch_workspace`; `capabilities.tools.allow` only narrows that baseline.
 - Profile-wide `extraToolGrants` (`member-tool-grants.ts`) grants exact registered Host tool names across all Members without mounting plugins or enabling built-in capabilities. Team tools, `working_directory`, `team_worker`, and DSH's four tree-local shared-task tools are reserved/excluded.
 - Host reads grants synchronously at `turn/start` (frozen for that turn) and refreshes step declarations inside `agent/pre-step`. Inherited tools are hidden via `tools.restrict()`; ungranted Agent-scope registrations remain schema-visible, are named as denied in `team:tool-availability`, and are blocked by the authoritative execution guard.
 - Failed grant-policy installation tightens to the no-grant baseline (never restores stale grants); if that baseline fails too, `agent/pre-step` refuses the turn before any model call.
@@ -27,7 +27,7 @@ This page owns tool rosters, preset composition, and model-guidance placement. [
 
 | preset | Team tools |
 | --- | --- |
-| `team-member` | `team_view`, `team_inbox`, `team_thread`, `team_message`, `team_task`, `team_attention`, `team_dm`, `team_subscription`, `team_reminder`, `team_worker` (only while Host Worker switch is on) |
+| `team-member` | `team_view`, `team_inbox`, `team_thread`, `team_message`, `team_task`, `team_attention`, `team_dm`, `team_subscription`, `team_reminder`, `team_switch_workspace`, `team_worker` (only while Host Worker switch is on) |
 | `team-manager` | `team_overview`, `team_models`, `member_create`, `member_update`, `member_state`, `member_workspace`, `project_create`, `project_owner`, `project_update` |
 
 - Every `cordis.patch.yml` `name:` must be a Host package or one of this bundle's own exported subpaths (never a nested dependency, which breaks external installs).
@@ -48,7 +48,7 @@ This page owns tool rosters, preset composition, and model-guidance placement. [
 ### Current-manager authorization
 
 - All nine handlers check exact current-manager Agent identity (never `ownsSession`, which matches retired lineage). Writes authorize twice: at the tool gate and inside the ledger's serialized `authorize` hook (`recover` re-checks inside the Member lifecycle critical section).
-- `manager-tool-policy.ts` restricts execution strictly to `team-manager` preset definitions plus `working_directory`; `addMember` accepts only `team-member`. Client hiding of preset controls is presentation only ([Client boundary](client-and-remote.md#client-plugin-and-slot-composition)).
+- `manager-tool-policy.ts` restricts execution strictly to `team-manager` preset definitions without any directory switch; `addMember` accepts only `team-member`. Client hiding of preset controls is presentation only ([Client boundary](client-and-remote.md#client-plugin-and-slot-composition)).
 
 ## Persona and core skills
 

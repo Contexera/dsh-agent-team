@@ -57,6 +57,11 @@ for (const [key, value] of Object.entries(base.compilerOptions.paths)) {
   harnessSrc[key] = (Array.isArray(value) ? value : [value])
     .map(path => path.replace(/^\.\//, `../${HARNESS_NAME}/`))
 }
+// Browser imports share these Client entries with the published declarations.
+// The source package roots now load only the Host plugin under Node.
+for (const name of ['@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-slots']) {
+  harnessSrc[name] = harnessSrc[name + '/client']
+}
 // dsh-client-locale is the one client package whose source dictionaries are
 // reachable only through its verified "./src/*" export (the test harness
 // loads the zh/en tables from source). The bare-name mapping above is

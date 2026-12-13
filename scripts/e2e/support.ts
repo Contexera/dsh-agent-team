@@ -244,6 +244,8 @@ export const MANAGER_SHOTS = join(BROWSER_ARTIFACTS, 'team-manager')
  */
 export async function settleAnimations(page: Page): Promise<void> {
   await page.waitForFunction(() => document.getAnimations().every(animation => {
+    // Scroll-driven tab fades remain running until the user scrolls.
+    if (animation.timeline !== null && !(animation.timeline instanceof DocumentTimeline)) return true
     const timing = animation.effect?.getTiming()
     return timing === undefined || timing.iterations === Infinity || animation.playState !== 'running'
   }))
@@ -463,6 +465,8 @@ export async function maxHorizontalScroll(page: Page, selector: string): Promise
     if (root === null) throw new Error(`no ${rootSelector}`)
     let furthest = 0
     for (const element of [root, ...root.querySelectorAll('*')]) {
+      // StateDot clips a rotating ring into two halves. Measure its outer box and the row, not the animation inside it.
+      if (element.matches('[aria-hidden="true"][data-state="ongoing"] *')) continue
       const style = getComputedStyle(element)
       if (style.overflowX === 'visible' || style.overflowX === 'clip') continue
       const start = element.scrollLeft

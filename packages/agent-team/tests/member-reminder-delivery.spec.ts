@@ -1,5 +1,6 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { addLedgerMember, alpha, harness, requestId } from './helpers/host-harness.ts'
@@ -55,7 +56,7 @@ function wakeSeam(ctx: { emit: (event: string, payload: unknown) => void }): {
   }
   const agent = {
     id: sessionId,
-    session: Session.create(sessionId),
+    session: testSession(sessionId),
     status: 'idle',
     inbox: { nextStep, nextTurn, remove },
     steer: (message: UserMessage) => { calls.push(message); nextStep.push(message) },

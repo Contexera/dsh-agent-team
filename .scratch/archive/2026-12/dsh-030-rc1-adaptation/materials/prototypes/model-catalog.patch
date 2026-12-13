@@ -1,0 +1,294 @@
+--- a/packages/agent-team/src/index.ts
++++ b/packages/agent-team/src/index.ts
+@@ -16,7 +16,7 @@
+ import { installModelSelection, type Agent, type AgentHandle } from '@deepseek-ai/dsh-agent'
+ import { createUserMessage, type LlmFailure, type UserMessage } from '@deepseek-ai/dsh-llm'
+ import type {} from '@deepseek-ai/dsh-api-workspace-controller'
+-import type {} from '@deepseek-ai/dsh-api-session-controller'
++import type {} from '@deepseek-ai/dsh-api-settings-controller'
+ import type {} from '@deepseek-ai/dsh-agent-default-model'
+ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+ import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
+@@ -2367,7 +2367,7 @@
+    * inside its own serialized section, so a partial edit never writes back an
+    * older snapshot. `authorize` is re-run inside that section for the manager
+    * surface, and `modelValidated` records that the caller checked the route
+-   * against the Session controller's catalog instead.
++   * against the model controller's catalog instead.
+    */
+   private async updateMemberInternal(
+     request: AgentTeamUpdateMemberRequest,
+@@ -3539,7 +3539,7 @@
+   }
+ 
+   /**
+-   * The model routes a Member may run, in the Session controller's own catalog.
++   * The model routes a Member may run, in the model controller's own catalog.
+    * Reusing that read instead of restating it is what keeps this list identical
+    * to the Web member editor: one provider grouping, one reasoning-effort list,
+    * and one isolated-failure channel a manager must never read as an empty
+@@ -3548,9 +3548,9 @@
+    */
+   managerModelsForAgent(agent: Agent): Promise<AgentTeamManagerModels> {
+     this.requireManagerAgent(agent)
+-    const sessionController = agent.ctx.get('sessionController')
+-    if (sessionController === undefined) throw new Error('Session controller is unavailable')
+-    return sessionController.modelCatalog().then(catalog => Object.freeze({
++    const modelController = agent.ctx.get('modelController')
++    if (modelController === undefined) throw new Error('Model controller is unavailable')
++    return modelController.catalog().then(catalog => Object.freeze({
+       catalog,
+       memberPresets: Object.freeze([MEMBER_SESSION_PRESET_ID]),
+     }))
+@@ -3561,7 +3561,7 @@
+    * addition path — same queue, same activation, same receipt — so a Member
+    * created here and one created in the Web Client are the same record; what
+    * this adds is the manager authorization and the standing checks the manager
+-   * surface owes. The model route is checked against the Session controller's
++   * surface owes. The model route is checked against the model controller's
+    * catalog after the idempotency answer, so a replay of a committed request
+    * never fails on a catalog that moved since.
+    */
+@@ -3749,7 +3749,7 @@
+    * value stored when the ledger's serialized section runs, so a partial edit
+    * never writes back an older snapshot; a capability override is cleared only
+    * by an explicit `null`, so "unchanged" and "cleared" stay different
+-   * requests. The route is checked against the Session controller's catalog
++   * requests. The route is checked against the model controller's catalog
+    * only while the request is new, so a replay of a committed edit answers its
+    * original receipt even when the catalog moved since.
+    */
+@@ -4245,7 +4245,7 @@
+   }
+ 
+   /**
+-   * Reject a model route the Session controller's own catalog cannot serve.
++   * Reject a model route the model controller's own catalog cannot serve.
+    * Unlike `assertModelRoute`, this reads the same catalog `team_models`
+    * reports, so the manager can never name a route the Web member editor does
+    * not offer, and a provider whose lookup failed is a failure with its reason
+@@ -4254,9 +4254,9 @@
+   private async assertManagerModelRoute(agent: Agent, model: AgentTeamModelSelection | null | undefined): Promise<void> {
+     // No route to check: absent keeps the stored selection and null clears it.
+     if (model === undefined || model === null) return
+-    const sessionController = agent.ctx.get('sessionController')
+-    if (sessionController === undefined) throw new Error('Session controller is unavailable')
+-    const catalog = await sessionController.modelCatalog()
++    const modelController = agent.ctx.get('modelController')
++    if (modelController === undefined) throw new Error('Model controller is unavailable')
++    const catalog = await modelController.catalog()
+     const failure = catalog.failures.find(provider => provider.id === model.provider)
+     if (failure !== undefined) {
+       throw new Error(`the model catalog for provider '${model.provider}' could not be read: ${failure.message}`)
+--- a/packages/agent-team/src/types/manager-requests.ts
++++ b/packages/agent-team/src/types/manager-requests.ts
+@@ -1,5 +1,5 @@
+ /** Remote contracts of the Manager surface: its Session, overview, evidence and Manager-mediated writes. */
+-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller'
++import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
+ import type { SessionId } from "@deepseek-ai/dsh-session"
+ import type { SessionLocation } from "@deepseek-ai/dsh-session-persistence"
+ import type { WorkspaceId } from "@deepseek-ai/dsh-workspace"
+@@ -184,7 +184,7 @@
+ }
+ 
+ /**
+- * The model routes a Member may run, in the Session controller's own catalog
++ * The model routes a Member may run, in the model controller's own catalog
+  * shape. Reusing that type rather than mirroring it is what keeps this list
+  * identical to the Web member editor by construction: one provider grouping,
+  * one reasoning-effort list, one isolated-failure channel.
+@@ -261,7 +261,7 @@
+   readonly handle: string
+   /** The Member's global standing; the manager layer refuses an empty one. */
+   readonly description: string
+-  /** Creation always names a route, validated against the Session controller's model catalog. */
++  /** Creation always names a route, validated against the model controller's model catalog. */
+   readonly model: AgentTeamModelSelection
+   readonly capabilities?: AgentTeamMemberCapabilities
+ }
+@@ -357,7 +357,7 @@
+   readonly memberRef: AgentTeamMemberId
+   /** The new global standing; absent keeps it, and an explicit blank is refused. */
+   readonly description?: string
+-  /** A replacement route, validated against the Session controller's catalog while the request is new; absent keeps the stored one. */
++  /** A replacement route, validated against the model controller's catalog while the request is new; absent keeps the stored one. */
+   readonly model?: AgentTeamModelSelection
+   /** A replacement capability intent; absent keeps the stored override, and `null` clears it back to the full surface. */
+   readonly capabilities?: AgentTeamMemberCapabilities | null
+--- a/packages/tool-agent-team/src/manager-tools.ts
++++ b/packages/tool-agent-team/src/manager-tools.ts
+@@ -107,7 +107,7 @@
+ }
+ 
+ /**
+- * The model routes a Member may run. This reads the Session controller's own
++ * The model routes a Member may run. This reads the model controller's own
+  * catalog rather than restating it, so the manager can never offer a route the
+  * Web member editor does not, and a provider whose lookup failed is reported as
+  * a failure rather than folded into an empty list.
+--- a/packages/agent-team/tests/manager-member-adjust.spec.ts
++++ b/packages/agent-team/tests/manager-member-adjust.spec.ts
+@@ -24,8 +24,8 @@
+ 
+ /** The one catalog the manager's writes are validated against, with a provider whose lookup failed. */
+ function provideModelCatalog(ctx: Context): void {
+-  ctx.provide('sessionController', {
+-    modelCatalog: async () => ({
++  ctx.provide('modelController', {
++    catalog: async () => ({
+       default: { provider: 'mock', model: 'mock' },
+       routableProviders: ['mock'],
+       groups: [{
+@@ -137,8 +137,8 @@
+   it('answers the original receipt when the model catalog moved after the commit', async () => {
+     const { ctx, workspaceId } = await realHarness()
+     let catalogReadable = true
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => {
++    ctx.provide('modelController', {
++      catalog: async () => {
+         if (!catalogReadable) throw new Error('catalog lookup failed')
+         return {
+           default: { provider: 'mock', model: 'mock' },
+--- a/packages/agent-team/tests/manager-project-adjust.spec.ts
++++ b/packages/agent-team/tests/manager-project-adjust.spec.ts
+@@ -53,8 +53,8 @@
+ 
+ /** The one catalog the manager's Member writes are validated against. */
+ function provideModelCatalog(ctx: Context): void {
+-  ctx.provide('sessionController', {
+-    modelCatalog: async () => ({
++  ctx.provide('modelController', {
++    catalog: async () => ({
+       default: { provider: 'mock', model: 'mock' },
+       routableProviders: ['mock'],
+       groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock' }] }],
+--- a/packages/agent-team/tests/manager-writes.spec.ts
++++ b/packages/agent-team/tests/manager-writes.spec.ts
+@@ -27,8 +27,8 @@
+ 
+ /** The one catalog the manager's writes are validated against, with a provider whose lookup failed. */
+ function provideModelCatalog(ctx: Context): void {
+-  ctx.provide('sessionController', {
+-    modelCatalog: async () => ({
++  ctx.provide('modelController', {
++    catalog: async () => ({
+       default: { provider: 'mock', model: 'mock' },
+       routableProviders: ['mock'],
+       groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
+@@ -453,8 +453,8 @@
+   it('answers the original receipt when the model catalog moved after the commit', async () => {
+     const { ctx, workspaceId } = await realHarness()
+     let catalogReadable = true
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => {
++    ctx.provide('modelController', {
++      catalog: async () => {
+         if (!catalogReadable) throw new Error('catalog lookup failed')
+         return {
+           default: { provider: 'mock', model: 'mock' },
+@@ -470,7 +470,7 @@
+     })
+     expect(committed.outcome).toBe('committed')
+ 
+-    // The catalog the Session controller can read now fails outright. A replay
++    // The catalog the model controller can read now fails outright. A replay
+     // of a committed request must still answer with the receipt the commit
+     // produced, which is why the route check sits after the idempotency answer.
+     catalogReadable = false
+--- a/packages/agent-team/tests/manager-reads.spec.ts
++++ b/packages/agent-team/tests/manager-reads.spec.ts
+@@ -333,11 +333,11 @@
+     expect(renderText(teamTools().get('team_overview')!, {}, cut)).toContain('Truncated: Workspaces, Projects, Members')
+   })
+ 
+-  it('reads the model catalog from the Session controller and never offers the manager preset', async () => {
++  it('reads the model catalog from the model controller and never offers the manager preset', async () => {
+     const { ctx } = await realHarness()
+     const manager = await openManager(ctx)
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => ({
++    ctx.provide('modelController', {
++      catalog: async () => ({
+         default: { provider: 'mock', model: 'mock' },
+         routableProviders: ['mock'],
+         groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
+@@ -356,8 +356,8 @@
+ 
+   it('executes both read tools through the manager Session and refuses them for any other Session', async () => {
+     const { ctx, workspaceId, checkout } = await realHarness()
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => ({
++    ctx.provide('modelController', {
++      catalog: async () => ({
+         default: { provider: 'mock', model: 'mock' },
+         routableProviders: ['mock'],
+         groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
+--- a/packages/client-agent-team/src/client/index.ts
++++ b/packages/client-agent-team/src/client/index.ts
+@@ -97,7 +97,7 @@
+ const NS = 'team'
+ 
+ export const inject = [
+-  'slots', 'workspaces', 'layout', 'locale', 'remote', 'remote.session', 'sessions', 'connection', 'conversation', 'uiWorkspace',
++  'slots', 'workspaces', 'layout', 'locale', 'remote', 'remote.models', 'sessions', 'connection', 'conversation', 'uiWorkspace',
+   'configForms', 'remote.settings',
+ ]
+ 
+@@ -358,7 +358,7 @@
+     joinWorkspace: (request: AgentTeamJoinWorkspaceRequest) => ctx.remote.agentTeam.joinWorkspace(request),
+     leaveWorkspace: (request: AgentTeamLeaveWorkspaceRequest) => ctx.remote.agentTeam.leaveWorkspace(request),
+     // The Host-scoped catalog needs no live Member, so suspended ones stay editable too.
+-    loadModels: () => ctx.remote.session.modelCatalog(),
++    loadModels: () => ctx.remote.models.catalog(),
+     openMemberSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], reportFailure?: (message: string) => void) => {
+       openMemberSessionImpl(ctx, navigation, sessionId, reportFailure)
+     },
+--- a/packages/client-agent-team/tests/harness.tsx
++++ b/packages/client-agent-team/tests/harness.tsx
+@@ -143,7 +143,7 @@
+     }))
+ 
+     shell.runtime.remote.provideNamespaces({
+-      session: { modelCatalog: projectsAndMembers.modelCatalog },
++      models: { catalog: projectsAndMembers.modelCatalog },
+       settings: {
+         describe: settingsAndSubscriptions.settingsDescribe,
+         mutate: settingsAndSubscriptions.settingsMutate,
+--- a/packages/client-agent-team/tests/slots.client.spec.ts
++++ b/packages/client-agent-team/tests/slots.client.spec.ts
+@@ -60,7 +60,7 @@
+       },
+     })),
+   })
+-  ctx.provide('remote.session', { modelCatalog: vi.fn(async () => ({ ok: true, value: { groups: [], failures: [] } })) })
++  ctx.provide('remote.models', { catalog: vi.fn(async () => ({ ok: true, value: { groups: [], failures: [] } })) })
+   ctx.provide('conversation', { input: { for: () => ({ submit: vi.fn() }) } } as never)
+   ctx.provide('sessions', {
+     create: vi.fn(async () => { throw new Error('this slot bench does not create Sessions') }),
+--- a/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
++++ b/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
+@@ -41,11 +41,11 @@
+ 
+   it('turns a synchronously refused read into a retryable error instead of endless loading', async () => {
+     const loadModels = vi.fn((): Promise<RemoteResult<TeamModelCatalog>> => {
+-      throw new Error('remote.session is unavailable')
++      throw new Error('remote.models is unavailable')
+     })
+     renderPicker(loadModels)
+     expect(await screen.findByRole('alert')).toBeTruthy()
+-    expect(screen.getByRole('alert').textContent).toContain('remote.session is unavailable')
++    expect(screen.getByRole('alert').textContent).toContain('remote.models is unavailable')
+     expect(screen.queryByText('正在加载模型目录…')).toBeNull()
+     expect(screen.queryByRole('button', { name: '模型' })).toBeNull()
+   })
+@@ -68,7 +68,7 @@
+     renderPicker(loadModels)
+     await waitFor(() => { expect(loadModels).toHaveBeenCalledTimes(1) })
+     resolveLoad(catalogOk())
+-    expect(await screen.findAllByRole('button', { name: '模型' })).toHaveLength(2)
++    await waitFor(() => expect(screen.getAllByRole('button', { name: '模型' })).toHaveLength(2))
+     expect(loadModels).toHaveBeenCalledTimes(1)
+   })
+ 

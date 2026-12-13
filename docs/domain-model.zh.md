@@ -20,7 +20,7 @@ Agent Team 中可被授权读取、发言、认领并接收 Inbox 提示的稳�
 
 Agent Member 与 Workspace 之间持久的加入／退出关系。现行规则下，参与 Workspace 即可读取其中的 Project；enabled 的参与者可以协作，但发起或提升 Thread 还要求 Project owner 身份。不再有需要另行加入的 Project 成员关系。
 
-Member 的不可变 `workspaceId` 记录创建 Workspace。加入其他 Workspace 不移动或新建 Session：Member 保留一条 Session 血统，通过 `working_directory` 切换工作目录。Human 可以访问每个 Workspace。路由规则见[协作模型](team-collaboration/model-and-time.zh.md#协作模型)。
+Member 的不可变 `workspaceId` 记录创建 Workspace。加入其他 Workspace 不移动或新建 Session：Member 保留一条 Session 血统，通过 `team_switch_workspace` 切换工作目录。Human 可以访问每个 Workspace。路由规则见[协作模型](team-collaboration/model-and-time.zh.md#协作模型)。
 
 ## Human Member
 
@@ -42,7 +42,7 @@ Member 上持久保存的能力意图，字段为可选的 `capabilities.tools.a
 
 ## Workspace
 
-共享工作目录与授权域。Agent Member 的 session header cwd 是创建 Workspace 的目录，永不改变；它实际工作的目录属于 Session 自己，可通过 `working_directory` 切换。Member 私有记忆不存放在 Workspace 目录中。
+共享工作目录与授权域。Agent Member 的 session header cwd 是创建 Workspace 的目录，永不改变；它实际工作的目录属于 Session 自己，可通过 `team_switch_workspace` 切换。Member 私有记忆不存放在 Workspace 目录中。
 
 ## Workspace Rules
 

@@ -1,8 +1,12 @@
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { canonicalHeader } from '@deepseek-ai/dsh-session-store'
+import { testSession } from '../../../scripts/test-session.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { AssistantStreamAccumulator, createAssistantMessage, createSystemMessage, createUserMessage, type LlmCallConfig, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, canonicalHeader } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 
 import { measureMemberInput, memberCompactionThreshold } from '../src/member-compaction.ts'
@@ -18,6 +22,7 @@ afterEach(async () => { await Promise.all(disposals.splice(0).map(dispose => dis
 
 function harness() {
   const ctx = new Context()
+  new MemorySessionDataService(ctx)
   new SessionProjectionRegistry(ctx)
   const meter = new TokenMeter(ctx)
   disposals.push(async () => { await ctx.fiber.dispose() })
@@ -28,7 +33,7 @@ let serial = 0
 
 /** One Session whose last request reported `pressure` prompt tokens and settled. */
 function fixture(meter: TokenMeter, pressure = 230_000) {
-  const session = Session.create(SessionId(`member-budget-${++serial}`))
+  const session = testSession(SessionId(`member-budget-${++serial}`))
   const header = canonicalHeader({
     config: { provider: 'review-no-provider', model: 'review-no-model', maxTokens: 68_587 },
     tools: [],
@@ -63,7 +68,7 @@ function fixture(meter: TokenMeter, pressure = 230_000) {
   return { session, header, proposed, agent: { session } as never, anchored }
 }
 
-const assembly = { sections: [], contexts: [], variables: {} } as never
+const assembly = { sections: [], contexts: [], variables: {}, tools: [], systemUpdates: () => [] }
 
 describe('Agent Team Member context budget', () => {
   it('restores the provider count when only the proposed maxTokens differs', () => {
@@ -141,11 +146,35 @@ describe('Agent Team Member context budget', () => {
     expect(actual).toBeLessThan(anchored.totalTokens)
   })
 
+  it('counts an equal-length instruction change on the first attempt only', async () => {
+    const { ctx, meter } = harness()
+    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
+    const session = testSession(SessionId('member-budget-system-edit'))
+    const agent = { session } as never
+    const config = { provider: 'test', model: 'test' }
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    let text = 'Mode A'
+    ctx.systemPrompt.section({ name: 'mode', order: 1, text: () => text, replacement: 'Use this mode from now on.' })
+    const first = await ctx.systemPrompt.assemble({ session })
+    for (const { message, intent } of first.systemUpdates(false)) {
+      session.append('system/message', { turn: 1, step: 1, message }, intent)
+    }
+    const same = await ctx.systemPrompt.assemble({ session })
+    const baseline = measureMemberInput(ctx, agent, config, [], same)
+    text = 'Mode B'
+    const edited = await ctx.systemPrompt.assemble({ session })
+    const [update] = edited.systemUpdates(false)
+    expect(update?.intent.surfaceOp).toBe('append')
+    expect(measureMemberInput(ctx, agent, config, [], edited)).toBe(baseline + meter.estimateMessage(update!.message))
+    expect(measureMemberInput(ctx, agent, config, [], edited, edited.tools, true)).toBe(baseline)
+  })
+
   it('counts new system text without writing to the Session log', () => {
     const { ctx, meter } = harness()
     const { session, agent, proposed, anchored } = fixture(meter)
     const text = 'abcd'.repeat(1_000)
-    const presentation = { sections: [{ name: 'review', text, interpolate: false }], contexts: [], variables: {} } as never
+    const presentation = { ...assembly, systemUpdates: () => [{ message: createSystemMessage(text), intent: { surfaceOp: 'append' as const } }] }
     const revision = session.seq
     const actual = measureMemberInput(ctx, agent, proposed, [], presentation, [])
     expect(actual).toBe(anchored.totalTokens + meter.estimateMessage(createSystemMessage(text)))
@@ -155,7 +184,7 @@ describe('Agent Team Member context budget', () => {
 
   it('prices a first request from the heuristic when no count exists', () => {
     const { ctx, meter } = harness()
-    const session = Session.create(SessionId(`member-budget-${++serial}`))
+    const session = testSession(SessionId(`member-budget-${++serial}`))
     session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('') }, { surfaceOp: 'append' })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'abcd'.repeat(1_000) }], source: { kind: 'user' },

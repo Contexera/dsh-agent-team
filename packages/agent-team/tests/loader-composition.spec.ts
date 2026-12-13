@@ -17,6 +17,7 @@ import { MemoryMediaPool, MemoryStorageBackend } from './helpers/memory-backend.
 import { provideQuietTokenMeter } from './helpers/team-host-fixture.ts'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { AgentTeamRequestId } from '../src/types.ts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 const roots: string[] = []
@@ -110,6 +111,7 @@ async function load(pool: MemoryMediaPool, adapter?: LlmAdapter | null): Promise
     await ctx.plugin(LlmRuntime)
     if (adapter !== undefined) ctx.llm.registerAdapter(['mock'], adapter)
   }
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include

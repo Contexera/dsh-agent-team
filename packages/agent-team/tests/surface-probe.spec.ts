@@ -1,7 +1,8 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { describe, expect, it } from 'vitest'
 import { createToolResultMessage, createUserMessage, freezeMessage, ToolCallId, type Message } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
+import { type Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionMessageProjection } from '@deepseek-ai/dsh-session'
 import { activityFact, activityText } from '../src/activity-facts.ts'
 import { AGENT_TEAM_PLUGIN_ID } from '../src/context-source.ts'
 import { isFactOnSurface, isMainEntryOnSurface, teamMessageSurface, visibleTeamSurface } from '../src/surface-visibility.ts'
@@ -36,7 +37,7 @@ const prune: SessionMessageProjection<'test/prune-team-fact'> = {
 }
 
 function session() {
-  return Session.create(SessionId('session:surface-probe'), undefined, undefined, undefined, [prune])
+  return testSession(SessionId('session:surface-probe'), [prune])
 }
 
 function factOf(body: string, messageRef = 'message:a'): AgentTeamThreadReadFact {
@@ -137,8 +138,7 @@ describe('only complete Team-sourced facts on the current Session surface satisf
   it('keeps valid bindings through Session restore, not through surface replacement', () => {
     const target = session()
     const original = result(target, 'ok')
-    const restored = Session.fromRestore(target.id, [...target.snapshotEvents()], target.header,
-      target.inheritedEventCount, 'shared-frozen', [prune])
+    const restored = testSession(target.id, [prune], target)
     expect(sees(restored, 'ok')).toBe(true)
     restored.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Summary: ok' }] }), {
       surfaceOp: { op: 'replace', startSeq: original.seq, endSeq: original.seq }, sourceEventSeqs: [original.seq],
@@ -181,8 +181,7 @@ describe('only complete Team-sourced facts on the current Session surface satisf
     appendPart(0, 2)
     expect(sees(target, 'abcdef')).toBe(false)
     const middle = appendPart(2, 4)
-    const restored = Session.fromRestore(target.id, [...target.snapshotEvents()], target.header,
-      target.inheritedEventCount, 'shared-frozen', [prune])
+    const restored = testSession(target.id, [prune], target)
     expect(sees(restored, 'abcdef')).toBe(true)
     restored.append('test/prune-team-fact', { seq: middle.seq, text: 'Summary: cd' })
     expect(sees(restored, 'abcdef')).toBe(false)
@@ -244,8 +243,7 @@ describe('only complete Activity formatter output on the current Session surface
     const target = session()
     const activity = threadClaim()
     activityResult(target, activity)
-    const restored = Session.fromRestore(target.id, [...target.snapshotEvents()], target.header,
-      target.inheritedEventCount, 'shared-frozen', [prune])
+    const restored = testSession(target.id, [prune], target)
     expect(isFactOnSurface(visibleTeamSurface({ session: restored }), activityReadFact(activity), THREAD)).toBe(true)
   })
 

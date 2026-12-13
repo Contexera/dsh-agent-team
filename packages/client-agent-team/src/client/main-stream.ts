@@ -138,9 +138,9 @@ export function useMainStream({ workspaceId, projectRef, mainStreamHistory, read
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [error, setError] = useState<string>()
   const mountedRef = useRef(false)
-  const snapshotRef = useRef<MainStreamSnapshot>()
+  const snapshotRef = useRef<MainStreamSnapshot>(undefined)
   const refreshSequenceRef = useRef(0)
-  const attemptedReadRef = useRef<string>()
+  const attemptedReadRef = useRef<string>(undefined)
 
   const apply = useCallback((update: (current: MainStreamSnapshot | undefined) => MainStreamSnapshot): void => {
     const next = update(snapshotRef.current)

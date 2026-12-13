@@ -1,0 +1,3183 @@
+diff --git a/cordis.patch.yml b/cordis.patch.yml
+index 502b160..825d59e 100644
+--- a/cordis.patch.yml
++++ b/cordis.patch.yml
+@@ -145,9 +145,11 @@
+                   # Loop discipline
+ 
+                   - Every Team tool result, including a successful message, returns to this model loop. Continue inspecting, editing, testing, reading Team context, collaborating, or finish naturally as the result requires.
+-                  - Work in the directory the work is in: enter a joined checkout with working_directory({cd}) before touching its files, and leave it the same way. Relative paths, searches, shells, run_code, and that checkout's AGENTS.md all resolve from the current directory; reaching in by absolute path skips its instructions. Validate changes before reporting completion.
++                  - Work in the directory the work is in: enter a joined checkout with team_switch_workspace({workspace}) before touching its files, and leave it the same way. Relative paths, searches, shells, and that checkout's AGENTS.md all resolve from the current directory; reaching in by absolute path skips its instructions. Validate changes before reporting completion.
+ 
+             # Team Members keep the native tool surface even when the Host default is Code Mode.
++            - id: tool-registry-native
++              name: '@deepseek-ai/dsh-tool-registry-native'
+             - id: tool-presentation
+               name: '@deepseek-ai/dsh-agent-tool-presentation'
+               config:
+@@ -247,6 +249,7 @@
+                 - team_subscription
+                 - team_reminder
+                 - team_worker
++                - team_switch_workspace
+ 
+             # The host owns the Web service and both providers; the Team preset exposes only
+             # the model-facing tools. Fetch resolves the host's anonymous HTTP provider, so
+@@ -319,6 +322,8 @@
+                   The manager skills in your catalog are your on-demand knowledge: load the one that matches the question; bundled guide skills are read-only and win over a same-name skill in `manager/skills/`.
+ 
+                   Answer in the Human's language. Lead with the result or recommendation, then the material caveat and next action. Keep routine mechanics out of shared conversation; say plainly what needs deciding and what happens by default if nobody answers.
++            - id: tool-registry-native
++              name: '@deepseek-ai/dsh-tool-registry-native'
+             - id: tool-presentation
+               name: '@deepseek-ai/dsh-agent-tool-presentation'
+               config:
+diff --git a/package.json b/package.json
+index f94e2cc..91d3b65 100644
+--- a/package.json
++++ b/package.json
+@@ -12,7 +12,7 @@
+   "type": "module",
+   "packageManager": "pnpm@11.7.0",
+   "engines": {
+-    "dsh": ">=0.2.2-rc.2 <0.2.3"
++    "dsh": ">=0.3.0-rc.1 <0.3.0-rc.2"
+   },
+   "files": [
+     "cordis.patch.yml",
+@@ -64,17 +64,17 @@
+     "client": {
+       "platform": "web",
+       "external": [
+-        "@deepseek-ai/dsh-api-gateway/client"
++    "@deepseek-ai/dsh-api-gateway/client"
+       ],
+       "inject": [
+-        "@deepseek-ai/dsh-api-remotes",
+-        "@deepseek-ai/dsh-client-ui-sidebar",
+-        "@deepseek-ai/dsh-client-ui-layout",
+-        "@deepseek-ai/dsh-client-ui-settings-general",
+-        "@deepseek-ai/dsh-client-ui-conversation",
+-        "@deepseek-ai/dsh-client-ui-input-trigger",
+-        "@deepseek-ai/dsh-client-ui-workspace",
+-        "@deepseek-ai/dsh-client-locale"
++    "@deepseek-ai/dsh-api-remotes",
++    "@deepseek-ai/dsh-client-ui-sidebar",
++    "@deepseek-ai/dsh-client-ui-layout",
++    "@deepseek-ai/dsh-client-ui-settings-general",
++    "@deepseek-ai/dsh-client-ui-conversation",
++    "@deepseek-ai/dsh-client-ui-input-trigger",
++    "@deepseek-ai/dsh-client-ui-workspace",
++    "@deepseek-ai/dsh-client-locale"
+       ]
+     }
+   },
+@@ -84,16 +84,16 @@
+     "zod": "4.6.6"
+   },
+   "devDependencies": {
+-    "@deepseek-ai/dsh-storage-sqlite": "0.2.2-rc.1",
++    "@deepseek-ai/dsh-storage-sqlite": "0.3.0-rc.1",
+     "@testing-library/dom": "^10.4.1",
+     "@testing-library/react": "^16.3.2",
+     "@types/node": "^26.6.5",
+-    "@types/react": "~18.3.31",
+-    "@types/react-dom": "~18.3.7",
++    "@types/react": "19.3.2",
++    "@types/react-dom": "19.3.0",
+     "jscpd": "^5.0.16",
+     "jsdom": "^30.0.1",
+-    "react": "^18.3.1",
+-    "react-dom": "^18.3.1",
++    "react": "19.3.1",
++    "react-dom": "19.3.1",
+     "tsx": "^4.23.15",
+     "typescript": "^5.8.3",
+     "use-sync-external-store": "1.7.0",
+@@ -199,59 +199,65 @@
+     "./package.json": "./package.json"
+   },
+   "peerDependencies": {
+-    "@deepseek-ai/cordis": "^4.0.1",
+-    "@deepseek-ai/dsh-agent": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-agent-default-model": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-agent-preset": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-agent-preset-registry": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-agent-tool-presentation": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-app-boot": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-api-remotes": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-api-session-controller": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-api-workspace-controller": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-brand": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-locale": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-input-trigger": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-layout": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-settings-general": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-client-ui-workspace": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-command-compact": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-compaction": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-compaction-basic": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-compaction-tool-result-pruner": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-home-paths": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-host-webserver": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-native-command": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-sandbox-policy": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-scope": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-session": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-session-format-catalog": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-session-persistence": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-shell": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-subagent": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-skill": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-skill-filesystem": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-storage-domain": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-token-meter": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-system-prompt": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tool-bash": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tool-fs": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tool-fs-search": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tool-jobs": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tool-pwsh": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tool-skill": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tool-web": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.2 <0.2.3",
+-    "@deepseek-ai/dsh-workspace": ">=0.2.2-rc.2 <0.2.3",
+-    "react": "^18.2.0"
++    "@deepseek-ai/cordis": "^4.2.0",
++    "@deepseek-ai/dsh-session-store": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-session-data": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-api-settings-controller": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-working-directory": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-registry-native": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-agent-default-model": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-agent-preset": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-agent-preset-registry": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-agent-tool-presentation": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-app-boot": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-api-remotes": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-api-session-controller": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-api-workspace-controller": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-brand": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-conversation": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-input-trigger": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-layout": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-settings-general": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-client-ui-workspace": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-command-compact": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-compaction": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-compaction-basic": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-compaction-tool-result-pruner": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-home-paths": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-host-webserver": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-native-command": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-sandbox-policy": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-scope": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-session": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-session-format-catalog": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-session-persistence": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-shell": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-subagent": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-skill": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-skill-filesystem": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-storage-domain": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-token-meter": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-system-prompt": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-bash": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-fs": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-fs-search": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-jobs": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-pwsh": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-skill": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tool-web": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "@deepseek-ai/dsh-workspace": ">=0.3.0-rc.1 <0.3.0-rc.2",
++    "react": "^19.3.1"
+   },
+   "keywords": [
+     "agent-team",
+diff --git a/packages/agent-team/src/index.ts b/packages/agent-team/src/index.ts
+index f7d4f5a..e5e3696 100644
+--- a/packages/agent-team/src/index.ts
++++ b/packages/agent-team/src/index.ts
+@@ -16,7 +16,7 @@ import Storage from '@deepseek-ai/dsh-storage'
+ import { installModelSelection, type Agent, type AgentHandle } from '@deepseek-ai/dsh-agent'
+ import { createUserMessage, type LlmFailure, type UserMessage } from '@deepseek-ai/dsh-llm'
+ import type {} from '@deepseek-ai/dsh-api-workspace-controller'
+-import type {} from '@deepseek-ai/dsh-api-session-controller'
++import type {} from '@deepseek-ai/dsh-api-settings-controller'
+ import type {} from '@deepseek-ai/dsh-agent-default-model'
+ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+ import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
+@@ -24,18 +24,22 @@ import type {} from '@deepseek-ai/dsh-app-boot'
+ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+ import { canOpenNativePath, nativeFileApplications, openNativeFileApplication, openNativePath, revealNativePath } from '@deepseek-ai/dsh-native-command'
+ import { scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
+-import { Session, SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
++import { checkSessionLog, SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
++import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
++import { Session } from '@deepseek-ai/dsh-session-store'
+ import type {} from '@deepseek-ai/dsh-session-persistence'
+ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+ import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+ import type {} from '@deepseek-ai/dsh-token-meter'
++import type {} from '@deepseek-ai/dsh-working-directory'
+ import type {} from '@deepseek-ai/dsh-tools'
+ import type {} from '@deepseek-ai/dsh-system-prompt'
+ import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
+ import { DomainFacility, type Domain, type KvTable } from '@deepseek-ai/dsh-storage-domain'
+ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import { ATTACHMENT_MAX_BYTES, attachmentPayloadPath, attachmentsRoot, copyPathAttachment, outside, pathAttachmentId, readAttachment, removeAttachment, sanitizeMediaType, sweepAttachmentCache, validatePathAttachment, withMessageAttachmentEntries, writeRequestScopedAttachment } from './attachments.ts'
++import { teamRegistrations } from './preset-tools.ts'
+ import { reportEnvironment } from './environment-check.ts'
+ import { HUMAN_PROFILE_DEFAULT_NAME, HUMAN_PROFILE_REPO_URL, HUMAN_PROFILE_VERSION, assertValidHumanName, normalizeHumanName, parseLegacyHumanProfile, parseRowHumanProfile, type LegacyHumanProfileFields } from './human-profile.ts'
+ import { HOST_ROW_FIELDS, TEAM_HOST_ROW_SETTINGS_SCHEMA, planHostRowWrite, type Config, type HostRowWrite } from './host-row-settings.ts'
+@@ -570,6 +574,8 @@ export default class AgentTeam extends TypertRemoteService {
+     'agentPresets',
+     'tools',
+     'sessionPersistence',
++    'sessionData',
++    'sessions',
+     'sessionProjections',
+   ]
+ 
+@@ -831,7 +837,11 @@ export default class AgentTeam extends TypertRemoteService {
+ 
+   private measureStoredContext(sessionId: SessionId, inspection: StoredSessionInspection): number | null {
+     try {
+-      const session = Session.create(sessionId, inspection.events, inspection.header, inspection.inheritedEventCount)
++      // Restore may append a marker. Only the detached array may receive it.
++      const log = checkSessionLog(sessionId, inspection.header, inspection.events, inspection.inheritedEventCount, 'snapshot')
++      const session = Session.fromData(new ArraySessionData(log, this.ctx.sessionData), {
++        mode: 'restore', projections: this.ctx.sessions.messageProjections,
++      })
+       // The driver owns the inbox projection and publishes no reader, so this prices the Session's own durable splices; an invalid history keeps the generation.
+       const inbox = coldInboxOf(inspection.events)
+       if (inbox === undefined || [...inbox['next-turn'], ...inbox['next-step']].some(message => this.isOrdinaryInput(message))) return null
+@@ -2367,7 +2377,7 @@ export default class AgentTeam extends TypertRemoteService {
+    * inside its own serialized section, so a partial edit never writes back an
+    * older snapshot. `authorize` is re-run inside that section for the manager
+    * surface, and `modelValidated` records that the caller checked the route
+-   * against the Session controller's catalog instead.
++   * against the model controller's catalog instead.
+    */
+   private async updateMemberInternal(
+     request: AgentTeamUpdateMemberRequest,
+@@ -2780,10 +2790,10 @@ export default class AgentTeam extends TypertRemoteService {
+   toolCatalogForClient(_request: AgentTeamToolCatalogRequest): AgentTeamToolCatalogResult {
+     const scoped = [...this.handles.values()].flatMap((handle) => {
+       const scope = scopeOf(handle.agent.ctx)
+-      return scope === undefined ? [] : this.ctx.tools.schemas(scope)
++      return scope === undefined ? [] : this.ctx.tools.getAll(scope)
+     })
+     const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
+-    const names = [...new Set([...this.ctx.tools.schemas(), ...scoped]
++    const names = [...new Set([...teamRegistrations(this.ctx).getAll(), ...scoped]
+       .map(tool => tool.name)
+       .filter(name => !baseline.has(name) && isExtraToolGrantCandidate(name)
+         && extraToolGrantsFrom([name]) !== undefined))]
+@@ -3436,6 +3446,19 @@ export default class AgentTeam extends TypertRemoteService {
+     return ledger.ownedProjects(member.memberId)
+   }
+ 
++  /** Move this live Session only to a checkout the Member currently participates in. */
++  async switchWorkspaceForAgent(agent: Agent, workspaceId: WorkspaceId, signal: AbortSignal): Promise<string> {
++    const target = this.workspacesForAgent(agent).find(entry => entry.workspaceId === workspaceId)
++    if (target === undefined) throw new Error('Member does not participate in this Workspace')
++    if (!target.path || !isAbsolute(target.path)) throw new Error('Workspace directory is unavailable')
++    const directory = agent.ctx.get('workingDirectory')
++    if (directory === undefined) throw new Error('Working directory service is unavailable')
++    const resolved = await directory.set(agent, target.path, signal)
++    const cwd = directory.get(agent.session)
++    if (cwd !== resolved) throw new Error('Workspace switch was superseded')
++    return cwd
++  }
++
+   workspacesForAgent(agent: Agent): readonly { readonly workspaceId: WorkspaceId; readonly path: string | undefined; readonly default: boolean }[] {
+     const actor = this.memberActor(agent)
+     const member = this.requireLedger().getMember(actor.memberId)!
+@@ -3539,7 +3562,7 @@ export default class AgentTeam extends TypertRemoteService {
+   }
+ 
+   /**
+-   * The model routes a Member may run, in the Session controller's own catalog.
++   * The model routes a Member may run, in the model controller's own catalog.
+    * Reusing that read instead of restating it is what keeps this list identical
+    * to the Web member editor: one provider grouping, one reasoning-effort list,
+    * and one isolated-failure channel a manager must never read as an empty
+@@ -3548,9 +3571,9 @@ export default class AgentTeam extends TypertRemoteService {
+    */
+   managerModelsForAgent(agent: Agent): Promise<AgentTeamManagerModels> {
+     this.requireManagerAgent(agent)
+-    const sessionController = agent.ctx.get('sessionController')
+-    if (sessionController === undefined) throw new Error('Session controller is unavailable')
+-    return sessionController.modelCatalog().then(catalog => Object.freeze({
++    const modelController = agent.ctx.get('modelController')
++    if (modelController === undefined) throw new Error('Model controller is unavailable')
++    return modelController.catalog().then(catalog => Object.freeze({
+       catalog,
+       memberPresets: Object.freeze([MEMBER_SESSION_PRESET_ID]),
+     }))
+@@ -3561,7 +3584,7 @@ export default class AgentTeam extends TypertRemoteService {
+    * addition path — same queue, same activation, same receipt — so a Member
+    * created here and one created in the Web Client are the same record; what
+    * this adds is the manager authorization and the standing checks the manager
+-   * surface owes. The model route is checked against the Session controller's
++   * surface owes. The model route is checked against the model controller's
+    * catalog after the idempotency answer, so a replay of a committed request
+    * never fails on a catalog that moved since.
+    */
+@@ -3749,7 +3772,7 @@ export default class AgentTeam extends TypertRemoteService {
+    * value stored when the ledger's serialized section runs, so a partial edit
+    * never writes back an older snapshot; a capability override is cleared only
+    * by an explicit `null`, so "unchanged" and "cleared" stay different
+-   * requests. The route is checked against the Session controller's catalog
++   * requests. The route is checked against the model controller's catalog
+    * only while the request is new, so a replay of a committed edit answers its
+    * original receipt even when the catalog moved since.
+    */
+@@ -4245,7 +4268,7 @@ export default class AgentTeam extends TypertRemoteService {
+   }
+ 
+   /**
+-   * Reject a model route the Session controller's own catalog cannot serve.
++   * Reject a model route the model controller's own catalog cannot serve.
+    * Unlike `assertModelRoute`, this reads the same catalog `team_models`
+    * reports, so the manager can never name a route the Web member editor does
+    * not offer, and a provider whose lookup failed is a failure with its reason
+@@ -4254,9 +4277,9 @@ export default class AgentTeam extends TypertRemoteService {
+   private async assertManagerModelRoute(agent: Agent, model: AgentTeamModelSelection | null | undefined): Promise<void> {
+     // No route to check: absent keeps the stored selection and null clears it.
+     if (model === undefined || model === null) return
+-    const sessionController = agent.ctx.get('sessionController')
+-    if (sessionController === undefined) throw new Error('Session controller is unavailable')
+-    const catalog = await sessionController.modelCatalog()
++    const modelController = agent.ctx.get('modelController')
++    if (modelController === undefined) throw new Error('Model controller is unavailable')
++    const catalog = await modelController.catalog()
+     const failure = catalog.failures.find(provider => provider.id === model.provider)
+     if (failure !== undefined) {
+       throw new Error(`the model catalog for provider '${model.provider}' could not be read: ${failure.message}`)
+@@ -4607,7 +4630,7 @@ export default class AgentTeam extends TypertRemoteService {
+     // The preset's own surface, not the Member's restricted view: a Host switch
+     // may withdraw `team_worker` from the Member without the preset losing it.
+     const presetScope = scope === undefined ? undefined : scopeParentOf(scope)
+-    const available = new Set(this.ctx.tools.schemas(presetScope ?? scope).map(tool => tool.name))
++    const available = new Set(this.ctx.tools.getAll(presetScope ?? scope).map(tool => tool.name))
+     const missing = AGENT_TEAM_TOOL_NAMES.filter(name => !available.has(name))
+     if (missing.length > 0) throw new Error(`team-enabled preset is missing tools: ${missing.join(', ')}`)
+   }
+@@ -7106,6 +7129,11 @@ export default class AgentTeam extends TypertRemoteService {
+       effect()
+     } catch (error) {
+       if (error instanceof AgentTeamInvariantError) throw error
++      // Cordis aggregates listener failures even when only one listener rejected.
++      if (error instanceof AggregateError) {
++        const violation = error.errors.find(cause => cause instanceof AgentTeamInvariantError)
++        if (violation !== undefined) throw violation
++      }
+       this.ctx.logger.warn(`agent-team: post-commit ${label} failed: ${errorMessage(error)}`)
+     }
+   }
+diff --git a/packages/agent-team/src/manager-tool-policy.ts b/packages/agent-team/src/manager-tool-policy.ts
+index 08683c7..8276653 100644
+--- a/packages/agent-team/src/manager-tool-policy.ts
++++ b/packages/agent-team/src/manager-tool-policy.ts
+@@ -2,7 +2,7 @@
+  * Manager-only tool policy. Unlike Member policy, this path has no Member id,
+  * ledger lookup, profile grants, Worker switch, Member context, or rollover
+  * authority. It captures the isolated preset's definitions and admits only
+- * those exact definitions (plus the shared `working_directory`) while the
++ * those exact definitions while the
+  * execution belongs to the exact current manager Agent.
+  * @module @contexera/dsh-agent-team/manager-tool-policy
+  */
+@@ -10,8 +10,8 @@
+ import type { Context } from '@deepseek-ai/cordis'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+-import { scopeOf, scopeParentOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
+-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
++import { scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
++import { presetDefinitions } from './preset-tools.ts'
+ import type { SessionId } from '@deepseek-ai/dsh-session'
+ 
+ /** Team tools declared only by the manager preset; they are never Member grant candidates. */
+@@ -57,7 +57,7 @@ export interface ManagerToolPolicy {
+ 
+ /**
+  * Install the manager restriction and guard on one Agent scope. Names the
+- * preset contributes at its ancestor scope, plus `working_directory`, become
++ * preset contributes at its ancestor scope become
+  * the inherited allowance. Other definitions are denied, including tools
+  * registered later in the Agent's own scope.
+  */
+@@ -70,7 +70,7 @@ export function installManagerToolPolicy(
+   if (scope === undefined) throw new Error('Manager tool policy requires a scoped Agent context')
+   const presetScope = scopeParentOf(scope)
+   if (presetScope === undefined) throw new Error('Manager tool policy requires a mounted preset scope')
+-  const inherited = capturePresetDefinitions(deps.ctx, presetScope)
++  const inherited = presetDefinitions(deps.ctx, presetScope)
+ 
+   const authorize = (subject: Agent): boolean => {
+     if (subject !== agent || !deps.isCurrentAgent(agent)) return false
+@@ -107,18 +107,3 @@ export function installManagerToolPolicy(
+     },
+   }
+ }
+-
+-/**
+- * Capture the preset's own tool definitions plus the shared working-directory
+- * tool. The preset scope also inherits Host globals; those are deliberately
+- * excluded and become restricted away.
+- */
+-function capturePresetDefinitions(ctx: Context, presetScope: ScopeKey): ReadonlyMap<string, ToolDefinition> {
+-  const captured = new Map<string, ToolDefinition>()
+-  for (const { name } of ctx.tools.schemas(presetScope)) {
+-    const definition = ctx.tools.get(name, presetScope)
+-    if (definition === undefined) continue
+-    if (name === 'working_directory' || definition !== ctx.tools.get(name)) captured.set(name, definition)
+-  }
+-  return captured
+-}
+diff --git a/packages/agent-team/src/member-compaction-engine.ts b/packages/agent-team/src/member-compaction-engine.ts
+index 41019e6..dccf1cd 100644
+--- a/packages/agent-team/src/member-compaction-engine.ts
++++ b/packages/agent-team/src/member-compaction-engine.ts
+@@ -1,7 +1,7 @@
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
+ import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
+-import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
++import type { CommandId } from '@deepseek-ai/dsh-commands'
+ import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
+ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
+ import { MEMBER_SUMMARY_INSTRUCTION_TOKENS } from './member-compaction.ts'
+@@ -120,9 +120,20 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
+   }
+ 
+   private attemptSummary(input: SummaryInput, agent: Agent, decision: SummaryDecision, signal?: AbortSignal) {
+-    return decision.kind === 'route'
+-      ? super.summarize(input, this.routedView(agent, decision.route), signal)
+-      : super.summarize(input, agent, signal)
++    if (decision.kind === 'committed') return super.summarize(input, agent, signal)
++    // DSH chooses the last answered route from a Session projection. Override
++    // only this call's summary policy, keeping the real Session and its history.
++    const route = decision.route
++    const policy = this.policyFor(route)
++    const config = {
++      ...this.config,
++      modelPolicies: [],
++      summarizationProvider: policy?.summarizationProvider || route.provider,
++      summarizationModel: policy?.summarizationModel || route.model,
++      maxTokens: this.summaryCap(route),
++    }
++    const engine = Object.create(this, { config: { value: config } })
++    return super.summarize.call(engine, input, agent, signal)
+   }
+ 
+   private recordFailure(agent: Agent, route: MemberSummaryRoute | undefined): void {
+@@ -138,9 +149,14 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
+     const stepRoute = { provider: step.provider, model: step.model }
+     // The shipped resolution for the committed route already reaches a global
+     // target and one configured for that route, so only a target configured for
+-    // the step's own route needs the routed view.
++    // the step's own route needs an explicit target.
+     if (this.config.summarizationProvider !== '' || this.explicitSummaryTarget(committed)) return { kind: 'committed' }
+-    if (stepRoute.provider === committed.provider && stepRoute.model === committed.model) return { kind: 'committed' }
++    // An overflow already logged the new header, but the last answered route
++    // still belongs to the previous model until this step succeeds.
++    if (stepRoute.provider === committed.provider && stepRoute.model === committed.model) {
++      const reply = agent.session.snapshotEvents().findLast(event => event.type === 'assistant/message')
++      if (reply === undefined || sameRoute(reply.data.message.source, stepRoute)) return { kind: 'committed' }
++    }
+     // A target on the step's policy outranks that route's window: the route is only
+     // its key, and the shipped switch path reaches this branch first.
+     if (this.explicitSummaryTarget(stepRoute)) return { kind: 'route', route: stepRoute }
+@@ -178,19 +194,4 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
+   private policyFor(route: MemberSummaryRoute) {
+     return this.config.modelPolicies.find(policy => policy.provider === route.provider && policy.model === route.model)
+   }
+-
+-  /** The agent the shipped summarizer reads: one route supplied, the rest forwarded, real session methods bound. */
+-  private routedView(agent: Agent, route: MemberSummaryRoute): Agent {
+-    const session = agent.session
+-    const header = session.requestHeader()
+-    const view = Object.create(agent) as Agent
+-    Object.defineProperty(view, 'session', {
+-      value: {
+-        id: session.id,
+-        requestHeader: () => (header === undefined ? undefined : { ...header, config: { ...header.config, ...route } }),
+-        toolHistory: () => session.toolHistory(),
+-      },
+-    })
+-    return view
+-  }
+ }
+diff --git a/packages/agent-team/src/member-compaction.ts b/packages/agent-team/src/member-compaction.ts
+index 6e6110f..4efeace 100644
+--- a/packages/agent-team/src/member-compaction.ts
++++ b/packages/agent-team/src/member-compaction.ts
+@@ -1,11 +1,11 @@
+ import type { Context } from '@deepseek-ai/cordis'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+-import { CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, LlmError, type LlmCallConfig, type LlmFailure, type LlmResolvedModelInfo, type Message, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
++import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, type LlmCallConfig, type LlmFailure, type LlmResolvedModelInfo, type Message, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
+ import { SessionSeq, type EpochHeader } from '@deepseek-ai/dsh-session'
+ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
+ import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
+ import type ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+-import { renderPrompt, type PromptPresentation } from '@deepseek-ai/dsh-system-prompt'
++import type { PromptAssembly, AssembleContext } from '@deepseek-ai/dsh-system-prompt'
+ import MemberCompactionEngine, { type MemberStepRoute } from './member-compaction-engine.ts'
+ 
+ export interface MemberCompactionConfig {
+@@ -72,13 +72,13 @@ function anchorHeaderOf(session: Agent['session']): EpochHeader | undefined {
+   return undefined
+ }
+ 
+-export function measureMemberInput(ctx: Context, agent: Agent, config: LlmCallConfig, pending: readonly Message[], assembly?: PromptPresentation, stepTools?: readonly ToolSchema[]): number {
++export function measureMemberInput(ctx: Context, agent: Agent, config: LlmCallConfig, pending: readonly Message[], assembly?: PromptAssembly, stepTools: readonly ToolSchema[] | undefined = assembly?.tools, retry = false): number {
+   const meter = ctx.get('tokenMeter')
+   if (meter === undefined) throw new Error('agent-team: token meter unavailable')
+   const header = agent.session.requestHeader()
+   // The header names the previous request's tools; a captured step replaces them with the set the next request will actually declare.
+-  const stepHeader: EpochHeader | undefined = header !== undefined && assembly !== undefined && stepTools !== undefined
+-    ? { ...header, tools: [...stepTools] }
++  const stepHeader: EpochHeader | undefined = assembly !== undefined && stepTools !== undefined
++    ? { ...header, config, tools: [...stepTools] }
+     : header
+   // Clamp changes spoil a header match, so price the settled request under its original header.
+   const anchor = anchorHeaderOf(agent.session)
+@@ -95,10 +95,12 @@ export function measureMemberInput(ctx: Context, agent: Agent, config: LlmCallCo
+     })
+   let inputTokens = measurement.totalTokens + pending.reduce((sum, message) => sum + meter.estimateMessage(message), 0)
+   if (assembly !== undefined) {
+-    const head = agent.session.surface.nodes[0]
+-    const event = head === undefined ? undefined : agent.session.eventAt(head)
+-    const previous = event?.type === 'system/message' ? meter.estimateMessage(event.data.message) : 0
+-    inputTokens += Math.max(0, meter.estimateMessage(createSystemMessage(renderPrompt({ ...assembly, tools: [] }))) - previous)
++    for (const { message, intent } of assembly.systemUpdates(retry)) {
++      const op = intent.surfaceOp
++      const original = typeof op === 'object' && op.op === 'replace' ? agent.session.eventAt(op.startSeq) : undefined
++      const previous = original?.type === 'system/message' ? meter.estimateMessage(original.data.message) : 0
++      inputTokens += Math.max(0, meter.estimateMessage(message) - previous)
++    }
+   }
+   return inputTokens
+ }
+@@ -199,8 +201,9 @@ export function installMemberCompaction(
+ ): void {
+   let pending: readonly Message[] = []
+   let claimed: readonly UserMessage[] = []
+-  let assembly: PromptPresentation | undefined
+-  let stepTools: readonly ToolSchema[] | undefined
++  let stepContext: AssembleContext | undefined
++  let assembly: PromptAssembly | undefined
++  let retry = false
+   let loggedClamp: OutputClamp | undefined
+   let preparedClamp: OutputClamp | undefined
+   let stepRoute: MemberStepRoute | undefined
+@@ -249,10 +252,8 @@ export function installMemberCompaction(
+       ? { ...preparedClamp, applied: actual.maxTokens } : undefined
+   })
+   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+-    assembly = await next()
+-    // Price the admitted tool set through the same schema projection as the request.
+-    stepTools = context.toolSet === undefined ? undefined : ctx.tools.schemas(context.scope, context.toolSet)
+-    return assembly
++    if (context.toolStep?.agent === agent) stepContext = context
++    return next()
+   }, { prepend: true })
+   ctx.on('agent/pre-step', async (payload, next) => {
+     // The step's route is frozen before this waterfall; a hook may only adjust
+@@ -266,6 +267,8 @@ export function installMemberCompaction(
+       throw error
+     }
+     if (decision.kind !== 'enter') bindStepRoute(undefined)
++    assembly = undefined
++    retry = false
+     pending = decision.kind === 'enter' ? decision.messages : []
+     claimed = decision.kind === 'enter' ? payload.messages : []
+     return decision
+@@ -293,7 +296,10 @@ export function installMemberCompaction(
+     const threshold = memberCompactionThreshold(settings.tokens, window)
+     // Windows smaller than the reserves stay under the Agent's upstream policy.
+     if (threshold === undefined) return request
+-    const measure = (): number => measureMemberInput(ctx, agent, request, offered, assembly, stepTools)
++    // The assembly waterfall ends before the registry computes system updates.
++    // Reuse the step's frozen declarations and compare against live history after compaction.
++    if (assembly === undefined && stepContext !== undefined) assembly = await ctx.systemPrompt.assemble(stepContext)
++    const measure = (): number => measureMemberInput(ctx, agent, request, offered, assembly, assembly?.tools, retry)
+     const measured = measure()
+     const inputTokens = measured >= threshold
+       ? await compactMemberInput({ ctx, agent, request, signal, engineFor, threshold, measure, measured }) : measured
+@@ -340,7 +346,9 @@ export function installMemberCompaction(
+     pending = []
+     claimed = []
+     try {
+-      return await prepareBudget(proposed, offered, signal)
++      const budget = await prepareBudget(proposed, offered, signal)
++      retry = true
++      return budget
+     } catch (error) {
+       // A cancel or dispose owns its own inbox semantics; never resurrect input.
+       if (!signal.aborted && !retiring() && claimedNow.length > 0) {
+diff --git a/packages/agent-team/src/member-context.ts b/packages/agent-team/src/member-context.ts
+index 1cc1359..627e370 100644
+--- a/packages/agent-team/src/member-context.ts
++++ b/packages/agent-team/src/member-context.ts
+@@ -188,7 +188,7 @@ export function renderMemberWorkspaces(workspaces: readonly { readonly workspace
+   const lines = [header, ...workspaces.map(workspace => `${workspace.workspaceId}${workspace.default ? ' (creation Workspace)' : ''}: ${workspace.path === undefined
+     ? 'Workspace path unavailable; ask @human before filesystem work.'
+     : `${JSON.stringify(workspace.path)}; instructions: ${JSON.stringify(join(workspace.path, 'AGENTS.md'))}`}`)]
+-  lines.push('Your Session lineage stays bound to your creation Workspace; Team write permissions come from your Workspace participation, and your working directory follows working_directory({cd: <path>}).')
++  lines.push('Your Session lineage stays bound to your creation Workspace; Team write permissions come from your Workspace participation, and your working directory follows team_switch_workspace({workspace: <id>}).')
+   if (workspaces.length > 1) {
+     lines.push('Work where the work is: relative paths, glob and grep, and instruction and skill discovery resolve from the current directory, so editing another checkout through absolute paths leaves its instructions unloaded.')
+     lines.push('Pass workspace explicitly to team_view, team_thread, team_attention, team_message, team_dm and team_task. team_inbox is the cross-Workspace triage entry point.')
+diff --git a/packages/agent-team/src/member-tool-policy.ts b/packages/agent-team/src/member-tool-policy.ts
+index e5b63af..a5a8093 100644
+--- a/packages/agent-team/src/member-tool-policy.ts
++++ b/packages/agent-team/src/member-tool-policy.ts
+@@ -1,8 +1,9 @@
++import { presetDefinitions } from './preset-tools.ts'
+ import { isDeepStrictEqual } from 'node:util'
+ import type { Context } from '@deepseek-ai/cordis'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import { scopeOf, scopeParentOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
+-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
++import type { ToolDefinition, ToolStep } from '@deepseek-ai/dsh-tools'
+ import type {
+   AgentTeamAgentMember,
+   AgentTeamCapabilityWarning,
+@@ -27,6 +28,7 @@ export const AGENT_TEAM_TOOL_NAMES = Object.freeze([
+   'team_subscription',
+   'team_reminder',
+   'team_worker',
++  'team_switch_workspace',
+ ] as const)
+ 
+ /** The DSH tool names that hand a Member an arbitrary shell on the Host. */
+@@ -46,7 +48,7 @@ interface MemberToolPolicySnapshot {
+ type MemberToolPolicyReader = () => MemberToolPolicySnapshot
+ 
+ /** Team-owned tools and the shared directory control are never extra grants. */
+-const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set([...AGENT_TEAM_TOOL_NAMES, ...MANAGER_TOOL_NAMES, 'working_directory'])
++const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set([...AGENT_TEAM_TOOL_NAMES, ...MANAGER_TOOL_NAMES, 'working_directory', 'run_code'])
+ 
+ /** DSH's tree-local task board overlaps Team's ledger-owned Tasks and is not a Member grant surface. */
+ const DSH_TASK_BOARD_TOOL_NAMES: ReadonlySet<string> = new Set([
+@@ -120,7 +122,7 @@ export class MemberToolPolicy {
+     const state = this.members.get(memberId)
+     const grants = state?.turnGrants
+     const bindings = state?.bindings
+-    return this.deps.ctx.tools.schemas(scope)
++    return this.deps.ctx.tools.getAll(scope)
+       .map(tool => tool.name)
+       .filter(name => {
+         if (grants?.has(name) && !isReservedToolName(name)) return false
+@@ -279,12 +281,10 @@ export class MemberToolPolicy {
+     const baseline = [...new Set([
+       ...(configured ?? known).filter(name => knownSet.has(name) && (workerEnabled || name !== WORKER_TOOL_NAME)),
+       ...AGENT_TEAM_TOOL_NAMES.filter(name => workerEnabled || name !== WORKER_TOOL_NAME),
+-      // An allow-list narrows capability, not the checkout the Member works in, so `working_directory` survives like the Team tools.
+-      ...knownSet.has('working_directory') ? ['working_directory'] : [],
+     ])]
+     const inherited = this.inheritedToolNames(agentCtx)
+     const grantNames = sanitizeExtraToolGrants(grants)
+-      .filter(name => !isReservedToolName(name))
++      .filter(isExtraToolGrantCandidate)
+     const desired = [...new Set([
+       ...baseline,
+       ...grantNames.filter(name => inherited.has(name)),
+@@ -349,7 +349,7 @@ export class MemberToolPolicy {
+     const scope = scopeOf(agentCtx)
+     const presetScope = scope === undefined ? undefined : scopeParentOf(scope)
+     if (presetScope === undefined) throw new Error('Member tool policy requires a mounted preset scope')
+-    return new Set(this.deps.ctx.tools.schemas(presetScope).map(tool => tool.name))
++    return new Set(this.deps.ctx.tools.getAll(presetScope).map(tool => tool.name))
+   }
+ 
+   private mountMemberToolBindings(agentCtx: Context, memberId: AgentTeamMemberId): ReadonlyMap<string, ToolDefinition> {
+@@ -357,26 +357,34 @@ export class MemberToolPolicy {
+     if (scope === undefined) throw new Error('Member tool policy requires a mounted Agent scope')
+     const presetScope = scopeParentOf(scope)
+     if (presetScope === undefined) throw new Error('Member tool policy requires a mounted preset scope')
+-    const tools = this.deps.ctx.tools
+-    const bindings = new Map<string, ToolDefinition>()
+-    for (const { name } of tools.schemas(presetScope)) {
+-      const definition = tools.get(name, presetScope)
+-      // The preset view also inherits Host tools. Only its own definitions and
+-      // the explicitly shared directory tool belong to the Member's baseline.
+-      if (definition !== undefined && (name === 'working_directory' || definition !== tools.get(name))) {
+-        bindings.set(name, definition)
+-      }
+-    }
++    const bindings = presetDefinitions(this.deps.ctx, presetScope)
+     this.stateFor(memberId).bindings = bindings
++    // DSH pins definition identity. Removing and re-registering the very
++    // same object must still retire its declaration for the current step.
++    let current: ToolStep | undefined
++    const withdrawn = new Set<string>()
++    agentCtx.on('system-prompt/assemble', (_presentation, context, next) => {
++      if (context.toolStep?.agent === scope && current !== context.toolStep) {
++        current = context.toolStep
++        withdrawn.clear()
++      }
++      return next()
++    })
++    agentCtx.on('tools/change', () => {
++      if (current === undefined) return
++      const grants = this.members.get(memberId)?.turnGrants
++      if (!grants?.size) return
++      for (const entry of current.declarations) {
++        if (grants.has(entry.name) && this.deps.ctx.tools.get(entry.name, scope) !== entry) withdrawn.add(entry.name)
++      }
++    })
+     agentCtx.tools.guard(execution => {
+       if (execution.agent !== scope) return undefined
+       const name = execution.name
+       const grants = this.members.get(memberId)?.turnGrants
+       if (grants?.has(name) && !isReservedToolName(name)) {
+-        // Grant execution follows exactly the registration DSH admitted for this
+-        // Member and step. It never compares definition identity or infers origin.
+-        if (execution.toolSet === undefined) return `Tool "${name}" requires step admission for this Team Member`
+-        return execution.toolSet.view(scope).get(name) === undefined
++        if (execution.toolStep?.agent !== scope) return `Tool "${name}" requires step admission for this Team Member`
++        return (execution.toolStep === current && withdrawn.has(name)) || execution.definition === undefined || !execution.toolStep.declares(execution.definition)
+           ? `Tool "${name}" is not admitted for this Team Member`
+           : undefined
+       }
+diff --git a/packages/agent-team/src/preset-tools.ts b/packages/agent-team/src/preset-tools.ts
+new file mode 100644
+index 0000000..b9e7312
+--- /dev/null
++++ b/packages/agent-team/src/preset-tools.ts
+@@ -0,0 +1,26 @@
++import type { Context } from '@deepseek-ai/cordis'
++import { createScope, type ScopeKey } from '@deepseek-ai/dsh-scope'
++import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
++import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
++
++const views = new WeakMap<Context, NativeToolRegistry>()
++
++/** The Host's PTC entry hides the individual registrations even before a Member exists. */
++export function teamRegistrations(ctx: Context): NativeToolRegistry {
++  let view = views.get(ctx)
++  if (view === undefined) {
++    view = new NativeToolRegistry()
++    const tools = createScope(ctx, {}).ctx.get('tools')
++    if (tools === undefined) throw new Error('Team tool registry is unavailable')
++    tools.setRoot(view)
++    views.set(ctx, view)
++  }
++  return view
++}
++
++export function presetDefinitions(ctx: Context, scope: ScopeKey): ReadonlyMap<string, ToolDefinition> {
++  const view = teamRegistrations(ctx)
++  return new Map(view.getAll(scope)
++    .filter(tool => tool !== view.get(tool.name))
++    .map(tool => [tool.name, tool]))
++}
+diff --git a/packages/agent-team/src/types/entities.ts b/packages/agent-team/src/types/entities.ts
+index 2a5992a..2ae7b4f 100644
+--- a/packages/agent-team/src/types/entities.ts
++++ b/packages/agent-team/src/types/entities.ts
+@@ -71,7 +71,7 @@ export interface AgentTeamModelSelection {
+ 
+ /** Durable capability intent of one Member, carried on the Member entity through every lifecycle operation. Names are not validated against known tools at commit time, so a Harness upgrade renaming tools cannot make an old ledger unreplayable; divergence surfaces at activation as runtime-derived warnings, never persisted. */
+ export interface AgentTeamMemberCapabilities {
+-  /** Absent = the Member sees all standard tools; present = the activation allow-list (unknown names drop with a warning; the Host always unions the Team tools and `working_directory` over it). */
++  /** Absent = the Member sees all standard tools; present = the activation allow-list (unknown names drop with a warning; the Host always unions the Team tools over it). */
+   readonly tools?: { readonly allow?: readonly string[] } | undefined
+   /** Absent = auto-load every skill in the Member's private skills directory; present = only the listed names. */
+   readonly skills?: { readonly allow?: readonly string[] } | undefined
+diff --git a/packages/agent-team/src/types/manager-requests.ts b/packages/agent-team/src/types/manager-requests.ts
+index 09e2036..c03876f 100644
+--- a/packages/agent-team/src/types/manager-requests.ts
++++ b/packages/agent-team/src/types/manager-requests.ts
+@@ -1,5 +1,5 @@
+ /** Remote contracts of the Manager surface: its Session, overview, evidence and Manager-mediated writes. */
+-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller'
++import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
+ import type { SessionId } from "@deepseek-ai/dsh-session"
+ import type { SessionLocation } from "@deepseek-ai/dsh-session-persistence"
+ import type { WorkspaceId } from "@deepseek-ai/dsh-workspace"
+@@ -184,7 +184,7 @@ export interface AgentTeamManagerOverview {
+ }
+ 
+ /**
+- * The model routes a Member may run, in the Session controller's own catalog
++ * The model routes a Member may run, in the model controller's own catalog
+  * shape. Reusing that type rather than mirroring it is what keeps this list
+  * identical to the Web member editor by construction: one provider grouping,
+  * one reasoning-effort list, one isolated-failure channel.
+@@ -261,7 +261,7 @@ export interface AgentTeamManagerMemberCreateRequest {
+   readonly handle: string
+   /** The Member's global standing; the manager layer refuses an empty one. */
+   readonly description: string
+-  /** Creation always names a route, validated against the Session controller's model catalog. */
++  /** Creation always names a route, validated against the model controller's model catalog. */
+   readonly model: AgentTeamModelSelection
+   readonly capabilities?: AgentTeamMemberCapabilities
+ }
+@@ -357,7 +357,7 @@ export interface AgentTeamManagerMemberUpdateRequest {
+   readonly memberRef: AgentTeamMemberId
+   /** The new global standing; absent keeps it, and an explicit blank is refused. */
+   readonly description?: string
+-  /** A replacement route, validated against the Session controller's catalog while the request is new; absent keeps the stored one. */
++  /** A replacement route, validated against the model controller's catalog while the request is new; absent keeps the stored one. */
+   readonly model?: AgentTeamModelSelection
+   /** A replacement capability intent; absent keeps the stored override, and `null` clears it back to the full surface. */
+   readonly capabilities?: AgentTeamMemberCapabilities | null
+diff --git a/packages/agent-team/src/webhook.ts b/packages/agent-team/src/webhook.ts
+index 52f45e4..4b049b9 100644
+--- a/packages/agent-team/src/webhook.ts
++++ b/packages/agent-team/src/webhook.ts
+@@ -26,6 +26,8 @@ export const apply = (ctx: Context): void => {
+   ctx.effect(() => ctx.webServer.register({
+     kind: 'prefix',
+     path: ROUTE_PATH,
++    // Provider callbacks carry the subscription token and never a browser Peer.
++    auth: 'anonymous',
+     handler: (req, res) => handleWebhookRequest(ctx, req, res),
+   }), 'agent-team.webhook.route')
+ }
+diff --git a/packages/agent-team/tests/agent-team-attention.spec.ts b/packages/agent-team/tests/agent-team-attention.spec.ts
+index 22f2e61..11eca02 100644
+--- a/packages/agent-team/tests/agent-team-attention.spec.ts
++++ b/packages/agent-team/tests/agent-team-attention.spec.ts
+@@ -1739,7 +1739,9 @@ describe('AgentTeam durable Thread Attention ledger', () => {
+     test.ctx.emit('agent-team/committed', { receipt })
+     await new Promise(resolve => setImmediate(resolve))
+     expect(logError).toHaveBeenCalledWith(expect.stringContaining('diverged'))
+-    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(/invariant violated/)
++    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(expect.objectContaining({
++      errors: expect.arrayContaining([expect.any(agentTeamInvariant.AgentTeamInvariantError)]),
++    }))
+     logError.mockRestore()
+   })
+ 
+@@ -1897,7 +1899,9 @@ describe('AgentTeam durable Thread Attention ledger', () => {
+     await table.put(id, { ...(operation as AgentTeamOperation), sequence: 2 })
+     test.ctx.emit('agent-team/committed', { receipt })
+     await settle()
+-    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(/invariant violated/)
++    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(expect.objectContaining({
++      errors: expect.arrayContaining([expect.any(agentTeamInvariant.AgentTeamInvariantError)]),
++    }))
+     await table.put(id, operation)
+     // Whatever the commit above did, the next replay reads the repaired ledger.
+     try { test.ctx.emit('agent-team/committed', { receipt }) } catch { /* still latched */ }
+diff --git a/packages/agent-team/tests/helpers/host-harness.ts b/packages/agent-team/tests/helpers/host-harness.ts
+index cbef29e..0ac6228 100644
+--- a/packages/agent-team/tests/helpers/host-harness.ts
++++ b/packages/agent-team/tests/helpers/host-harness.ts
+@@ -1,3 +1,4 @@
++import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+ /**
+  * Shared boot helpers for the Host ledger specs.
+  *
+@@ -130,7 +131,9 @@ export async function harness(
+     ctx.provide('agents', { create: async () => { throw new Error('unused') }, resume: async () => { throw new Error('unused') } })
+     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
+     ctx.provide('agentPresets', { mount: async () => { throw new Error('unused') } })
+-    ctx.provide('tools', { schemas: () => [] })
++    ctx.provide('tools', { getAll: () => [] })
++    ctx.provide('sessions', { messageProjections: [] })
++    await ctx.plugin(MemorySessionDataService)
+     ctx.provide('sessionPersistence', { list: async () => [] })
+     provideQuietTokenMeter(ctx)
+     await ctx.plugin(SessionProjectionRegistry)
+@@ -192,7 +195,9 @@ export async function sqliteHarness(path: string, options?: HostHarnessOptions):
+     ctx.provide('agents', { create: async () => { throw new Error('unused') }, resume: async () => { throw new Error('unused') } })
+     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
+     ctx.provide('agentPresets', { mount: async () => { throw new Error('unused') } })
+-    ctx.provide('tools', { schemas: () => [] })
++    ctx.provide('tools', { getAll: () => [] })
++    ctx.provide('sessions', { messageProjections: [] })
++    await ctx.plugin(MemorySessionDataService)
+     ctx.provide('sessionPersistence', { list: async () => [] })
+     provideQuietTokenMeter(ctx)
+     await ctx.plugin(SessionProjectionRegistry)
+diff --git a/packages/agent-team/tests/helpers/member-harness.ts b/packages/agent-team/tests/helpers/member-harness.ts
+index 57c9162..e41e7f4 100644
+--- a/packages/agent-team/tests/helpers/member-harness.ts
++++ b/packages/agent-team/tests/helpers/member-harness.ts
+@@ -30,7 +30,9 @@ import AgentPresetPlugin from '@deepseek-ai/dsh-agent-preset'
+ import AgentPresetRegistry, { type AgentPreset, type PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+ import LlmRuntime, { LlmError, ToolCallId, createToolResultMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
+ import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
+-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
++import SessionStore from '@deepseek-ai/dsh-session-store'
++import PersistedData from '@deepseek-ai/dsh-session-data-persisted'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+ import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
+ import SessionTitle from '@deepseek-ai/dsh-session-title'
+@@ -41,7 +43,7 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
+ import { AgentTeamLedger } from '../../src/ledger.ts'
+ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+ import ToolRuntime from '@deepseek-ai/dsh-tools'
+-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
++import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
+ import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import AgentTeam, { AGENT_TEAM_HUMAN_MEMBER_ID, AGENT_TEAM_TOOL_NAMES, teamPresetScopeMismatchMessage } from '../../src/index.ts'
+ import { AGENT_TEAM_PLUGIN_ID } from '../../src/context-source.ts'
+@@ -364,6 +366,7 @@ export async function realHarness(
+       // The shipped `team-member` tools row, verbatim: the exact Member surface.
+       // `team_worker` stays declared and is withdrawn by the Host Worker switch,
+       // exactly as in production.
++      { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' },
+       { id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: MEMBER_TEAM_TOOLS } },
+       ...options?.memberShellTool ? [{ id: 'shell-tool', name: pathToFileURL(shellToolStub).href }] : [],
+       ...options?.memberReadTool !== undefined ? [{ id: 'read-tool', name: pathToFileURL(readToolStub).href }] : [],
+@@ -381,6 +384,7 @@ export async function realHarness(
+       // The shipped `team-manager` tools row, verbatim: the real tools plugin
+       // narrowed to the manager's own tools. The manager's surface under test is
+       // therefore the shipped one, not a stub.
++      { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' },
+       { id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: MANAGER_TEAM_TOOLS } },
+       TEAM_SKILLS_PRESET_ROW,
+       { id: 'compaction', name: 'cordis:group', group: true, isolate: { compaction: true }, config: [
+@@ -399,6 +403,7 @@ export async function realHarness(
+     provideWorkingDirectoryFixture(ctx)
+     await ctx.plugin(LlmRuntime)
+     ctx.llm.registerAdapter(['mock'], adapter)
++    await ctx.plugin(PersistedData)
+     await ctx.plugin(SessionStore)
+     await ctx.plugin(SessionProjectionRegistry)
+     await ctx.plugin(SystemPrompt)
+@@ -410,7 +415,7 @@ export async function realHarness(
+     // 0.2.2 moved tool execution behind a selected executor plugin, so a composition that runs tools must name one.
+     await ctx.plugin(NativeToolExecutor)
+     await ctx.plugin(AgentRegistry)
+-    await ctx.plugin(AgentLoop, { agents: [] })
++    await ctx.plugin(AgentLoop)
+     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
+     const pressureState = { usageTokens: 0, bySession: new Map<string, number>(), failFor: new Set<string>() }
+     ctx.provide('tokenMeter', { estimateMessage: () => 0, measure: (session: { id: string }): { totalTokens: number; nodes: { seq: number; tokens: number }[] } => {
+diff --git a/packages/agent-team/tests/helpers/team-host-fixture.ts b/packages/agent-team/tests/helpers/team-host-fixture.ts
+index c23458a..6bcfc05 100644
+--- a/packages/agent-team/tests/helpers/team-host-fixture.ts
++++ b/packages/agent-team/tests/helpers/team-host-fixture.ts
+@@ -12,7 +12,8 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+ import AgentPreset from '@deepseek-ai/dsh-agent-preset'
+ import AgentPresetRegistry, { type PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+ import LlmRuntime from '@deepseek-ai/dsh-llm'
+-import SessionStore from '@deepseek-ai/dsh-session'
++import SessionStore from '@deepseek-ai/dsh-session-store'
++import PersistedData from '@deepseek-ai/dsh-session-data-persisted'
+ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+ import FsLocal from '@deepseek-ai/dsh-fs-local'
+ import Storage from '@deepseek-ai/dsh-storage'
+@@ -20,9 +21,8 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
+ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ import ToolRuntime from '@deepseek-ai/dsh-tools'
+-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+-import * as PtcToolExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
+-import * as ToolWorkingDirectory from '@deepseek-ai/dsh-tool-working-directory'
++import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
++import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
+ import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+ import SkillRegistry from '@deepseek-ai/dsh-skill'
+ import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+@@ -128,7 +128,7 @@ export interface TeamMemberHost {
+ /**
+  * How the boot supplies `workingDirectory`. Every Member surface injects it;
+  * the stub answers without touching disk, while `real` mounts the shipped
+- * owner and `working_directory` tool so a test can enter a directory and read
++ * owner so a test can enter a directory and read
+  * the Session back through the same service a deployment uses.
+  */
+ export type WorkingDirectorySeat = 'stub' | 'real'
+@@ -212,21 +212,17 @@ export async function mountTeamMemberHost(options: TeamMemberHostOptions): Promi
+       provideWorkingDirectoryFixture(ctx)
+     }
+     await ctx.plugin(LlmRuntime)
++    await ctx.plugin(PersistedData)
+     await ctx.plugin(SessionStore)
+     // The registry injects 'sessionProjections'; the roster stays PENDING without it.
+     await ctx.plugin(SessionProjectionRegistry)
+     await ctx.plugin(SystemPrompt)
+     await ctx.plugin(ToolRuntime)
+-    // 0.2.2 moved tool execution behind a selected executor plugin, so a composition that runs tools must name one.
+-    if (options.toolExecutor === 'ptc') await ctx.plugin(PtcToolExecutor)
+-    else await ctx.plugin(NativeToolExecutor)
+-    // The Harness mounts `working_directory` globally in every shipped profile,
+-    // outside any preset; this boot composes no bundle, so it mounts the tool
+-    // itself where a test needs the allow-list union to have something real.
+-    if (options.workingDirectory === 'real') await ctx.plugin(ToolWorkingDirectory)
++    if (options.toolExecutor === 'ptc') new PtcToolRegistry(ctx, { name: 'run_code' }).mountRoot()
++    else await ctx.plugin(NativeToolRegistry)
+     await ctx.plugin(SkillRegistry)
+     await ctx.plugin(AgentRegistry)
+-    await ctx.plugin(AgentLoop, { agents: [] })
++    await ctx.plugin(AgentLoop)
+     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
+     options.prepare?.(ctx)
+     await ctx.plugin(JsonlSessionPersistence, { root: persistence })
+@@ -235,7 +231,7 @@ export async function mountTeamMemberHost(options: TeamMemberHostOptions): Promi
+       ctx = ctx.isolate('agentPresets')
+     }
+     await ctx.plugin(AgentPresetRegistry, { default: 'team-member' })
+-    await ctx.plugin(AgentPreset, { id: 'team-member', plugins: options.presetPlugins })
++    await ctx.plugin(AgentPreset, { id: 'team-member', plugins: [{ id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' }, ...options.presetPlugins] })
+     await ctx.plugin(Storage)
+     ctx.storage.backend.register('memory', new MemoryStorageBackend())
+     facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
+@@ -243,7 +239,10 @@ export async function mountTeamMemberHost(options: TeamMemberHostOptions): Promi
+     ctx.provide('storageDomain', facility)
+     const workspaceId = WorkspaceId('workspace:fixture')
+     ctx.provide('workspaceRegistry', {
+-      get: (id: WorkspaceId) => id === workspaceId ? { id, path: checkout, attachSession: async () => {} } : undefined,
++      get: (id: WorkspaceId) => {
++        const path = id === workspaceId ? checkout : otherCheckouts.find((_, i) => id === WorkspaceId(`workspace:other-${i + 1}`))
++        return path === undefined ? undefined : { id, path, attachSession: async () => {} }
++      },
+       list: () => [],
+       archiveSession: async () => {},
+     })
+diff --git a/packages/agent-team/tests/helpers/worker-engines-fixture.ts b/packages/agent-team/tests/helpers/worker-engines-fixture.ts
+index d8f230e..7edc9c0 100644
+--- a/packages/agent-team/tests/helpers/worker-engines-fixture.ts
++++ b/packages/agent-team/tests/helpers/worker-engines-fixture.ts
+@@ -1,7 +1,8 @@
++import { testSession } from '../../../../scripts/test-session.ts'
+ import type { Context } from '@deepseek-ai/cordis'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import type { UserMessage } from '@deepseek-ai/dsh-llm'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import type { SubagentActivation, SubagentResult, SubagentRuntime } from '@deepseek-ai/dsh-subagent'
+ import type AgentTeam from '../../src/index.ts'
+ import * as agentTeamInvariant from '../../src/invariant.ts'
+@@ -208,7 +209,7 @@ export async function addWorkerMember(
+   const agent = {
+     id: SessionId(`session:${memberId}`),
+     ctx: host.ctx,
+-    session: Session.create(SessionId(`session:${memberId}`)),
++    session: testSession(SessionId(`session:${memberId}`)),
+     status: 'idle',
+     inbox: { nextTurn: [], nextStep: [], remove: () => {} },
+     steer: wake,
+diff --git a/packages/agent-team/tests/loader-composition.spec.ts b/packages/agent-team/tests/loader-composition.spec.ts
+index b318833..22e2f5e 100644
+--- a/packages/agent-team/tests/loader-composition.spec.ts
++++ b/packages/agent-team/tests/loader-composition.spec.ts
+@@ -17,6 +17,7 @@ import { MemoryMediaPool, MemoryStorageBackend } from './helpers/memory-backend.
+ import { provideQuietTokenMeter } from './helpers/team-host-fixture.ts'
+ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import type { AgentTeamRequestId } from '../src/types.ts'
++import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ 
+ const roots: string[] = []
+@@ -110,6 +111,7 @@ async function load(pool: MemoryMediaPool, adapter?: LlmAdapter | null): Promise
+     await ctx.plugin(LlmRuntime)
+     if (adapter !== undefined) ctx.llm.registerAdapter(['mock'], adapter)
+   }
++  await ctx.plugin(MemorySessionDataService)
+   await ctx.plugin(SessionProjectionRegistry)
+   await ctx.plugin(Loader)
+   ctx.loader.builtins.include = Include
+diff --git a/packages/agent-team/tests/manager-member-adjust.spec.ts b/packages/agent-team/tests/manager-member-adjust.spec.ts
+index 6cb42cd..2fef452 100644
+--- a/packages/agent-team/tests/manager-member-adjust.spec.ts
++++ b/packages/agent-team/tests/manager-member-adjust.spec.ts
+@@ -24,8 +24,8 @@ const CATALOG_MODELS = ['mock', 'first', 'second', 'patched', 'moved', 'repaired
+ 
+ /** The one catalog the manager's writes are validated against, with a provider whose lookup failed. */
+ function provideModelCatalog(ctx: Context): void {
+-  ctx.provide('sessionController', {
+-    modelCatalog: async () => ({
++  ctx.provide('modelController', {
++    catalog: async () => ({
+       default: { provider: 'mock', model: 'mock' },
+       routableProviders: ['mock'],
+       groups: [{
+@@ -137,8 +137,8 @@ describe('Team manager Member adjustment', () => {
+   it('answers the original receipt when the model catalog moved after the commit', async () => {
+     const { ctx, workspaceId } = await realHarness()
+     let catalogReadable = true
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => {
++    ctx.provide('modelController', {
++      catalog: async () => {
+         if (!catalogReadable) throw new Error('catalog lookup failed')
+         return {
+           default: { provider: 'mock', model: 'mock' },
+@@ -682,7 +682,7 @@ describe('Team manager Member adjustment', () => {
+       if (refused.isError) expect(refused.error.message, name).toContain('team manager tool requires the live Team manager Session')
+     }
+     const memberAgent = ctx.agents.get(memberOf(ctx, workspaceId, memberRef)!.member.sessionId)!
+-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
++    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
+     for (const absent of ['member_update', 'member_state', 'member_workspace']) expect(memberTools).not.toContain(absent)
+   })
+ })
+diff --git a/packages/agent-team/tests/manager-project-adjust.spec.ts b/packages/agent-team/tests/manager-project-adjust.spec.ts
+index a8b9811..e8267e6 100644
+--- a/packages/agent-team/tests/manager-project-adjust.spec.ts
++++ b/packages/agent-team/tests/manager-project-adjust.spec.ts
+@@ -53,8 +53,8 @@ async function openManager(ctx: Context): Promise<Agent> {
+ 
+ /** The one catalog the manager's Member writes are validated against. */
+ function provideModelCatalog(ctx: Context): void {
+-  ctx.provide('sessionController', {
+-    modelCatalog: async () => ({
++  ctx.provide('modelController', {
++    catalog: async () => ({
+       default: { provider: 'mock', model: 'mock' },
+       routableProviders: ['mock'],
+       groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock' }] }],
+@@ -610,7 +610,7 @@ describe('Team manager Project adjustment', () => {
+       if (refused.isError) expect(refused.error.message, name).toContain('team manager tool requires the live Team manager Session')
+     }
+     const memberAgent = ctx.agents.get(ctx.agentTeam.membersForClient({ workspaceId }).find(entry => entry.member.memberId === memberRef)!.member.sessionId)!
+-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
++    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
+     for (const absent of ['project_update', 'project_owner']) expect(memberTools).not.toContain(absent)
+   })
+ })
+diff --git a/packages/agent-team/tests/manager-reads.spec.ts b/packages/agent-team/tests/manager-reads.spec.ts
+index 9d16c1d..72da038 100644
+--- a/packages/agent-team/tests/manager-reads.spec.ts
++++ b/packages/agent-team/tests/manager-reads.spec.ts
+@@ -333,11 +333,11 @@ describe('Team manager read-only Team surface', () => {
+     expect(renderText(teamTools().get('team_overview')!, {}, cut)).toContain('Truncated: Workspaces, Projects, Members')
+   })
+ 
+-  it('reads the model catalog from the Session controller and never offers the manager preset', async () => {
++  it('reads the model catalog from the model controller and never offers the manager preset', async () => {
+     const { ctx } = await realHarness()
+     const manager = await openManager(ctx)
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => ({
++    ctx.provide('modelController', {
++      catalog: async () => ({
+         default: { provider: 'mock', model: 'mock' },
+         routableProviders: ['mock'],
+         groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
+@@ -356,8 +356,8 @@ describe('Team manager read-only Team surface', () => {
+ 
+   it('executes both read tools through the manager Session and refuses them for any other Session', async () => {
+     const { ctx, workspaceId, checkout } = await realHarness()
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => ({
++    ctx.provide('modelController', {
++      catalog: async () => ({
+         default: { provider: 'mock', model: 'mock' },
+         routableProviders: ['mock'],
+         groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
+@@ -416,7 +416,7 @@ describe('Team manager read-only Team surface', () => {
+       presetId: 'team-member', projectRefs: [project.project.projectRef], model: { provider: 'mock', model: 'mock' },
+     })
+     const memberAgent = ctx.agents.get(member.status.member.sessionId)!
+-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
++    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
+     for (const absent of ['team_overview', 'team_models', 'member_create', 'project_create', 'project_owner']) {
+       expect(memberTools).not.toContain(absent)
+     }
+diff --git a/packages/agent-team/tests/manager-session.spec.ts b/packages/agent-team/tests/manager-session.spec.ts
+index f9229ec..a0a05c7 100644
+--- a/packages/agent-team/tests/manager-session.spec.ts
++++ b/packages/agent-team/tests/manager-session.spec.ts
+@@ -74,7 +74,7 @@ function managerAgents(ctx: Context): Agent[] {
+ }
+ 
+ function toolNames(ctx: Context, agent: Agent): readonly string[] {
+-  return ctx.tools.schemas(agent as never).map(schema => schema.name).sort()
++  return ctx.tools.getAll(agent as never).map(schema => schema.name).sort()
+ }
+ 
+ async function execute(ctx: Context, agent: Agent, name: string, callId: string) {
+@@ -779,7 +779,7 @@ describe('Team manager Session Host runtime', () => {
+     await runtime.dispose()
+   })
+ 
+-  it('mounts only the manager surface: preset tools and working_directory execute, foreign and late tools do not', async () => {
++  it('mounts only the manager surface: only preset tools execute, foreign and late tools do not', async () => {
+     const { ctx, workspaceId, checkout, root } = await realHarness()
+     const disposeWorking = ctx.tools.register(defineContentToolFixture({
+       name: 'working_directory', description: 'directory fixture', parameters: {},
+@@ -811,13 +811,13 @@ describe('Team manager Session Host runtime', () => {
+     // read-only tools plus the seven manager write tools, and no tool from the
+     // Member preset — because the model's visible list is read from this
+     // scope's own schemas.
+-    expect(toolNames(ctx, agent)).toEqual(['manager_fixture', 'working_directory', 'late_manager_tool', 'skill', 'team_overview', 'team_models',
++    expect(toolNames(ctx, agent)).toEqual(['manager_fixture', 'late_manager_tool', 'skill', 'team_overview', 'team_models',
+       'member_create', 'project_create', 'project_owner', 'project_update', 'member_update', 'member_state', 'member_workspace'].sort())
+     expect(toolNames(ctx, agent)).not.toContain('foreign_global')
+-    for (const writeTool of ['team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker']) {
++    for (const writeTool of ['team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker', 'team_switch_workspace']) {
+       expect(toolNames(ctx, agent)).not.toContain(writeTool)
+     }
+-    expect(await execute(ctx, agent, 'working_directory', 'manager-working-directory')).toMatchObject({ isError: false })
++    expect(await execute(ctx, agent, 'working_directory', 'manager-working-directory')).toMatchObject({ isError: true })
+     let nested: Awaited<ReturnType<typeof executeToolFixture>> | undefined
+     const nestedHook = ctx.on('tools/pre-execute', async (execution, next) => {
+       if (execution.agent === agent && execution.name === 'manager_fixture' && nested === undefined) {
+@@ -827,7 +827,7 @@ describe('Team manager Session Host runtime', () => {
+           name: 'late_manager_tool',
+           callId: ToolCallId('manager-late-nested'),
+           arguments: {},
+-          parent: execution.token,
++          parent: { token: execution.token, host: execution.host },
+         })
+       }
+       return next()
+diff --git a/packages/agent-team/tests/manager-storage-failure.spec.ts b/packages/agent-team/tests/manager-storage-failure.spec.ts
+index c404de5..7e2eca5 100644
+--- a/packages/agent-team/tests/manager-storage-failure.spec.ts
++++ b/packages/agent-team/tests/manager-storage-failure.spec.ts
+@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
+ import Storage from '@deepseek-ai/dsh-storage'
+ import { DomainFacility, type Domain, type DomainSpec } from '@deepseek-ai/dsh-storage-domain'
+ import { SessionId } from '@deepseek-ai/dsh-session'
++import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import AgentTeam from '../src/index.ts'
+@@ -64,8 +65,10 @@ async function boot(failure: ManagerFailureOptions) {
+   ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
+   ctx.provide('agentPresets', { mount: async () => { throw new Error('unused') } })
+   ctx.provide('tools', { schemas: () => [] })
++  ctx.provide('sessions', { messageProjections: [] })
+   ctx.provide('sessionPersistence', { list: async () => [] })
+   provideQuietTokenMeter(ctx)
++  await ctx.plugin(MemorySessionDataService)
+   await ctx.plugin(SessionProjectionRegistry)
+   const fiber = await ctx.plugin(AgentTeam)
+   return { ctx, fiber, facility }
+diff --git a/packages/agent-team/tests/manager-writes.spec.ts b/packages/agent-team/tests/manager-writes.spec.ts
+index ac9c745..7202f9e 100644
+--- a/packages/agent-team/tests/manager-writes.spec.ts
++++ b/packages/agent-team/tests/manager-writes.spec.ts
+@@ -27,8 +27,8 @@ async function openManager(ctx: Context): Promise<Agent> {
+ 
+ /** The one catalog the manager's writes are validated against, with a provider whose lookup failed. */
+ function provideModelCatalog(ctx: Context): void {
+-  ctx.provide('sessionController', {
+-    modelCatalog: async () => ({
++  ctx.provide('modelController', {
++    catalog: async () => ({
+       default: { provider: 'mock', model: 'mock' },
+       routableProviders: ['mock'],
+       groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock', reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }] }],
+@@ -359,7 +359,7 @@ describe('Team manager write path', () => {
+     }
+ 
+     const memberAgent = ctx.agents.get(ctx.agentTeam.membersForClient({}).find(entry => entry.member.memberId === memberRef)!.member.sessionId)!
+-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
++    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
+     for (const absent of ['member_create', 'project_create', 'project_owner', 'team_overview', 'team_models']) {
+       expect(memberTools).not.toContain(absent)
+     }
+@@ -453,8 +453,8 @@ describe('Team manager write path', () => {
+   it('answers the original receipt when the model catalog moved after the commit', async () => {
+     const { ctx, workspaceId } = await realHarness()
+     let catalogReadable = true
+-    ctx.provide('sessionController', {
+-      modelCatalog: async () => {
++    ctx.provide('modelController', {
++      catalog: async () => {
+         if (!catalogReadable) throw new Error('catalog lookup failed')
+         return {
+           default: { provider: 'mock', model: 'mock' },
+@@ -470,7 +470,7 @@ describe('Team manager write path', () => {
+     })
+     expect(committed.outcome).toBe('committed')
+ 
+-    // The catalog the Session controller can read now fails outright. A replay
++    // The catalog the model controller can read now fails outright. A replay
+     // of a committed request must still answer with the receipt the commit
+     // produced, which is why the route check sits after the idempotency answer.
+     catalogReadable = false
+diff --git a/packages/agent-team/tests/member-compaction-budget.spec.ts b/packages/agent-team/tests/member-compaction-budget.spec.ts
+index b1f9bc9..56368de 100644
+--- a/packages/agent-team/tests/member-compaction-budget.spec.ts
++++ b/packages/agent-team/tests/member-compaction-budget.spec.ts
+@@ -1,8 +1,12 @@
++import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
++import { canonicalHeader } from '@deepseek-ai/dsh-session-store'
++import { testSession } from '../../../scripts/test-session.ts'
+ import { afterEach, describe, expect, it } from 'vitest'
+ import { Context } from '@deepseek-ai/cordis'
+ import { AssistantStreamAccumulator, createAssistantMessage, createSystemMessage, createUserMessage, type LlmCallConfig, type StreamChunk } from '@deepseek-ai/dsh-llm'
+-import { Session, SessionId, canonicalHeader } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
++import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+ import TokenMeter from '@deepseek-ai/dsh-token-meter'
+ 
+ import { measureMemberInput, memberCompactionThreshold } from '../src/member-compaction.ts'
+@@ -18,6 +22,7 @@ afterEach(async () => { await Promise.all(disposals.splice(0).map(dispose => dis
+ 
+ function harness() {
+   const ctx = new Context()
++  new MemorySessionDataService(ctx)
+   new SessionProjectionRegistry(ctx)
+   const meter = new TokenMeter(ctx)
+   disposals.push(async () => { await ctx.fiber.dispose() })
+@@ -28,7 +33,7 @@ let serial = 0
+ 
+ /** One Session whose last request reported `pressure` prompt tokens and settled. */
+ function fixture(meter: TokenMeter, pressure = 230_000) {
+-  const session = Session.create(SessionId(`member-budget-${++serial}`))
++  const session = testSession(SessionId(`member-budget-${++serial}`))
+   const header = canonicalHeader({
+     config: { provider: 'review-no-provider', model: 'review-no-model', maxTokens: 68_587 },
+     tools: [],
+@@ -63,7 +68,7 @@ function fixture(meter: TokenMeter, pressure = 230_000) {
+   return { session, header, proposed, agent: { session } as never, anchored }
+ }
+ 
+-const assembly = { sections: [], contexts: [], variables: {} } as never
++const assembly = { sections: [], contexts: [], variables: {}, tools: [], systemUpdates: () => [] }
+ 
+ describe('Agent Team Member context budget', () => {
+   it('restores the provider count when only the proposed maxTokens differs', () => {
+@@ -141,11 +146,35 @@ describe('Agent Team Member context budget', () => {
+     expect(actual).toBeLessThan(anchored.totalTokens)
+   })
+ 
++  it('counts an equal-length instruction change on the first attempt only', async () => {
++    const { ctx, meter } = harness()
++    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
++    const session = testSession(SessionId('member-budget-system-edit'))
++    const agent = { session } as never
++    const config = { provider: 'test', model: 'test' }
++    session.append('turn/start', { turn: 1 })
++    session.append('step/start', { turn: 1, step: 1 })
++    let text = 'Mode A'
++    ctx.systemPrompt.section({ name: 'mode', order: 1, text: () => text, replacement: 'Use this mode from now on.' })
++    const first = await ctx.systemPrompt.assemble({ session })
++    for (const { message, intent } of first.systemUpdates(false)) {
++      session.append('system/message', { turn: 1, step: 1, message }, intent)
++    }
++    const same = await ctx.systemPrompt.assemble({ session })
++    const baseline = measureMemberInput(ctx, agent, config, [], same)
++    text = 'Mode B'
++    const edited = await ctx.systemPrompt.assemble({ session })
++    const [update] = edited.systemUpdates(false)
++    expect(update?.intent.surfaceOp).toBe('append')
++    expect(measureMemberInput(ctx, agent, config, [], edited)).toBe(baseline + meter.estimateMessage(update!.message))
++    expect(measureMemberInput(ctx, agent, config, [], edited, edited.tools, true)).toBe(baseline)
++  })
++
+   it('counts new system text without writing to the Session log', () => {
+     const { ctx, meter } = harness()
+     const { session, agent, proposed, anchored } = fixture(meter)
+     const text = 'abcd'.repeat(1_000)
+-    const presentation = { sections: [{ name: 'review', text, interpolate: false }], contexts: [], variables: {} } as never
++    const presentation = { ...assembly, systemUpdates: () => [{ message: createSystemMessage(text), intent: { surfaceOp: 'append' as const } }] }
+     const revision = session.seq
+     const actual = measureMemberInput(ctx, agent, proposed, [], presentation, [])
+     expect(actual).toBe(anchored.totalTokens + meter.estimateMessage(createSystemMessage(text)))
+@@ -155,7 +184,7 @@ describe('Agent Team Member context budget', () => {
+ 
+   it('prices a first request from the heuristic when no count exists', () => {
+     const { ctx, meter } = harness()
+-    const session = Session.create(SessionId(`member-budget-${++serial}`))
++    const session = testSession(SessionId(`member-budget-${++serial}`))
+     session.append('system/message', { turn: 1, step: 1, message: createSystemMessage('') }, { surfaceOp: 'append' })
+     session.append('user/message', createUserMessage({
+       content: [{ type: 'text', text: 'abcd'.repeat(1_000) }], source: { kind: 'user' },
+diff --git a/packages/agent-team/tests/member-compaction-flow.spec.ts b/packages/agent-team/tests/member-compaction-flow.spec.ts
+index 94e9fc1..cace4f7 100644
+--- a/packages/agent-team/tests/member-compaction-flow.spec.ts
++++ b/packages/agent-team/tests/member-compaction-flow.spec.ts
+@@ -438,6 +438,8 @@ describe('Member summary target and bounded fallback', () => {
+ 
+   it('refuses a request whose route left the step selection before summarizing', async () => {
+     const { agent, adapter } = await fixture()
++    // Leave headroom for DSH's model-switch check before the request hook.
++    adapter.windows.set('small', 1_000_000)
+     await history(agent)
+     agent.model.select({ provider: 'budget-test', model: 'small' })
+     agent.ctx.on('agent/request', async (_payload, next) => ({ ...(await next()), model: 'large' }))
+@@ -448,6 +450,8 @@ describe('Member summary target and bounded fallback', () => {
+ 
+   it('keeps the step route out of a later manual compaction', async () => {
+     const { agent, adapter, engine } = await fixture()
++    // Leave headroom for DSH's model-switch check before the request hook.
++    adapter.windows.set('small', 1_000_000)
+     await history(agent)
+     adapter.silentRoutes.add('small')
+     agent.model.select({ provider: 'budget-test', model: 'small' })
+diff --git a/packages/agent-team/tests/member-context-integration.spec.ts b/packages/agent-team/tests/member-context-integration.spec.ts
+index 5869f5d..025200f 100644
+--- a/packages/agent-team/tests/member-context-integration.spec.ts
++++ b/packages/agent-team/tests/member-context-integration.spec.ts
+@@ -1,3 +1,4 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+@@ -6,8 +7,8 @@ import { Context } from '@deepseek-ai/cordis'
+ import Loader from '@deepseek-ai/cordis-plugin-loader'
+ import { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
+ import { createUserMessage, freezeMessage, type Message, type UserMessage } from '@deepseek-ai/dsh-llm'
+-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
++import { type Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
++import type { SessionMessageProjection } from '@deepseek-ai/dsh-session'
+ import * as memberContext from '../src/member-context.ts'
+ 
+ declare module '@deepseek-ai/dsh-session/types' {
+@@ -58,7 +59,7 @@ async function preStep(ctx: Context, agent: Agent): Promise<PreStepDecision> {
+ 
+ /** An Agent over a real Session, so each step reads the surface it actually accumulated. */
+ function surfaceAgent(ctx: Context): Agent {
+-  return agentWithSession(ctx, Session.create(SessionId('session:member-context-surface')))
++  return agentWithSession(ctx, testSession(SessionId('session:member-context-surface')))
+ }
+ 
+ function agentWithSession(ctx: Context, session: Session): Agent {
+@@ -200,7 +201,7 @@ describe('Team Member private memory composition', () => {
+     const joined = await step(ctx, agent)
+     expect(texts(joined)).toHaveLength(1)
+     expect(texts(joined)[0]).toContain('workspace:other')
+-    expect(texts(joined)[0]).toContain('working_directory({cd: <path>})')
++    expect(texts(joined)[0]).toContain('team_switch_workspace({workspace: <id>})')
+     expect(texts(joined)[0]).not.toContain('Private memory')
+ 
+     workspaces.pop()
+@@ -418,7 +419,7 @@ describe('Team Member private memory composition', () => {
+     const memoryFile = join(root, 'memory.md')
+     await writeFile(memoryFile, 'index v1')
+     const ctx = new Context()
+-    const session = Session.create(SessionId('session:member-context-reload-source'))
++    const session = testSession(SessionId('session:member-context-reload-source'))
+     const agent = agentWithSession(ctx, session)
+     const members = new Set<Agent>([agent])
+     ctx.provide('agentTeam', {
+@@ -431,13 +432,7 @@ describe('Team Member private memory composition', () => {
+     await mount(ctx)
+     await step(ctx, agent)
+ 
+-    const restored = Session.fromRestore(
+-      session.id,
+-      [...session.snapshotEvents()],
+-      session.header,
+-      session.inheritedEventCount,
+-      'shared-frozen',
+-    )
++    const restored = testSession(session.id, [], session)
+     const reloaded = agentWithSession(ctx, restored)
+     members.add(reloaded)
+     expect(await step(ctx, reloaded)).toEqual([])
+@@ -519,7 +514,7 @@ describe('Team Member private memory composition', () => {
+     const memoryFile = join(root, 'memory.md')
+     await writeFile(memoryFile, 'index v1')
+     const ctx = new Context()
+-    const session = Session.create(SessionId('session:member-context-projected'), undefined, undefined, undefined, [pruneMemberContext])
++    const session = testSession(SessionId('session:member-context-projected'), [pruneMemberContext])
+     const agent = agentWithSession(ctx, session)
+     ctx.provide('agentTeam', {
+       memberForAgent: (subject: Agent) => subject === agent
+diff --git a/packages/agent-team/tests/member-lifecycle-core.spec.ts b/packages/agent-team/tests/member-lifecycle-core.spec.ts
+index 473bba1..efa6173 100644
+--- a/packages/agent-team/tests/member-lifecycle-core.spec.ts
++++ b/packages/agent-team/tests/member-lifecycle-core.spec.ts
+@@ -1,3 +1,4 @@
++import { canonicalHeader } from '@deepseek-ai/dsh-session-store'
+ import { describe, expect, it, vi } from 'vitest'
+ 
+ /** The `rm` fault this spec injects into the fs mock below. */
+@@ -32,7 +33,7 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+ import { existsSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join, resolve, basename, sep } from 'node:path'
+-import { canonicalHeader, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
+ import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import { AGENT_TEAM_HUMAN_MEMBER_ID, teamPresetScopeMismatchMessage } from '../src/index.ts'
+@@ -629,7 +630,7 @@ describe('Agent Team Member lifecycle', () => {
+     const rebuilt = ctx.agents.get(added.status.member.sessionId)!
+     expect(rebuilt).not.toBe(live)
+     expect(ctx.agentPresets.serviceFor(rebuilt, 'compaction')).toBeDefined()
+-    expect(ctx.tools.schemas(rebuilt).length).toBeGreaterThan(0)
++    expect(ctx.tools.getAll(rebuilt).length).toBeGreaterThan(0)
+   })
+ 
+   it('does not hold Host boot on a persisted Member restore', async () => {
+@@ -848,7 +849,7 @@ describe('Agent Team Member lifecycle', () => {
+     expect(restarted.status.availability).toBe('active')
+     expect(restarted.status.member.sessionId).toBe(added.status.member.sessionId)
+     const live = ctx.agents.get(restarted.status.member.sessionId)!
+-    expect(ctx.tools.schemas(live).length).toBeGreaterThan(0)
++    expect(ctx.tools.getAll(live).length).toBeGreaterThan(0)
+     // Restart is runtime-only: the durable ledger stays replay-consistent.
+     expect(() => ctx.agentTeam.validateLedger()).not.toThrow()
+ 
+@@ -1022,7 +1023,7 @@ describe('Agent Team Member lifecycle', () => {
+       expect.objectContaining({ memberId: reviewer.status.member.memberId, handle: 'reviewer' }),
+     ]))
+     expect(discovered).not.toHaveProperty('items')
+-    expect(ctx.tools.schemas(agent).every(schema => !Object.hasOwn(schema.parameters.properties ?? {}, 'workspaceId'))).toBe(true)
++    expect(ctx.tools.getAll(agent).every(schema => !Object.hasOwn(schema.parameters.properties ?? {}, 'workspaceId'))).toBe(true)
+ 
+     // team_view enumerates every top-level Thread of joined Projects, taskless
+     // included, without message bodies: a Member who joined late and was never
+diff --git a/packages/agent-team/tests/member-reminder-delivery.spec.ts b/packages/agent-team/tests/member-reminder-delivery.spec.ts
+index 9badca7..80c7b82 100644
+--- a/packages/agent-team/tests/member-reminder-delivery.spec.ts
++++ b/packages/agent-team/tests/member-reminder-delivery.spec.ts
+@@ -1,5 +1,6 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { afterEach, describe, expect, it, vi } from 'vitest'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import type { UserMessage } from '@deepseek-ai/dsh-llm'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import { addLedgerMember, alpha, harness, requestId } from './helpers/host-harness.ts'
+@@ -55,7 +56,7 @@ function wakeSeam(ctx: { emit: (event: string, payload: unknown) => void }): {
+   }
+   const agent = {
+     id: sessionId,
+-    session: Session.create(sessionId),
++    session: testSession(sessionId),
+     status: 'idle',
+     inbox: { nextStep, nextTurn, remove },
+     steer: (message: UserMessage) => { calls.push(message); nextStep.push(message) },
+diff --git a/packages/agent-team/tests/member-skills.spec.ts b/packages/agent-team/tests/member-skills.spec.ts
+index d0d3e3f..c8ccea4 100644
+--- a/packages/agent-team/tests/member-skills.spec.ts
++++ b/packages/agent-team/tests/member-skills.spec.ts
+@@ -1,4 +1,4 @@
+-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
++import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+ import { join } from 'node:path'
+ import { describe, expect, it, onTestFinished } from 'vitest'
+ import { Context } from '@deepseek-ai/cordis'
+@@ -328,8 +328,10 @@ describe('Agent Team member-private skills', () => {
+     await mkdir(bundledSkillsDirectory)
+     await writeFile(join(bundledSkillsDirectory, 'alpha.md'), SKILL_MD('alpha', 'Alpha skill', 'Alpha body.'))
+     await writeFile(join(bundledSkillsDirectory, 'beta.md'), SKILL_MD('beta', 'Beta skill', 'Beta body.'))
+-    // Reading a directory as SKILL.md fails the private root without hiding the bundled candidates.
+-    await mkdir(join(brokenSkill, 'SKILL.md'), { recursive: true })
++    // Non-files are ignored. A cyclic link makes the private root unreadable.
++    await mkdir(brokenSkill, { recursive: true })
++    const brokenPath = join(brokenSkill, 'SKILL.md')
++    await symlink(brokenPath, brokenPath)
+     const mount = mountMemberSkillProvider(agent.ctx, ctx.agentPresets, {
+       skillsDirectory, bundledSkillsDirectory, initialSelection: ['alpha'],
+     })
+diff --git a/packages/agent-team/tests/member-tool-policy.spec.ts b/packages/agent-team/tests/member-tool-policy.spec.ts
+index 63bbbd3..37b3498 100644
+--- a/packages/agent-team/tests/member-tool-policy.spec.ts
++++ b/packages/agent-team/tests/member-tool-policy.spec.ts
+@@ -1,3 +1,4 @@
++import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+ import { join } from 'node:path'
+ import { pathToFileURL } from 'node:url'
+@@ -95,7 +96,7 @@ function toolCallResponse(rawCallId: string, name: string, args: object): Stream
+ }
+ 
+ function toolNames(ctx: Context, agent: Agent): readonly string[] {
+-  return ctx.tools.schemas(agent as never).map(schema => schema.name).sort()
++  return ctx.tools.getAll(agent as never).map(schema => schema.name).sort()
+ }
+ 
+ /**
+@@ -103,7 +104,7 @@ function toolNames(ctx: Context, agent: Agent): readonly string[] {
+  * Worker switch off (the Host row's default): `team_worker` is not declared
+  * until the switch is on, and the spec below covers that flip.
+  */
+-const MEMBER_TOOL_NAMES = [...AGENT_TEAM_TOOL_NAMES.filter(name => name !== 'team_worker'), 'skill', 'working_directory'].sort()
++const MEMBER_TOOL_NAMES = [...AGENT_TEAM_TOOL_NAMES.filter(name => name !== 'team_worker'), 'skill'].sort()
+ /** A tools allow-list that omits `skill` narrows away the loader as well as optional fixture tools. */
+ const MEMBER_NARROWED_TOOL_NAMES = MEMBER_TOOL_NAMES.filter(name => name !== 'skill')
+ 
+@@ -188,8 +189,6 @@ function buildSharedHarness(registerCleanup: (fn: () => Promise<void>) => void =
+       { id: 'team-tools', name: pathToFileURL(join(import.meta.dirname, 'helpers', 'team-tools-fixture.mjs')).href },
+       TEAM_SKILLS_PRESET_ROW,
+     ],
+-    // working_directory is mounted for real: the allow-list union keeps it, and
+-    // the policy case below enters a second checkout through it.
+     workingDirectory: 'real',
+     otherCheckouts: 1,
+   })
+@@ -234,6 +233,41 @@ function liveAgent(ctx: Context, facts: MemberFacts): Agent {
+ }
+ 
+ describe('Agent Team member tool policy', () => {
++  it.each(['native', 'ptc'] as const)('lists extra grants before activation and isolates the Member on a %s Host', async mode => {
++    const { ctx, workspaceId } = await mountTeamMemberHost({
++      toolExecutor: mode,
++      registerCleanup: dispose => testCleanups.push(dispose),
++      prepare: provideQuietTokenMeter,
++      presetPlugins: [{ id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: [...AGENT_TEAM_TOOL_NAMES] } }],
++    })
++    const body = vi.fn(async () => [{ type: 'text' as const, text: 'foreign' }])
++    ctx.tools.register(defineContentToolFixture({ name: 'foreign', description: 'foreign', parameters: {}, execute: body }))
++    const catalog = () => ctx.agentTeam.toolCatalogForClient({}).names
++    expect(catalog()).toContain('foreign')
++    expect(catalog()).not.toContain('run_code')
++    const adapter = new ScriptedAdapter()
++    ctx.llm.registerAdapter(['mock'], adapter)
++    const agent = liveAgent(ctx, await addMember(ctx, workspaceId, 'catalog'))
++    expect(catalog()).toContain('foreign')
++    expect(catalog()).not.toContain('team_switch_workspace')
++    expect(ctx.tools.getAll().some(tool => tool.name.startsWith('team_'))).toBe(false)
++    expect(toolNames(ctx, agent)).not.toContain('foreign')
++    expect(toolNames(ctx, agent)).toContain('team_switch_workspace')
++    const invoke = () => executeModelToolFixture(ctx, {
++      agent, toolStep: ToolStep.capture(ctx.tools, agent), callId: ToolCallId('catalog'),
++      name: 'foreign', arguments: {}, signal: new AbortController().signal,
++    })
++    expect((await invoke()).isError).toBe(true)
++    expect(body).not.toHaveBeenCalled()
++    useExtraToolGrants(ctx, ['foreign'])
++    adapter.enqueue(stopResponse('granted'))
++    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
++    await agent.whenIdle()
++    expect(adapter.requests.at(-1)?.tools?.map(tool => tool.name)).toContain('foreign')
++    expect((await invoke()).isError).not.toBe(true)
++    expect(body).toHaveBeenCalledTimes(1)
++  })
++
+   it('excludes Host tools by default and cannot opt into them through a Member allow-list', async () => {
+     useAdapter(new EmptyAdapter())
+     const { ctx, workspaceId } = shared
+@@ -248,7 +282,7 @@ describe('Agent Team member tool policy', () => {
+     expect(toolNames(ctx, liveAgent(ctx, narrow))).toEqual([...MEMBER_NARROWED_TOOL_NAMES, 'ordinary_tool'].sort())
+     expect(ctx.agentTeam.membersForClient({ workspaceId }).find(item => item.member.memberId === narrow.memberId)
+       ?.capabilityWarnings?.map(warning => warning.name)).toEqual(['foreign_global'])
+-    expect(ctx.tools.schemas().map(tool => tool.name)).toContain('foreign_global')
++    expect(ctx.tools.getAll().map(tool => tool.name)).toContain('foreign_global')
+   })
+ 
+   it('declares team_worker only while the Host Worker switch is on, and withdraws it live', async () => {
+@@ -309,7 +343,7 @@ describe('Agent Team member tool policy', () => {
+     expect((await executeToolFixture(ctx, { ...call, callId: ToolCallId('t17-direct') })).isError).toBe(true)
+     const nested = ctx.on('tools/pre-execute', async (execution, next) => {
+       if (execution.agent === agent && execution.name === 'ordinary_tool') {
+-        const result = await executeToolFixture(ctx, { ...call, callId: ToolCallId('t17-nested'), parent: execution.token })
++        const result = await executeToolFixture(ctx, { ...call, callId: ToolCallId('t17-nested'), parent: { token: execution.token, host: execution.host } })
+         expect(result.isError).toBe(true)
+       }
+       return next()
+@@ -385,8 +419,9 @@ describe('Agent Team member tool policy', () => {
+     ctx.provide('subagents', {
+       rootOf: (caller: Agent) => caller,
+       listDescendants: async () => [],
++      capacityOf: () => ({ running: 0, limit: 4 }),
+       namesOf: () => ({ self: ROOT_AGENT_NAME }),
+-    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'namesOf'>)
++    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'capacityOf' | 'namesOf'>)
+     await ctx.plugin(OfficialSubagentControl)
+     if (timing === 'before') {
+       await ctx.plugin(OfficialTeamService)
+@@ -470,8 +505,9 @@ describe('Agent Team member tool policy', () => {
+     ctx.provide('subagents', {
+       rootOf: (caller: Agent) => caller,
+       listDescendants: async () => [],
++      capacityOf: () => ({ running: 0, limit: 4 }),
+       namesOf: () => ({ self: ROOT_AGENT_NAME }),
+-    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'namesOf'>)
++    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'capacityOf' | 'namesOf'>)
+     await ctx.plugin(OfficialTeamService)
+     await ctx.plugin(OfficialTeamTools)
+     await ctx.plugin(OfficialSubagentControl)
+@@ -484,10 +520,9 @@ describe('Agent Team member tool policy', () => {
+     const guidance = assembly.sections.find(section => section.name === TOOL_AVAILABILITY_SECTION)?.text ?? ''
+     expect(guidance).not.toContain('`list_agents`')
+     const signal = new AbortController().signal
+-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
+-    testCleanups.push(() => { toolSet.dispose() })
++    const toolStep = ToolStep.capture(ctx.tools, agent)
+     const granted = await executeModelToolFixture(ctx, {
+-      signal, agent, toolSet, name: 'list_agents', arguments: {}, callId: ToolCallId('t20-official-granted'),
++      signal, agent, toolStep, name: 'list_agents', arguments: {}, callId: ToolCallId('t20-official-granted'),
+     })
+     expect(granted.isError, JSON.stringify(granted)).not.toBe(true)
+     expect(JSON.stringify(granted)).toContain('lead')
+@@ -513,28 +548,36 @@ describe('Agent Team member tool policy', () => {
+     expect(status?.capabilityWarnings).toBeUndefined()
+   })
+ 
+-  it('keeps working_directory on a narrowed Member so it can enter a joined Workspace', async () => {
+-    useAdapter(new EmptyAdapter())
++  it('moves a narrowed Member only between joined checkouts, preserving the Session', async () => {
++    const adapter = new ScriptedAdapter()
++    useAdapter(adapter)
+     const { ctx, workspaceId, otherCheckouts } = shared
+-    const otherWorkspace = otherCheckouts[0]!
++    const other = WorkspaceId('workspace:other-1')
+     const narrow = await addMember(ctx, workspaceId, 't15-narrow', { tools: { allow: ['ordinary_tool'] } })
+     const agent = liveAgent(ctx, narrow)
+-    // An allow-list narrows capability, never the Member's ability to be in the
+-    // directory it was invited to work in.
+-    expect(toolNames(ctx, agent)).toContain('working_directory')
+-    const entered = await executeToolFixture(ctx, {
+-      signal: new AbortController().signal, callId: ToolCallId('t15-cd'), name: 'working_directory',
+-      arguments: { cd: otherWorkspace }, agent,
++    const original = ctx.workingDirectory.get(agent.session)
++    const move = (workspace: string) => executeToolFixture(ctx, {
++      signal: new AbortController().signal, callId: ToolCallId('t15-cd'), name: 'team_switch_workspace',
++      arguments: { workspace }, agent,
+     })
+-    // `tmpdir()` hands back the 8.3 short form on the windows lane
+-    // (`RUNNER~1`) while the tool reports the directory it entered under its
+-    // long name (`runneradmin`), so the two spellings must not be compared as
+-    // strings: the assertion is about which directory was entered, so both
+-    // sides are resolved first.
+-    const enteredCwd = (entered.value as { cwd?: string } | null)?.cwd
+-    expect(enteredCwd).toBeTypeOf('string')
+-    expect(await realpath(enteredCwd!)).toBe(await realpath(otherWorkspace))
+-    expect(await realpath(ctx.workingDirectory.get(agent.session)!)).toBe(await realpath(otherWorkspace))
++    expect(toolNames(ctx, agent)).toContain('team_switch_workspace')
++    expect((await move(other)).isError).toBe(true)
++    adapter.enqueue(stopResponse('joined'))
++    await ctx.agentTeam.joinWorkspace({ requestId: requestId('t15-join'), workspaceId: other, memberId: narrow.memberId })
++    await agent.whenIdle()
++    expect((await move(otherCheckouts[0]!)).isError).toBe(true)
++    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(original))
++    const entered = await move(other)
++    expect(entered.isError, JSON.stringify(entered)).not.toBe(true)
++    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(otherCheckouts[0]!))
++    expect((await move(workspaceId)).isError).not.toBe(true)
++    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(original))
++    adapter.enqueue(stopResponse('left'))
++    await ctx.agentTeam.leaveWorkspace({ requestId: requestId('t15-leave'), workspaceId: other, memberId: narrow.memberId })
++    await agent.whenIdle()
++    expect((await move(other)).isError).toBe(true)
++    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(original))
++    expect(ctx.agentTeam.memberForAgent(agent)).toMatchObject({ workspaceId, sessionId: narrow.sessionId })
+   })
+ 
+   it('drops unknown allow-list names at activation with a diagnostic warning digest', async () => {
+@@ -1032,14 +1075,13 @@ describe('profile extra tool-name grants', () => {
+     await idle
+     const declared = adapter.requests.at(-1)?.tools?.map(tool => tool.name) ?? []
+     expect(declared).toContain('ordinary_tool')
+-    expect(declared).toContain('working_directory')
++    expect(declared).toContain('team_switch_workspace')
+     expect(declared).not.toContain('team_worker')
+ 
+     const signal = new AbortController().signal
+-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
+-    testCleanups.push(() => { toolSet.dispose() })
++    const toolStep = ToolStep.capture(ctx.tools, agent)
+     const reopened = await executeModelToolFixture(ctx, {
+-      signal, callId: ToolCallId('t23b-reopened'), name: 'ordinary_tool', arguments: {}, agent, toolSet,
++      signal, callId: ToolCallId('t23b-reopened'), name: 'ordinary_tool', arguments: {}, agent, toolStep,
+     })
+     expect(reopened.isError).not.toBe(true)
+   })
+@@ -1348,24 +1390,22 @@ describe('profile extra tool-name grants', () => {
+     }
+   })
+ 
+-  it('keeps the selected registration’s when condition, Member identity, and step admission', async () => {
++  it('checks the selected registration’s Member identity and step admission', async () => {
+     const adapter = new ScriptedAdapter()
+     useAdapter(adapter)
+     const { ctx, workspaceId } = shared
+-    const activationAgents: Agent[] = []
+     const body = vi.fn(async () => [{ type: 'text' as const, text: 'admitted' }])
+     testCleanups.push(ctx.tools.register(defineContentToolFixture({
+       name: 't25_conditioned', description: 'conditioned', parameters: {}, execute: body,
+-    }), {
+-      when: ({ agent }) => {
+-        activationAgents.push(agent)
+-        return true
+-      },
+-    }))
++    })))
+     const hiddenBody = vi.fn(async () => [{ type: 'text' as const, text: 'must not run' }])
+-    testCleanups.push(ctx.tools.register(defineContentToolFixture({
++    const hiddenTool = defineContentToolFixture({
+       name: 't25_hidden', description: 'hidden', parameters: {}, execute: hiddenBody,
+-    }), { when: () => false }))
++    })
++    testCleanups.push(ctx.tools.include({
++      get: (name, scope) => !scope && name === hiddenTool.name ? hiddenTool : undefined,
++      getAll: scope => scope ? [] : [hiddenTool],
++    }))
+     const guardedBody = vi.fn(async () => [{ type: 'text' as const, text: 'must not run' }])
+     testCleanups.push(ctx.tools.register(defineContentToolFixture({
+       name: 't25_pre_execute_denied', description: 'plugin guard', parameters: {}, execute: guardedBody,
+@@ -1389,13 +1429,11 @@ describe('profile extra tool-name grants', () => {
+     expect(declared).toContain('t25_conditioned')
+     expect(declared).toContain('t25_pre_execute_denied')
+     expect(declared).not.toContain('t25_hidden')
+-    expect(activationAgents).toContain(agent)
+ 
+     const signal = new AbortController().signal
+-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
+-    testCleanups.push(() => { toolSet.dispose() })
++    const toolStep = ToolStep.capture(ctx.tools, agent)
+     const admitted = await executeModelToolFixture(ctx, {
+-      signal, callId: ToolCallId('t25-admitted'), name: 't25_conditioned', arguments: {}, agent, toolSet,
++      signal, callId: ToolCallId('t25-admitted'), name: 't25_conditioned', arguments: {}, agent, toolStep,
+     })
+     expect(admitted.isError).not.toBe(true)
+     expect(body).toHaveBeenCalledTimes(1)
+@@ -1404,39 +1442,38 @@ describe('profile extra tool-name grants', () => {
+       if (execution.agent === agent && execution.name === 'ordinary_tool' && nested === undefined) {
+         nested = await executeToolFixture(ctx, {
+           signal, callId: ToolCallId('t25-nested'), name: 't25_conditioned', arguments: {}, agent,
+-          parent: execution.token, toolSet,
++          parent: { token: execution.token, host: execution.host }, toolStep,
+         })
+       }
+       return next()
+     })
+     testCleanups.push(() => { nestedCall() })
+     const outer = await executeModelToolFixture(ctx, {
+-      signal, callId: ToolCallId('t25-outer'), name: 'ordinary_tool', arguments: {}, agent, toolSet,
++      signal, callId: ToolCallId('t25-outer'), name: 'ordinary_tool', arguments: {}, agent, toolStep,
+     })
+     expect(outer.isError).not.toBe(true)
+     expect(nested?.isError).not.toBe(true)
+     expect(body).toHaveBeenCalledTimes(2)
+     const hidden = await executeModelToolFixture(ctx, {
+-      signal, callId: ToolCallId('t25-hidden'), name: 't25_hidden', arguments: {}, agent, toolSet,
++      signal, callId: ToolCallId('t25-hidden'), name: 't25_hidden', arguments: {}, agent, toolStep,
+     })
+     expect(hidden.isError).toBe(true)
+     expect(hiddenBody).not.toHaveBeenCalled()
+     const guarded = await executeModelToolFixture(ctx, {
+-      signal, callId: ToolCallId('t25-pre-execute'), name: 't25_pre_execute_denied', arguments: {}, agent, toolSet,
++      signal, callId: ToolCallId('t25-pre-execute'), name: 't25_pre_execute_denied', arguments: {}, agent, toolStep,
+     })
+     expect(guarded.isError).toBe(true)
+     expect(guardedBody).not.toHaveBeenCalled()
+ 
+-    const ordinary = await ctx.agents.create({ sessionId: SessionId('t25-ordinary') })
+-    testCleanups.push(async () => { await ordinary.dispose() })
++    const sibling = liveAgent(ctx, await addMember(ctx, workspaceId, 't25-sibling'))
+     const foreign = await executeModelToolFixture(ctx, {
+-      signal, callId: ToolCallId('t25-foreign'), name: 't25_conditioned', arguments: {}, agent: ordinary.agent, toolSet,
++      signal, callId: ToolCallId('t25-foreign'), name: 't25_conditioned', arguments: {}, agent: sibling, toolStep,
+     })
+     expect(foreign.isError).toBe(true)
+     expect(body).toHaveBeenCalledTimes(2)
+   })
+ 
+-  it('keeps a nearer same-definition registration independent of a farther when:false', async () => {
++  it('keeps a nearer same-definition registration independent of a hidden ancestor', async () => {
+     const adapter = new ScriptedAdapter()
+     useAdapter(adapter)
+     const { ctx, workspaceId } = shared
+@@ -1444,18 +1481,15 @@ describe('profile extra tool-name grants', () => {
+     const definition = defineContentToolFixture({
+       name: 't25b_near_shadow', description: 'same definition near', parameters: {}, execute: body,
+     })
+-    const far = ctx.tools.register(definition, { when: () => false })
++    const far = ctx.tools.include({
++      get: (name, scope) => !scope && name === definition.name ? definition : undefined,
++      getAll: scope => scope ? [] : [definition],
++    })
+     testCleanups.push(() => { far() })
+     const setGrants = useExtraToolGrants(ctx, [])
+     const member = await addMember(ctx, workspaceId, 't25b-shadow')
+     const agent = liveAgent(ctx, member)
+-    const whenAgents: Agent[] = []
+-    const near = agent.ctx.tools.register(definition, {
+-      when: ({ agent: subject }) => {
+-        whenAgents.push(subject)
+-        return true
+-      },
+-    })
++    const near = agent.ctx.tools.register(definition)
+     testCleanups.push(() => { near() })
+     setGrants(['t25b_near_shadow'])
+ 
+@@ -1464,13 +1498,11 @@ describe('profile extra tool-name grants', () => {
+     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'use the near registration' }], source: { kind: 'user' } }))
+     await idle
+     expect(adapter.requests.at(-1)?.tools?.map(tool => tool.name)).toContain('t25b_near_shadow')
+-    expect(whenAgents).toContain(agent)
+ 
+     const signal = new AbortController().signal
+-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
+-    testCleanups.push(() => { toolSet.dispose() })
++    const toolStep = ToolStep.capture(ctx.tools, agent)
+     const admitted = await executeModelToolFixture(ctx, {
+-      signal, callId: ToolCallId('t25b-near'), name: 't25b_near_shadow', arguments: {}, agent, toolSet,
++      signal, callId: ToolCallId('t25b-near'), name: 't25b_near_shadow', arguments: {}, agent, toolStep,
+     })
+     expect(admitted.isError).not.toBe(true)
+     expect(body).toHaveBeenCalledTimes(1)
+@@ -1501,8 +1533,8 @@ describe('profile extra tool-name grants', () => {
+       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'grant it' }], source: { kind: 'user' } }))
+       await idle
+       const signal = new AbortController().signal
+-      const staleSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
+-      testCleanups.push(() => { staleSet.dispose() })
++      const staleSet = ToolStep.capture(ctx.tools, agent)
++      await ctx.systemPrompt.assemble({ scope: agent, toolStep: staleSet })
+ 
+       unregister()
+       const replacement = kind === 'same' ? definition : defineContentToolFixture({
+@@ -1514,15 +1546,15 @@ describe('profile extra tool-name grants', () => {
+       })
+       unregister = ctx.tools.register(replacement)
+       const stale = await executeModelToolFixture(ctx, {
+-        signal, callId: ToolCallId(`t26-stale-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolSet: staleSet,
++        signal, callId: ToolCallId(`t26-stale-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolStep: staleSet,
+       })
+       expect(stale.isError).toBe(true)
+       expect(calls).toEqual([])
+ 
+-      const freshSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
+-      testCleanups.push(() => { freshSet.dispose() })
++      const freshSet = ToolStep.capture(ctx.tools, agent)
++      await ctx.systemPrompt.assemble({ scope: agent, toolStep: freshSet })
+       const fresh = await executeModelToolFixture(ctx, {
+-        signal, callId: ToolCallId(`t26-fresh-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolSet: freshSet,
++        signal, callId: ToolCallId(`t26-fresh-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolStep: freshSet,
+       })
+       expect(fresh.isError).not.toBe(true)
+       expect(calls).toEqual([kind === 'same' ? 'definition' : 'replacement'])
+diff --git a/packages/agent-team/tests/post-commit-delivery.spec.ts b/packages/agent-team/tests/post-commit-delivery.spec.ts
+index a46c658..b8a3974 100644
+--- a/packages/agent-team/tests/post-commit-delivery.spec.ts
++++ b/packages/agent-team/tests/post-commit-delivery.spec.ts
+@@ -1,7 +1,8 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { describe, expect, it, vi } from 'vitest'
+ import { writeFile } from 'node:fs/promises'
+ import type { Context } from '@deepseek-ai/cordis'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import { changeBaseline, nextChange } from './helpers/change-stream.ts'
+ import { harness as bootHostHarness } from './helpers/host-harness.ts'
+@@ -48,7 +49,7 @@ function wakeSeam(): { readonly agent: Agent; readonly state: { fail: boolean; r
+   }
+   const agent = {
+     id: SessionId('session:post-commit-delivery'),
+-    session: Session.create(SessionId('session:post-commit-delivery')),
++    session: testSession(SessionId('session:post-commit-delivery')),
+     status: 'idle',
+     inbox: { nextTurn: [], nextStep: [], remove: () => {} },
+     steer: wake,
+diff --git a/packages/agent-team/tests/preset-compaction.spec.ts b/packages/agent-team/tests/preset-compaction.spec.ts
+index 450cbb8..638063a 100644
+--- a/packages/agent-team/tests/preset-compaction.spec.ts
++++ b/packages/agent-team/tests/preset-compaction.spec.ts
+@@ -61,9 +61,7 @@ class KeylessAdapter extends LlmAdapter {
+   }
+ 
+   override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+-    const trailing = options.messages.at(-1)?.content
+-      .map(block => (block.type === 'text' ? block.text : '')).join('') ?? ''
+-    const summarizing = trailing.includes('acting as a compaction engine')
++    const summarizing = options.purpose === 'compaction'
+     if (summarizing) this.summaries.push(options)
+     yield { type: 'block-start', index: 0, blockType: 'text' }
+     yield { type: 'block-end', index: 0, block: { type: 'text', text: summarizing ? 'Earlier work completed.' : 'TASK COMPLETE' } }
+@@ -143,7 +141,7 @@ describe('the preset compaction row', () => {
+     })
+     const instruction = adapter.summaries[0]?.messages.at(-1)?.content
+       .map(block => (block.type === 'text' ? block.text : '')).join('') ?? ''
+-    expect(instruction).toContain('## Primary Request and Intent')
++    expect(instruction).toContain('CONTEXT CHECKPOINT COMPACTION')
+ 
+     const events = agent.session.snapshotEvents()
+     expect(events.find(event => event.type === 'compaction/summary')).toMatchObject({
+diff --git a/packages/agent-team/tests/project-owner-guidance.spec.ts b/packages/agent-team/tests/project-owner-guidance.spec.ts
+index 3df1119..12739ec 100644
+--- a/packages/agent-team/tests/project-owner-guidance.spec.ts
++++ b/packages/agent-team/tests/project-owner-guidance.spec.ts
+@@ -14,11 +14,11 @@ async function sectionText(agent: Agent): Promise<string> {
+   return assembly.sections.find(section => section.name === PROJECT_OWNER_SECTION)?.text ?? ''
+ }
+ 
+-/** The system prompt a loop-built request sends: its leading system-role message. */
++/** RC appends section updates. Only the latest owner instructions remain effective. */
+ function systemText(request: GenerateOptions): string {
+-  const [first] = request.messages
+-  if (first === undefined || first.role !== 'system') return ''
+-  return first.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
++  return request.messages.filter(message => message.role === 'system')
++    .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
++    .findLast(text => text.includes('# Owning a Project')) ?? ''
+ }
+ 
+ /** The tools one request declares, by name. */
+@@ -86,7 +86,7 @@ describe('Project-owner guidance section', () => {
+     expect(await sectionText(agent)).not.toContain('team_worker')
+ 
+     setWorkerSwitch(ctx, true)
+-    await waitFor(() => ctx.tools.schemas(agent as never).some(schema => schema.name === 'team_worker') ? true : undefined)
++    await waitFor(() => ctx.tools.getAll(agent as never).some(schema => schema.name === 'team_worker') ? true : undefined)
+     adapter.enqueue(textResponse('The switch is on.'))
+     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Check the surface.' }], source: { kind: 'user' } }))
+     await waitForIdle(ctx, agent)
+@@ -96,7 +96,7 @@ describe('Project-owner guidance section', () => {
+     expect(declaredTools(withWorker)).toContain('team_worker')
+ 
+     setWorkerSwitch(ctx, false)
+-    await waitFor(() => ctx.tools.schemas(agent as never).some(schema => schema.name === 'team_worker') ? undefined : true)
++    await waitFor(() => ctx.tools.getAll(agent as never).some(schema => schema.name === 'team_worker') ? undefined : true)
+     adapter.enqueue(textResponse('The switch is off.'))
+     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Check the surface again.' }], source: { kind: 'user' } }))
+     await waitForIdle(ctx, agent)
+diff --git a/packages/agent-team/tests/shipping.spec.ts b/packages/agent-team/tests/shipping.spec.ts
+index f103a87..bfdaacd 100644
+--- a/packages/agent-team/tests/shipping.spec.ts
++++ b/packages/agent-team/tests/shipping.spec.ts
+@@ -8,6 +8,8 @@ import { applyEntryPatches } from '@deepseek-ai/cordis-plugin-include'
+ import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
+ import * as Persona from '@deepseek-ai/dsh-persona'
+ import { createScope } from '@deepseek-ai/dsh-scope'
++import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
++import Projections from '@deepseek-ai/dsh-session-projection'
+ import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+ import { HUMAN_PROFILE_SETTINGS_SCHEMA } from '../src/human-profile.ts'
+ import { HUMAN_PROFILE_SETTINGS_NAMESPACE } from '../src/human-settings.ts'
+@@ -205,7 +207,7 @@ describe('Agent Team shipping contract', () => {
+     expect(patch).not.toContain('sqlite-backend')
+     expect(patch).not.toContain('storageDomain:')
+     expect(patch).not.toContain('@deepseek-ai/dsh-storage-sqlite')
+-    const composed = applyEntryPatches([], [
++    const { data: composed } = applyEntryPatches([], [
+       // rc.1 moved the storage rows from web-app into the base bundle; the
+       // real layer stack is base → web-app → this bundle. The stack resolves
+       // against the harness checkout this run was generated against, so a
+@@ -322,16 +324,16 @@ describe('Agent Team shipping contract', () => {
+     // A plugin's own `engines.dsh` decides DSH compatibility alone (peers are
+     // then ignored), so it states the same certified line the peers do: one
+     // line, one answer whichever field an installer reads.
+-    expect(bundleManifest.engines.dsh).toBe('>=0.2.2-rc.2 <0.2.3')
+-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-tool-web']).toBe('>=0.2.2-rc.2 <0.2.3')
+-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-command-compact']).toBe('>=0.2.2-rc.2 <0.2.3')
+-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset']).toBe('>=0.2.2-rc.2 <0.2.3')
+-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset-registry']).toBe('>=0.2.2-rc.2 <0.2.3')
++    expect(bundleManifest.engines.dsh).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
++    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-tool-web']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
++    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-command-compact']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
++    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
++    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset-registry']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
+     expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-presets']).toBeUndefined()
+     // The certified baseline moves as one cut: every DSH peer carries the same
+     // range, or an install resolves two DSH generations at once. No host-scope
+     // package may sit in `dependencies` (see the host-scope gate below).
+-    expect([...dshPeerRanges(bundleManifest)]).toEqual(['>=0.2.2-rc.2 <0.2.3'])
++    expect([...dshPeerRanges(bundleManifest)]).toEqual(['>=0.3.0-rc.1 <0.3.0-rc.2'])
+     expect(preset).toContain('compaction: true')
+     expect(preset).toContain('toolResultPruner: true')
+     expect(preset).toContain('team_inbox, team_thread, team_attention, team_message, team_dm, team_task, team_view, team_subscription, and team_reminder')
+@@ -397,7 +399,7 @@ describe('Agent Team shipping contract', () => {
+     // narrowing that reaches the model, because the visible list is read from
+     // the registering scope's schemas.
+     expect([...teamTools().keys()].sort()).toEqual([
+-      'team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker',
++      'team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker', 'team_switch_workspace',
+       'team_overview', 'team_models',
+       'member_create', 'project_create', 'project_owner', 'project_update',
+       'member_update', 'member_state', 'member_workspace',
+@@ -764,6 +766,8 @@ describe('Agent Team Member persona', () => {
+     expect(persona).toContain('You are an Agent Team Member')
+     const ctx = new Context()
+     try {
++      await ctx.plugin(MemorySessionDataService)
++      await ctx.plugin(Projections)
+       await ctx.plugin(SystemPrompt)
+       // provider/model are the intersection across the peer range; `cwd` is not.
+       // The values are irrelevant to the claim — only the registered NAMES are,
+diff --git a/packages/agent-team/tests/subscription-runner.spec.ts b/packages/agent-team/tests/subscription-runner.spec.ts
+index 22a4a89..d85efb1 100644
+--- a/packages/agent-team/tests/subscription-runner.spec.ts
++++ b/packages/agent-team/tests/subscription-runner.spec.ts
+@@ -11,6 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
+ import { SandboxBashExecutor } from '@deepseek-ai/dsh-bash-sandbox'
+ import { SandboxProvider } from '@deepseek-ai/dsh-sandbox'
+ import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
++import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+ import { afterAll, describe, expect, it } from 'vitest'
+@@ -120,6 +121,7 @@ class PassthroughSandboxProvider extends SandboxProvider {
+ async function realSandboxBash() {
+   const workspace = await mkdtemp(join(tmpdir(), 'dsh-team-runner-'))
+   const ctx = new Context()
++  await ctx.plugin(MemorySessionDataService)
+   await ctx.plugin(SessionProjectionRegistry)
+   await ctx.plugin(PassthroughSandboxProvider)
+   await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
+diff --git a/packages/agent-team/tests/surface-agreement.spec.ts b/packages/agent-team/tests/surface-agreement.spec.ts
+index 4f29055..163b15c 100644
+--- a/packages/agent-team/tests/surface-agreement.spec.ts
++++ b/packages/agent-team/tests/surface-agreement.spec.ts
+@@ -1,6 +1,7 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { describe, expect, it } from 'vitest'
+ import type { Context } from '@deepseek-ai/cordis'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import { harness as bootHostHarness } from './helpers/host-harness.ts'
+ import { agentTeamHumanActor } from '../src/ledger.ts'
+@@ -45,7 +46,7 @@ async function addLiveMember(ctx: Context, projectRef: AgentTeamProjectRef): Pro
+ /** One fake live Agent whose wake records what the Host really delivered. */
+ function wakeSeam(): { readonly agent: Agent; readonly state: { readonly calls: UserMessage[] } } {
+   const state = { calls: [] as UserMessage[] }
+-  const session = Session.create(SessionId('session:agreement'))
++  const session = testSession(SessionId('session:agreement'))
+   const wake = (message: UserMessage): void => { state.calls.push(message); session.append('user/message', message, { surfaceOp: 'append' }) }
+   const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [], remove: () => {} }, steer: wake, followup: wake } as unknown as Agent
+   return { agent, state }
+diff --git a/packages/agent-team/tests/surface-probe.spec.ts b/packages/agent-team/tests/surface-probe.spec.ts
+index 82f5246..2ae744b 100644
+--- a/packages/agent-team/tests/surface-probe.spec.ts
++++ b/packages/agent-team/tests/surface-probe.spec.ts
+@@ -1,7 +1,8 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { describe, expect, it } from 'vitest'
+ import { createToolResultMessage, createUserMessage, freezeMessage, ToolCallId, type Message } from '@deepseek-ai/dsh-llm'
+-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
++import { type Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
++import type { SessionMessageProjection } from '@deepseek-ai/dsh-session'
+ import { activityFact, activityText } from '../src/activity-facts.ts'
+ import { AGENT_TEAM_PLUGIN_ID } from '../src/context-source.ts'
+ import { isFactOnSurface, isMainEntryOnSurface, teamMessageSurface, visibleTeamSurface } from '../src/surface-visibility.ts'
+@@ -36,7 +37,7 @@ const prune: SessionMessageProjection<'test/prune-team-fact'> = {
+ }
+ 
+ function session() {
+-  return Session.create(SessionId('session:surface-probe'), undefined, undefined, undefined, [prune])
++  return testSession(SessionId('session:surface-probe'), [prune])
+ }
+ 
+ function factOf(body: string, messageRef = 'message:a'): AgentTeamThreadReadFact {
+@@ -137,8 +138,7 @@ describe('only complete Team-sourced facts on the current Session surface satisf
+   it('keeps valid bindings through Session restore, not through surface replacement', () => {
+     const target = session()
+     const original = result(target, 'ok')
+-    const restored = Session.fromRestore(target.id, [...target.snapshotEvents()], target.header,
+-      target.inheritedEventCount, 'shared-frozen', [prune])
++    const restored = testSession(target.id, [prune], target)
+     expect(sees(restored, 'ok')).toBe(true)
+     restored.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Summary: ok' }] }), {
+       surfaceOp: { op: 'replace', startSeq: original.seq, endSeq: original.seq }, sourceEventSeqs: [original.seq],
+@@ -181,8 +181,7 @@ describe('only complete Team-sourced facts on the current Session surface satisf
+     appendPart(0, 2)
+     expect(sees(target, 'abcdef')).toBe(false)
+     const middle = appendPart(2, 4)
+-    const restored = Session.fromRestore(target.id, [...target.snapshotEvents()], target.header,
+-      target.inheritedEventCount, 'shared-frozen', [prune])
++    const restored = testSession(target.id, [prune], target)
+     expect(sees(restored, 'abcdef')).toBe(true)
+     restored.append('test/prune-team-fact', { seq: middle.seq, text: 'Summary: cd' })
+     expect(sees(restored, 'abcdef')).toBe(false)
+@@ -244,8 +243,7 @@ describe('only complete Activity formatter output on the current Session surface
+     const target = session()
+     const activity = threadClaim()
+     activityResult(target, activity)
+-    const restored = Session.fromRestore(target.id, [...target.snapshotEvents()], target.header,
+-      target.inheritedEventCount, 'shared-frozen', [prune])
++    const restored = testSession(target.id, [prune], target)
+     expect(isFactOnSurface(visibleTeamSurface({ session: restored }), activityReadFact(activity), THREAD)).toBe(true)
+   })
+ 
+diff --git a/packages/agent-team/tests/worker-anchors.spec.ts b/packages/agent-team/tests/worker-anchors.spec.ts
+index 5104f45..55c0876 100644
+--- a/packages/agent-team/tests/worker-anchors.spec.ts
++++ b/packages/agent-team/tests/worker-anchors.spec.ts
+@@ -366,7 +366,7 @@ describe('the anchors one run\'s ending carries', () => {
+     ;(ctx.agentTeam['config'] as unknown as { worker: unknown }).worker =
+       { get: () => ({ ...workerRow().worker, enabled: false }) }
+     ctx.emit('loader/volatile-update', [])
+-    await waitFor(() => ctx.tools.schemas(agent as never).some(tool => tool.name === 'team_worker') ? undefined : true)
++    await waitFor(() => ctx.tools.getAll(agent as never).some(tool => tool.name === 'team_worker') ? undefined : true)
+ 
+     expect(executionOf(ctx.agentTeam, run.workerRef)?.state).toBe('running')
+     const stopped = await ctx.agentTeam.workerStopForAgent(agent, { workerRef: run.workerRef })
+diff --git a/packages/agent-team/tests/workspace-rules-context.spec.ts b/packages/agent-team/tests/workspace-rules-context.spec.ts
+index 5a19c1e..f4bfd8b 100644
+--- a/packages/agent-team/tests/workspace-rules-context.spec.ts
++++ b/packages/agent-team/tests/workspace-rules-context.spec.ts
+@@ -1,3 +1,4 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+@@ -6,8 +7,8 @@ import { Context } from '@deepseek-ai/cordis'
+ import Loader from '@deepseek-ai/cordis-plugin-loader'
+ import { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
+ import { createUserMessage, freezeMessage, type Message, type UserMessage } from '@deepseek-ai/dsh-llm'
+-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
++import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
++import type { SessionMessageProjection } from '@deepseek-ai/dsh-session'
+ import * as workspaceRules from '../src/workspace-rules-context.ts'
+ import {
+   renderWorkspaceRules,
+@@ -116,7 +117,7 @@ describe('Workspace rules rendering', () => {
+ const STUB_MODEL = { current: () => undefined, select: () => {} }
+ 
+ function surfaceAgent(ctx: Context): Agent {
+-  const session = Session.create(SessionId('session:workspace-rules'), undefined, undefined, undefined, [pruneWorkspaceRules])
++  const session = testSession(SessionId('session:workspace-rules'), [pruneWorkspaceRules])
+   return {
+     id: session.id, ctx, status: 'idle', options: { provider: 'mock', model: 'mock' },
+     model: STUB_MODEL, session, inbox: {} as never,
+diff --git a/packages/client-agent-team/src/client/TeamAgentImport.tsx b/packages/client-agent-team/src/client/TeamAgentImport.tsx
+index e8a8d2f..8b6556d 100644
+--- a/packages/client-agent-team/src/client/TeamAgentImport.tsx
++++ b/packages/client-agent-team/src/client/TeamAgentImport.tsx
+@@ -19,7 +19,7 @@ export function TeamAgentImport({ workspaceId, loadMembers, joinWorkspace, onJoi
+   const [loading, setLoading] = useState(true)
+   const [error, setError] = useState<string>()
+   const [pending, setPending] = useState<string>()
+-  const retry = useRef<AgentTeamJoinWorkspaceRequest>()
++  const retry = useRef<AgentTeamJoinWorkspaceRequest>(undefined)
+   const busy = useRef(false)
+   const generation = useRef(0)
+   const load = useCallback(async () => {
+diff --git a/packages/client-agent-team/src/client/TeamAgentsPanel.tsx b/packages/client-agent-team/src/client/TeamAgentsPanel.tsx
+index 8051d0a..987a7ec 100644
+--- a/packages/client-agent-team/src/client/TeamAgentsPanel.tsx
++++ b/packages/client-agent-team/src/client/TeamAgentsPanel.tsx
+@@ -352,7 +352,7 @@ function AgentRow({ workspaceId, leaveWorkspace, status, current, updateMember,
+   const [archivePending, setArchivePending] = useState(false)
+   const rowRef = useRef<HTMLDivElement>(null)
+   const selectRef = useRef<HTMLButtonElement>(null)
+-  const archiveRequest = useRef<ReturnType<typeof mintRequestId>>()
++  const archiveRequest = useRef<ReturnType<typeof mintRequestId>>(undefined)
+   const withdrawing = workspaceId !== status.member.workspaceId
+   // The Host steers a live session, rebuilds an orphaned composition, or re-runs a failed activation.
+   const recover = async (): Promise<void> => {
+diff --git a/packages/client-agent-team/src/client/TeamMainStream.tsx b/packages/client-agent-team/src/client/TeamMainStream.tsx
+index 38ef1fb..b5da773 100644
+--- a/packages/client-agent-team/src/client/TeamMainStream.tsx
++++ b/packages/client-agent-team/src/client/TeamMainStream.tsx
+@@ -89,7 +89,7 @@ export function TeamMainStream({
+   const [flashedMessage, setFlashedMessage] = useState<AgentTeamMessageRef>()
+   const draftKey: TeamDraftKey = `project:${projectRef}`
+   const sending = useRef(false)
+-  const activeOpen = useRef<symbol>()
++  const activeOpen = useRef<symbol>(undefined)
+   const uploads = useRef<readonly ComposerUpload[]>([])
+   const lastEntry = entries.at(-1)
+   const timeline = useTimelineScroll(`${entries.length}:${lastEntry === undefined ? '' : mainEntryKey(lastEntry)}`)
+diff --git a/packages/client-agent-team/src/client/TeamMessage.tsx b/packages/client-agent-team/src/client/TeamMessage.tsx
+index 6b69f7b..493bd80 100644
+--- a/packages/client-agent-team/src/client/TeamMessage.tsx
++++ b/packages/client-agent-team/src/client/TeamMessage.tsx
+@@ -355,7 +355,7 @@ function useResolvedBodyRefs({ plan, mentionNames, onOpenRef, onOpenMemberSessio
+   readonly memberOf: ((ref: AgentTeamMemberId) => ResolvedMemberRef | undefined) | undefined
+   readonly t: TeamConversationProps['t'] | undefined
+ }): {
+-  readonly markdownRef: RefObject<HTMLDivElement>
++  readonly markdownRef: RefObject<HTMLDivElement | null>
+   readonly markdownLabels: MarkdownLabels
+   readonly taskLabel: (taskNumber: number) => string
+   readonly renderRefs: (text: string) => ReactNode
+diff --git a/packages/client-agent-team/src/client/TeamProjectOwners.tsx b/packages/client-agent-team/src/client/TeamProjectOwners.tsx
+index f97de9a..70b1e8b 100644
+--- a/packages/client-agent-team/src/client/TeamProjectOwners.tsx
++++ b/packages/client-agent-team/src/client/TeamProjectOwners.tsx
+@@ -61,7 +61,7 @@ export function TeamProjectOwners({ project, members, ownerIds, responsibilities
+   // takes focus as it mounts, and closing the form returns it to that row's own Edit control once the row
+   // is interactive again — a committed save keeps the row disabled until its refresh lands.
+   const editButtons = useRef(new Map<AgentTeamMemberId, HTMLButtonElement>())
+-  const closedEdit = useRef<AgentTeamMemberId>()
++  const closedEdit = useRef<AgentTeamMemberId>(undefined)
+   useEffect(() => {
+     const closed = closedEdit.current
+     if (editing !== undefined || closed === undefined || pending !== undefined) return
+diff --git a/packages/client-agent-team/src/client/TeamThreadPage.tsx b/packages/client-agent-team/src/client/TeamThreadPage.tsx
+index 6551d99..d095b8c 100644
+--- a/packages/client-agent-team/src/client/TeamThreadPage.tsx
++++ b/packages/client-agent-team/src/client/TeamThreadPage.tsx
+@@ -89,7 +89,7 @@ export function TeamThreadPage(props: TeamThreadPageProps) {
+   const [openCard, setOpenCard] = useState<AgentTeamMessageRef>()
+   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
+   const mountedRef = useRef(false)
+-  const supplementalRef = useRef<Promise<void>>()
++  const supplementalRef = useRef<Promise<void>>(undefined)
+   const supplementalPendingRef = useRef(false)
+ 
+   const memberName = (memberId: AgentTeamMemberId): string => {
+diff --git a/packages/client-agent-team/src/client/create.module.css b/packages/client-agent-team/src/client/create.module.css
+index a099ed2..9f6d0f9 100644
+--- a/packages/client-agent-team/src/client/create.module.css
++++ b/packages/client-agent-team/src/client/create.module.css
+@@ -587,6 +587,10 @@
+ }
+ 
+ @media (pointer: coarse) {
++  .textarea {
++    font-size: 16px;
++  }
++
+   .taskToggle {
+     padding-block: 5px;
+   }
+diff --git a/packages/client-agent-team/src/client/index.ts b/packages/client-agent-team/src/client/index.ts
+index afae068..c03563c 100644
+--- a/packages/client-agent-team/src/client/index.ts
++++ b/packages/client-agent-team/src/client/index.ts
+@@ -97,7 +97,7 @@ export { TeamNavigation } from './navigation.ts'
+ const NS = 'team'
+ 
+ export const inject = [
+-  'slots', 'workspaces', 'layout', 'locale', 'remote', 'remote.session', 'sessions', 'connection', 'conversation', 'uiWorkspace',
++  'slots', 'workspaces', 'layout', 'locale', 'remote', 'remote.models', 'sessions', 'connection', 'conversation', 'uiWorkspace',
+   'configForms', 'remote.settings',
+ ]
+ 
+@@ -358,7 +358,7 @@ function teamSharedRemotes(
+     joinWorkspace: (request: AgentTeamJoinWorkspaceRequest) => ctx.remote.agentTeam.joinWorkspace(request),
+     leaveWorkspace: (request: AgentTeamLeaveWorkspaceRequest) => ctx.remote.agentTeam.leaveWorkspace(request),
+     // The Host-scoped catalog needs no live Member, so suspended ones stay editable too.
+-    loadModels: () => ctx.remote.session.modelCatalog(),
++    loadModels: () => ctx.remote.models.catalog(),
+     openMemberSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], reportFailure?: (message: string) => void) => {
+       openMemberSessionImpl(ctx, navigation, sessionId, reportFailure)
+     },
+diff --git a/packages/client-agent-team/src/client/main-stream.ts b/packages/client-agent-team/src/client/main-stream.ts
+index cb0114d..3117003 100644
+--- a/packages/client-agent-team/src/client/main-stream.ts
++++ b/packages/client-agent-team/src/client/main-stream.ts
+@@ -138,9 +138,9 @@ export function useMainStream({ workspaceId, projectRef, mainStreamHistory, read
+   const [loadingOlder, setLoadingOlder] = useState(false)
+   const [error, setError] = useState<string>()
+   const mountedRef = useRef(false)
+-  const snapshotRef = useRef<MainStreamSnapshot>()
++  const snapshotRef = useRef<MainStreamSnapshot>(undefined)
+   const refreshSequenceRef = useRef(0)
+-  const attemptedReadRef = useRef<string>()
++  const attemptedReadRef = useRef<string>(undefined)
+ 
+   const apply = useCallback((update: (current: MainStreamSnapshot | undefined) => MainStreamSnapshot): void => {
+     const next = update(snapshotRef.current)
+diff --git a/packages/client-agent-team/src/client/team-dialog-save.ts b/packages/client-agent-team/src/client/team-dialog-save.ts
+index 7473243..f399375 100644
+--- a/packages/client-agent-team/src/client/team-dialog-save.ts
++++ b/packages/client-agent-team/src/client/team-dialog-save.ts
+@@ -15,7 +15,7 @@ export function useEditDialogSave<Request>({ save, onCommitted, onClose }: {
+ } {
+   const [saving, setSaving] = useState(false)
+   const [error, setError] = useState<string>()
+-  const pendingRequest = useRef<Request>()
++  const pendingRequest = useRef<Request>(undefined)
+   const submit = async (build: (previous: Request | undefined) => Request): Promise<void> => {
+     const request = build(pendingRequest.current)
+     pendingRequest.current = request
+diff --git a/packages/client-agent-team/src/client/thread-actions.ts b/packages/client-agent-team/src/client/thread-actions.ts
+index 02e66ad..f031e18 100644
+--- a/packages/client-agent-team/src/client/thread-actions.ts
++++ b/packages/client-agent-team/src/client/thread-actions.ts
+@@ -94,7 +94,7 @@ export function useThreadFollow(
+   const [error, setError] = useState<string | undefined>()
+   const [observationFloor, setObservationFloor] = useState(0)
+   const inFlight = useRef(new Set<string>())
+-  const activeOpen = useRef<FollowOpening>()
++  const activeOpen = useRef<FollowOpening>(undefined)
+   // The requestId a lost answer retries with, keyed by action and Thread: the Host answers a repeated
+   // id from its idempotency cache, so a retry converges instead of writing twice. An id that the Host
+   // has answered is dropped — the next write is a new operation, not a replay of the last one.
+diff --git a/packages/client-agent-team/src/client/thread-controller-state.ts b/packages/client-agent-team/src/client/thread-controller-state.ts
+index 8917cdd..9faafe8 100644
+--- a/packages/client-agent-team/src/client/thread-controller-state.ts
++++ b/packages/client-agent-team/src/client/thread-controller-state.ts
+@@ -66,12 +66,12 @@ export function useThreadControllerState(options: TeamThreadControllerOptions) {
+   // The Message this opening lands on, held until its row exists: the jump is
+   // decided from the first read, and rows render a paint later.
+   const [pendingJump, setPendingJump] = useState<AgentTeamMessageRef>()
+-  const pulsedRef = useRef<AgentTeamMessageRef>()
++  const pulsedRef = useRef<AgentTeamMessageRef>(undefined)
+   const [pendingAction, setPendingAction] = useState<ThreadWriteAction>()
+   const [loading, setLoading] = useState(true)
+   const [error, setError] = useState<string>()
+   const [pendingFiles, setPendingFiles] = useState<readonly File[]>([])
+-  const activeGenerationRef = useRef<ThreadOpening>()
++  const activeGenerationRef = useRef<ThreadOpening>(undefined)
+   const mutationRequests = useRef(new Map<TaskWriteAction, AgentTeamRequestId>())
+   const writes = useRef(new Map<AgentTeamThreadRef, ThreadWriteAction>())
+   const uploads = useRef<readonly ComposerUpload[]>([])
+diff --git a/packages/client-agent-team/src/client/timeline-scroll.ts b/packages/client-agent-team/src/client/timeline-scroll.ts
+index 118a24d..748e28d 100644
+--- a/packages/client-agent-team/src/client/timeline-scroll.ts
++++ b/packages/client-agent-team/src/client/timeline-scroll.ts
+@@ -10,7 +10,7 @@ interface Anchor {
+ }
+ 
+ export interface TimelineScroll {
+-  readonly ref: React.RefObject<HTMLElement>
++  readonly ref: React.RefObject<HTMLElement | null>
+   onScroll: () => void
+   isPinned: () => boolean
+   scrollToBottom: () => void
+@@ -75,9 +75,9 @@ function messageByRef(element: HTMLElement, messageRef: string): HTMLElement | u
+ export function useTimelineScroll(contentKey: string): TimelineScroll {
+   const ref = useRef<HTMLElement>(null)
+   const pinnedRef = useRef(true)
+-  const anchorRef = useRef<Anchor>()
+-  const correctedTop = useRef<number>()
+-  const scrollFrameRef = useRef<number>()
++  const anchorRef = useRef<Anchor>(undefined)
++  const correctedTop = useRef<number>(undefined)
++  const scrollFrameRef = useRef<number>(undefined)
+ 
+   // A scroll event for a component-owned write may arrive after content grows. Remember an actual
+   // position change so that stale event cannot be mistaken for the reader leaving the tail.
+diff --git a/packages/client-agent-team/tests/bench/runtime-assembly.tsx b/packages/client-agent-team/tests/bench/runtime-assembly.tsx
+index a360739..71dc2a3 100644
+--- a/packages/client-agent-team/tests/bench/runtime-assembly.tsx
++++ b/packages/client-agent-team/tests/bench/runtime-assembly.tsx
+@@ -4,7 +4,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
+ import { COMMON_NS, LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+ import { en as commonEn, zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/index.ts'
+ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+-import { SlotTestRuntime, contextMenuHook, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
++import { SlotTestRuntime, contextMenuHook, stubConfigForm, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
+ import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+ import { apply as applySidebar, inject as injectSidebar } from '@deepseek-ai/dsh-client-ui-sidebar/client'
+ import { apply as applyConversation, inject as injectConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
+@@ -20,7 +20,7 @@ function Frame({ renderSlot, usePanelInfo }: FrameProps) {
+   return <>
+     <button type="button" data-test-control onClick={() => { setCollapsed(value => !value) }}>Toggle fixture sidebar</button>
+     {/* The bench never opens drawer mode: no Team surface reads that owner share. */}
+-    {renderSlot('sidebar', { collapsed, width: collapsed ? 56 : 280, drawer: false })}
++    {renderSlot('sidebar', { collapsed, width: collapsed ? 56 : 280, drawer: false, animating: false })}
+     {renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })}
+   </>
+ }
+@@ -176,7 +176,7 @@ export async function createBenchRuntime(
+       }
+       await runtime.mount({ inject: [...injectSidebar], apply: applySidebar })
+       runtime.slots.provideRoot({ props: { useContextMenu: contextMenuHook() } })
+-      await runtime.mount({ inject: [...injectConversation], apply: applyConversation })
++      await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
+       // The manager fixture mounts the Conversation but not the optional preset
+       // plugins. Keep their public seats present so shadow release is observable.
+       runtime.slots.inject('conversation.hero.agentPreset', () => runtime.slots.register({ name: 'conversation.hero.agentPreset' }, (() => null) as never))
+diff --git a/packages/client-agent-team/tests/harness.tsx b/packages/client-agent-team/tests/harness.tsx
+index 5578668..7520d90 100644
+--- a/packages/client-agent-team/tests/harness.tsx
++++ b/packages/client-agent-team/tests/harness.tsx
+@@ -143,7 +143,7 @@ export async function createClientBench(options?: ClientTestBenchOptions) {
+     }))
+ 
+     shell.runtime.remote.provideNamespaces({
+-      session: { modelCatalog: projectsAndMembers.modelCatalog },
++      models: { catalog: projectsAndMembers.modelCatalog },
+       settings: {
+         describe: settingsAndSubscriptions.settingsDescribe,
+         mutate: settingsAndSubscriptions.settingsMutate,
+diff --git a/packages/client-agent-team/tests/slots.client.spec.ts b/packages/client-agent-team/tests/slots.client.spec.ts
+index fa7c2b4..e0be85b 100644
+--- a/packages/client-agent-team/tests/slots.client.spec.ts
++++ b/packages/client-agent-team/tests/slots.client.spec.ts
+@@ -60,7 +60,7 @@ async function bench(persisted: string | null = null) {
+       },
+     })),
+   })
+-  ctx.provide('remote.session', { modelCatalog: vi.fn(async () => ({ ok: true, value: { groups: [], failures: [] } })) })
++  ctx.provide('remote.models', { catalog: vi.fn(async () => ({ ok: true, value: { groups: [], failures: [] } })) })
+   ctx.provide('conversation', { input: { for: () => ({ submit: vi.fn() }) } } as never)
+   ctx.provide('sessions', {
+     create: vi.fn(async () => { throw new Error('this slot bench does not create Sessions') }),
+diff --git a/packages/client-agent-team/tests/team-inbox.client.spec.tsx b/packages/client-agent-team/tests/team-inbox.client.spec.tsx
+index 20205a7..b1ca0c9 100644
+--- a/packages/client-agent-team/tests/team-inbox.client.spec.tsx
++++ b/packages/client-agent-team/tests/team-inbox.client.spec.tsx
+@@ -561,10 +561,14 @@ describe('Team Inbox surfaces', () => {
+       b.runtime.ctx.teamNavigation.actions().selectThread('thread:derived' as never, 'project:engineering' as never, 'task:derived' as never, 2)
+       await waitFor(() => expect(b.runtime.ctx.teamNavigation.getSnapshot().threadRef).toBe('thread:derived'))
+       fireEvent.click(await b.view.findByRole('button', { name: '返回项目' }))
+-      await waitFor(() => expect(b.view.container.querySelector('[data-team-panel="thread:1"]')).not.toBeNull())
++      // The panel can mount before its messages arrive. A second flash must fail immediately once the row appears.
++      const restored = await waitFor(() => {
++        const row = b.view.container.querySelector('[data-team-panel="thread:1"] [data-message-ref="message:addressed"]')
++        expect(row).not.toBeNull()
++        return row!
++      })
+       expect(centred.filter(ref => ref === 'message:addressed')).toHaveLength(centredOnOpen)
+-      const restored = b.view.container.querySelector('[data-team-panel="thread:1"] [data-message-ref="message:addressed"]')
+-      expect(restored?.getAttribute('data-reply-flash')).toBeNull()
++      expect(restored.getAttribute('data-reply-flash')).toBeNull()
+     } finally {
+       if (original === undefined) Reflect.deleteProperty(window.HTMLElement.prototype, 'scrollIntoView')
+       else window.HTMLElement.prototype.scrollIntoView = original
+diff --git a/packages/client-agent-team/tests/team-main-stream.client.spec.tsx b/packages/client-agent-team/tests/team-main-stream.client.spec.tsx
+index 7312f3c..8da6be5 100644
+--- a/packages/client-agent-team/tests/team-main-stream.client.spec.tsx
++++ b/packages/client-agent-team/tests/team-main-stream.client.spec.tsx
+@@ -153,8 +153,8 @@ describe('Team Main stream', () => {
+         },
+       },
+     }] })
+-    const block = b.view.container.querySelector('[data-main-entry="subscription-event"]')!
+     expect(await b.view.findByText('main CI')).toBeTruthy()
++    const block = b.view.container.querySelector('[data-main-entry="subscription-event"]')!
+     expect(b.view.getByText('CI failed on main: "fix: …" (#1234)')).toBeTruthy()
+     expect(b.view.getByText('<b>不是 HTML</b>')).toBeTruthy()
+     expect(block.querySelector('b')).toBeNull()
+diff --git a/packages/client-agent-team/tests/team-member-editor.client.spec.tsx b/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
+index 2eb6fae..e9f03aa 100644
+--- a/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
++++ b/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
+@@ -41,11 +41,11 @@ describe('ModelPickerField catalog load', () => {
+ 
+   it('turns a synchronously refused read into a retryable error instead of endless loading', async () => {
+     const loadModels = vi.fn((): Promise<RemoteResult<TeamModelCatalog>> => {
+-      throw new Error('remote.session is unavailable')
++      throw new Error('remote.models is unavailable')
+     })
+     renderPicker(loadModels)
+     expect(await screen.findByRole('alert')).toBeTruthy()
+-    expect(screen.getByRole('alert').textContent).toContain('remote.session is unavailable')
++    expect(screen.getByRole('alert').textContent).toContain('remote.models is unavailable')
+     expect(screen.queryByText('正在加载模型目录…')).toBeNull()
+     expect(screen.queryByRole('button', { name: '模型' })).toBeNull()
+   })
+@@ -68,7 +68,7 @@ describe('ModelPickerField catalog load', () => {
+     renderPicker(loadModels)
+     await waitFor(() => { expect(loadModels).toHaveBeenCalledTimes(1) })
+     resolveLoad(catalogOk())
+-    expect(await screen.findAllByRole('button', { name: '模型' })).toHaveLength(2)
++    await waitFor(() => expect(screen.getAllByRole('button', { name: '模型' })).toHaveLength(2))
+     expect(loadModels).toHaveBeenCalledTimes(1)
+   })
+ 
+diff --git a/packages/client-agent-team/tests/team-project-panel.client.spec.tsx b/packages/client-agent-team/tests/team-project-panel.client.spec.tsx
+index 38cf9b7..8331c9a 100644
+--- a/packages/client-agent-team/tests/team-project-panel.client.spec.tsx
++++ b/packages/client-agent-team/tests/team-project-panel.client.spec.tsx
+@@ -321,6 +321,7 @@ describe('Team Project discussion panel', () => {
+     // A second row, so the container's single child is the wrapper rather than an
+     // accident of a one-row timeline.
+     fireEvent.change(within(panel).getByRole('textbox', { name: '消息内容' }), { target: { value: '第二条消息' } })
++    await waitFor(() => expect(within(panel).getByRole('button', { name: '发送' }).hasAttribute('disabled')).toBe(false))
+     fireEvent.click(within(panel).getByRole('button', { name: '发送' }))
+     await within(panel).findByText('第二条消息')
+     const timeline = await within(panel).findByRole('region', { name: '消息时间线' })
+@@ -332,7 +333,7 @@ describe('Team Project discussion panel', () => {
+     // also have exactly one child.
+     const content = timeline.firstElementChild!
+     expect(content.className).toContain('panelContent')
+-    expect(content.querySelectorAll('[data-message-ref]').length).toBeGreaterThan(1)
++    await waitFor(() => expect(content.querySelectorAll('[data-message-ref]').length).toBeGreaterThan(1))
+     await b.runtime.dispose()
+   })
+ 
+diff --git a/packages/client-agent-team/tests/team-send-retry.client.spec.tsx b/packages/client-agent-team/tests/team-send-retry.client.spec.tsx
+index cc1d297..5488ccf 100644
+--- a/packages/client-agent-team/tests/team-send-retry.client.spec.tsx
++++ b/packages/client-agent-team/tests/team-send-retry.client.spec.tsx
+@@ -409,6 +409,7 @@ describe('Team send retry', () => {
+       fireEvent.change(fileInput, { target: { files: [new File(['original file'], 'reply.txt', { type: 'text/plain' })] } })
+       await within(panel()).findByRole('button', { name: '移除 reply.txt' })
+     }
++    await waitFor(() => expect(within(panel()).getByRole('button', { name: '发送' }).hasAttribute('disabled')).toBe(false))
+     fireEvent.click(within(panel()).getByRole('button', { name: '发送' }))
+     await waitFor(() => { expect(runtime.reply).toHaveBeenCalledTimes(1) })
+ 
+diff --git a/packages/tool-agent-team/src/index.ts b/packages/tool-agent-team/src/index.ts
+index 9c13d97..0b85e31 100644
+--- a/packages/tool-agent-team/src/index.ts
++++ b/packages/tool-agent-team/src/index.ts
+@@ -1,6 +1,6 @@
+ import type { Context } from '@deepseek-ai/cordis'
+ import { teamSubscription } from './subscription.ts'
+-import { teamAttention, teamDm, teamInbox, teamMessage, teamReminder, teamTask, teamThread, teamView } from './member-tools.ts'
++import { teamAttention, teamDm, teamInbox, teamMessage, teamReminder, teamSwitchWorkspace, teamTask, teamThread, teamView } from './member-tools.ts'
+ import { memberCreate, memberState, memberUpdate, memberWorkspace, projectCreate, projectOwner, projectUpdate, teamModels, teamOverview } from './manager-tools.ts'
+ import { teamWorker } from './worker-tool.ts'
+ 
+@@ -16,7 +16,7 @@ export interface Config {
+ export function apply(ctx: Context, config: Config = {}): void {
+   const tools = [
+     teamInbox, teamReminder, teamThread, teamAttention, teamMessage, teamDm,
+-    teamTask, teamView, teamOverview, teamModels, teamSubscription, teamWorker,
++    teamTask, teamView, teamOverview, teamModels, teamSubscription, teamWorker, teamSwitchWorkspace,
+     memberCreate, projectCreate, projectOwner, projectUpdate, memberUpdate, memberState, memberWorkspace,
+   ]
+   if (config.only === undefined) {
+diff --git a/packages/tool-agent-team/src/manager-tools.ts b/packages/tool-agent-team/src/manager-tools.ts
+index 0602c5b..1d792c9 100644
+--- a/packages/tool-agent-team/src/manager-tools.ts
++++ b/packages/tool-agent-team/src/manager-tools.ts
+@@ -107,7 +107,7 @@ function managerSessionEvidence(locator: AgentTeamManagerSessionEvidenceLocator)
+ }
+ 
+ /**
+- * The model routes a Member may run. This reads the Session controller's own
++ * The model routes a Member may run. This reads the model controller's own
+  * catalog rather than restating it, so the manager can never offer a route the
+  * Web member editor does not, and a provider whose lookup failed is reported as
+  * a failure rather than folded into an empty list.
+diff --git a/packages/tool-agent-team/src/member-tools.ts b/packages/tool-agent-team/src/member-tools.ts
+index acfa083..f8e41a3 100644
+--- a/packages/tool-agent-team/src/member-tools.ts
++++ b/packages/tool-agent-team/src/member-tools.ts
+@@ -40,6 +40,20 @@ function taskNumberOf(host: AgentTeam, workspaceId: WorkspaceId, task: { taskRef
+   return resolved === undefined ? {} : { taskNumber: resolved.taskNumber }
+ }
+ 
++export const teamSwitchWorkspace = defineTool({
++  name: 'team_switch_workspace',
++  description: 'Switch this Session’s working directory to a joined Workspace. Use its exact Workspace id from team_view. This changes relative paths and checkout instructions without changing participation or permissions.',
++  parameters: { workspace: { type: 'string', required: true, description: 'Exact joined Workspace id.' } },
++  output: {
++    schema: { type: 'string' },
++    render: (_args, cwd) => [{ type: 'text', text: cwd }],
++  },
++  async execute({ workspace }, { agent, signal }) {
++    if (agent === undefined) throw new Error('team_switch_workspace requires an Agent session')
++    return service(agent).switchWorkspaceForAgent(agent, workspace as WorkspaceId, signal)
++  },
++})
++
+ export const teamInbox = defineTool({
+   name: 'team_inbox',
+   description: 'List your bounded Team Inbox across all joined Workspaces for triage: unread Thread summaries and one row per Project Main stream with unread for you, with counts, without message bodies and without marking anything read. Read a selected Thread with team_thread read; the inbox itself authorizes no mutation. This is your own unread queue; to see work in flight (whether or not you have unread on it), use team_task board.',
+diff --git a/packages/tool-agent-team/tests/blank-parameter-tolerance.spec.ts b/packages/tool-agent-team/tests/blank-parameter-tolerance.spec.ts
+index 2ed9ebc..9a89575 100644
+--- a/packages/tool-agent-team/tests/blank-parameter-tolerance.spec.ts
++++ b/packages/tool-agent-team/tests/blank-parameter-tolerance.spec.ts
+@@ -1,6 +1,7 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { describe, expect, it, vi } from 'vitest'
+ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import { renderText, teamTools } from './render-text.ts'
+ 
+ /**
+@@ -58,7 +59,7 @@ function messageHost(overrides: Record<string, unknown> = {}): Record<string, un
+ }
+ 
+ async function call(tool: ToolDefinition, args: Record<string, unknown>, host: Record<string, unknown>): Promise<unknown> {
+-  const agent = { id: 'agent:tool-test', options: {}, session: Session.create(SessionId('session:tool-test')), ctx: { get: (name: string) => name === 'agentTeam' ? host : undefined } }
++  const agent = { id: 'agent:tool-test', options: {}, session: testSession(SessionId('session:tool-test')), ctx: { get: (name: string) => name === 'agentTeam' ? host : undefined } }
+   return await tool.execute(args, { agent, callId: 'call:1', signal: new AbortController().signal } as never)
+ }
+ 
+diff --git a/packages/tool-agent-team/tests/optional-slot-matrix.spec.ts b/packages/tool-agent-team/tests/optional-slot-matrix.spec.ts
+index b664e64..ba58ae1 100644
+--- a/packages/tool-agent-team/tests/optional-slot-matrix.spec.ts
++++ b/packages/tool-agent-team/tests/optional-slot-matrix.spec.ts
+@@ -1,6 +1,7 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { describe, expect, it, vi } from 'vitest'
+ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import { teamTools } from './render-text.ts'
+ 
+ /**
+@@ -262,7 +263,7 @@ function filledArgs(tool: ToolDefinition, baseline: Record<string, unknown>): Re
+ }
+ 
+ async function call(tool: ToolDefinition, args: Record<string, unknown>, host: Record<string, unknown>): Promise<unknown> {
+-  const agent = { id: 'agent:matrix', options: {}, session: Session.create(SessionId('session:matrix')), ctx: { get: (name: string) => name === 'agentTeam' ? host : undefined } }
++  const agent = { id: 'agent:matrix', options: {}, session: testSession(SessionId('session:matrix')), ctx: { get: (name: string) => name === 'agentTeam' ? host : undefined } }
+   return await tool.execute(args, { agent, callId: 'call:1', signal: SIGNAL } as never)
+ }
+ 
+@@ -295,11 +296,11 @@ describe('every action tolerates every optional slot filled with its neutral val
+     })
+   }
+ 
+-  it('covers every registered tool that takes an argument, including tools without an action enum', () => {
+-    // The exemption is derived, not a name list: a tool whose parameter pocket
+-    // is empty has no optional slot to fill, so the matrix has no row to write
+-    // for it. Everything else must have one.
+-    const withParameters = [...teamTools()].filter(([, tool]) => Object.keys(parameterProperties(tool)).length > 0).map(([name]) => name)
++  it('covers every registered tool with optional arguments', () => {
++    const withParameters = [...teamTools()].filter(([, tool]) => {
++      const required = (tool.parameters as { required?: readonly string[] }).required ?? []
++      return Object.keys(parameterProperties(tool)).some(key => !required.includes(key))
++    }).map(([name]) => name)
+     expect([...new Set(CASES.map(scenario => scenario.tool))].sort()).toEqual(withParameters.sort())
+   })
+ 
+diff --git a/packages/tool-agent-team/tests/reading-capacity.spec.ts b/packages/tool-agent-team/tests/reading-capacity.spec.ts
+index e2b99bf..66bf7fb 100644
+--- a/packages/tool-agent-team/tests/reading-capacity.spec.ts
++++ b/packages/tool-agent-team/tests/reading-capacity.spec.ts
+@@ -1,6 +1,7 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { describe, expect, it } from 'vitest'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import { budgetReading, messagePartText, readingCapacity } from '../src/reading-budget.ts'
+ 
+ function reader(resolveModelInfo?: () => Promise<unknown>): Agent {
+@@ -53,7 +54,7 @@ describe('bounded reading capacity cancellation', () => {
+ })
+ 
+ function emptyContext(): Agent {
+-  return { session: Session.create(SessionId('session:reading-budget')) } as Agent
++  return { session: testSession(SessionId('session:reading-budget')) } as unknown as Agent
+ }
+ 
+ describe('bounded read selection', () => {
+diff --git a/packages/tool-agent-team/tests/registration.spec.ts b/packages/tool-agent-team/tests/registration.spec.ts
+index a497c0e..fd696ee 100644
+--- a/packages/tool-agent-team/tests/registration.spec.ts
++++ b/packages/tool-agent-team/tests/registration.spec.ts
+@@ -12,7 +12,7 @@ describe('Team tool registration', () => {
+     mount()
+     expect(register.mock.calls.map(([tool]) => tool.name)).toEqual([
+       'team_inbox', 'team_reminder', 'team_thread', 'team_attention', 'team_message', 'team_dm',
+-      'team_task', 'team_view', 'team_overview', 'team_models', 'team_subscription', 'team_worker',
++      'team_task', 'team_view', 'team_overview', 'team_models', 'team_subscription', 'team_worker', 'team_switch_workspace',
+       'member_create', 'project_create', 'project_owner', 'project_update', 'member_update',
+       'member_state', 'member_workspace',
+     ])
+diff --git a/packages/tool-agent-team/tests/tool-test-host.ts b/packages/tool-agent-team/tests/tool-test-host.ts
+index af32996..287f56b 100644
+--- a/packages/tool-agent-team/tests/tool-test-host.ts
++++ b/packages/tool-agent-team/tests/tool-test-host.ts
+@@ -1,6 +1,7 @@
++import { testSession } from '../../../scripts/test-session.ts'
+ import { vi } from 'vitest'
+ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import type AgentTeam from '@contexera/dsh-agent-team/host'
+ import type {
+   AgentTeamActivityRef,
+@@ -517,7 +518,7 @@ export async function callTool<T = unknown>(
+   const agent = {
+     id: 'agent:tool-test',
+     options: {},
+-    session: Session.create(SessionId('session:tool-test')),
++    session: testSession(SessionId('session:tool-test')),
+     ctx: { get: (name: string) => (name === 'agentTeam' ? host : undefined) },
+   }
+   return (await tool.execute(args, { agent, callId, signal: new AbortController().signal } as never)) as T
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 63fc68a..daa2ce6 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -22,23 +22,23 @@ importers:
+         version: 4.6.6
+     devDependencies:
+       '@deepseek-ai/dsh-storage-sqlite':
+-        specifier: 0.2.2-rc.1
+-        version: 0.2.2-rc.1
++        specifier: 0.3.0-rc.1
++        version: 0.3.0-rc.1
+       '@testing-library/dom':
+         specifier: ^10.4.1
+         version: 10.4.2
+       '@testing-library/react':
+         specifier: ^16.3.2
+-        version: 16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
++        version: 16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+       '@types/node':
+         specifier: ^26.6.5
+         version: 26.6.5
+       '@types/react':
+-        specifier: ~18.3.31
+-        version: 18.3.31
++        specifier: 19.3.2
++        version: 19.3.2
+       '@types/react-dom':
+-        specifier: ~18.3.7
+-        version: 18.3.7(@types/react@18.3.31)
++        specifier: 19.3.0
++        version: 19.3.0(@types/react@19.3.2)
+       jscpd:
+         specifier: ^5.0.16
+         version: 5.4.1
+@@ -46,11 +46,11 @@ importers:
+         specifier: ^30.0.1
+         version: 30.1.3
+       react:
+-        specifier: ^18.3.1
+-        version: 18.3.1
++        specifier: 19.3.1
++        version: 19.3.1
+       react-dom:
+-        specifier: ^18.3.1
+-        version: 18.3.1(react@18.3.1)
++        specifier: 19.3.1
++        version: 19.3.1(react@19.3.1)
+       tsx:
+         specifier: ^4.23.15
+         version: 4.23.15
+@@ -59,7 +59,7 @@ importers:
+         version: 5.9.3
+       use-sync-external-store:
+         specifier: 1.7.0
+-        version: 1.7.0(react@18.3.1)
++        version: 1.7.0(react@19.3.1)
+       vite:
+         specifier: ^8.3.4
+         version: 8.3.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+@@ -265,17 +265,17 @@ packages:
+     resolution: {integrity: sha512-OoKoR0f76dCY666JlcbhmVTs2drYj1GUXZTYTcbUgJjh9Nv41aFfZ21bPQTERm5+L5cBDo466NltB2lplS5GBw==}
+     engines: {node: '>=20.19.0'}
+ 
+-  '@deepseek-ai/cosmokit@1.9.0':
+-    resolution: {integrity: sha512-5O1S53mZiJyZYcvxxD0Qv1EY7qFPSxbGyD8CbVK6gw7W9FvcXZj2YIX1ZkOqyQQ3Xt2rFkZDHJv0+V3Zmmp8CA==}
++  '@deepseek-ai/cosmokit@1.10.0':
++    resolution: {integrity: sha512-VsMEVAWWunVrksLYkVQAsfi/HXRswXaxzW3uP2ChLbTE6KWWXC9TbLYab3mYH2Mjrt10eIpN/+8HjhK22FQ8EQ==}
+ 
+-  '@deepseek-ai/dsh-storage-sqlite@0.2.2-rc.1':
+-    resolution: {integrity: sha512-2b7/kxteG2H0HgjEz00yS20l6wEr//vR4XgXJxIQ8gwWHTU2zr8serbraPHG6QypJD5Z2pRJrmaMeT/s77quCA==}
++  '@deepseek-ai/dsh-storage-sqlite@0.3.0-rc.1':
++    resolution: {integrity: sha512-GFVQwhGJ14kY9LbW4tBk7tShi8nJ2DZE9r8Phe8wadWCXmnkQQMtHXnrtjLSWed6zq9MziS26waDie8ZHAsxmg==}
+     peerDependencies:
+-      '@deepseek-ai/cordis': ~4.1.0
+-      '@deepseek-ai/dsh-storage': 0.2.2-rc.1
++      '@deepseek-ai/cordis': ~4.2.0
++      '@deepseek-ai/dsh-storage': 0.3.0-rc.1
+ 
+-  '@deepseek-ai/schemastery@3.19.0':
+-    resolution: {integrity: sha512-bDXoYQa7ghAhmdYD5VPlzKxEzJV/aKkz5l4V5h1u06z8GAPN1ROewSjvR9WiXhpa52E9fng8lpH5QdCRIQgnyQ==}
++  '@deepseek-ai/schemastery@3.20.0':
++    resolution: {integrity: sha512-5jjK2uORfj3SK+mcoK+4gBCIDxuoL1mI3BQ5IDoAgRBQE98Znuxg6CBsyJAebuQY5iVbRfACFzggUg7qVW9B+Q==}
+ 
+   '@earendil-works/pi-agent-core@1.9.1':
+     resolution: {integrity: sha512-CYdxI3X4+q3SBQ4ry/hybpkTr/7SO+EwcWBYgd1pfxfsjazum/u580A/qVU80TC70urepi/h/BmEc0xKy8p6Bw==}
+@@ -710,16 +710,13 @@ packages:
+   '@types/node@26.6.5':
+     resolution: {integrity: sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==}
+ 
+-  '@types/prop-types@15.7.15':
+-    resolution: {integrity: sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==}
+-
+-  '@types/react-dom@18.3.7':
+-    resolution: {integrity: sha512-MEe3UeoENYVFXzoXEWsvcpg6ZvlrFNlOQ7EOsvhI3CfAXwzPfO8Qwuxd40nepsYKqyyVQnTdEfv68q91yLcKrQ==}
++  '@types/react-dom@19.3.0':
++    resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
+     peerDependencies:
+-      '@types/react': ^18.0.0
++      '@types/react': ^19.3.0
+ 
+-  '@types/react@18.3.31':
+-    resolution: {integrity: sha512-vfEqpXTvwT91yhmwdfouStN2hSKwTvyRs8qpLfADyrq/kxDw0hZM7Wk9Ug1FELj8hIby+S/+kQCSRFF32nv2Qw==}
++  '@types/react@19.3.2':
++    resolution: {integrity: sha512-0QJbb58RxWJL3VAa5tvk7QhJamz0S+MpFL2xDuF/+THRR+kldyhPjRZ1iwvK45AEHZ1BVGS3otPsl7QlNVRizQ==}
+ 
+   '@types/retry@0.12.0':
+     resolution: {integrity: sha512-wWKOClTTiizcZhXnPY4wikVAwmdYHp8q6DmC+EJUzAMsycb7HB32Kh9RN4+0gExjmPmZSAQjgURXIGATPegAvA==}
+@@ -1109,10 +1106,6 @@ packages:
+   long@5.3.2:
+     resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
+ 
+-  loose-envify@1.4.0:
+-    resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
+-    hasBin: true
+-
+   lovely-mermaid@0.3.3:
+     resolution: {integrity: sha512-EMLJS934qwt2MLO/a5o+T/89HGbuXZPwmCpHIhHO+DVrm+y5tHlEHgpZzlC2o4yW/rFPHRFO9xSMafzqH4wH5A==}
+     engines: {node: '>=18'}
+@@ -1246,16 +1239,16 @@ packages:
+   quickjs-wasi@3.6.2:
+     resolution: {integrity: sha512-FCqGtGOrMgzUiIrMNMA2YnsOxCNwo31dzqXvclXUC6xeT35NJLKXQJsvbeCTjvoFAwZgEAPg8U6+KAPDGXn8Mg==}
+ 
+-  react-dom@18.3.1:
+-    resolution: {integrity: sha512-5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==}
++  react-dom@19.3.1:
++    resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
+     peerDependencies:
+-      react: ^18.3.1
++      react: ^19.3.1
+ 
+   react-is@17.0.2:
+     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
+ 
+-  react@18.3.1:
+-    resolution: {integrity: sha512-wS+hAgJShR0KhEvPJArfuPVN1+Hz1t0Y6n5jLrGQbkb4urgPE/0Rve+1kMB1v/oWgHgm4WIcV+i7F2pTVj+2iQ==}
++  react@19.3.1:
++    resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
+     engines: {node: '>=0.10.0'}
+ 
+   require-from-string@2.0.2:
+@@ -1282,8 +1275,8 @@ packages:
+     resolution: {integrity: sha512-xAg7SOnEhrm5zI3puOOKyy1OMcMlIJZYNJY7xLBwSze0UjhPLnWfj2GF2EpT0jmzaJKIWKHLsaSSajf35bcYnA==}
+     engines: {node: '>=v12.22.7'}
+ 
+-  scheduler@0.23.2:
+-    resolution: {integrity: sha512-UOShsPwz7NrMUqhR6t0hWjFduvOzbtv7toDH1/hIrfRNIDBnnBWd0CwJTGvTpngVlmwGCdP9/Zl/tVrDqcuYzQ==}
++  scheduler@0.28.0:
++    resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
+ 
+   semver@7.8.5:
+     resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+@@ -1854,15 +1847,15 @@ snapshots:
+ 
+   '@csstools/css-tokenizer@4.0.2': {}
+ 
+-  '@deepseek-ai/cosmokit@1.9.0': {}
++  '@deepseek-ai/cosmokit@1.10.0': {}
+ 
+-  '@deepseek-ai/dsh-storage-sqlite@0.2.2-rc.1':
++  '@deepseek-ai/dsh-storage-sqlite@0.3.0-rc.1':
+     dependencies:
+-      '@deepseek-ai/schemastery': 3.19.0
++      '@deepseek-ai/schemastery': 3.20.0
+ 
+-  '@deepseek-ai/schemastery@3.19.0':
++  '@deepseek-ai/schemastery@3.20.0':
+     dependencies:
+-      '@deepseek-ai/cosmokit': 1.9.0
++      '@deepseek-ai/cosmokit': 1.10.0
+       '@standard-schema/spec': 1.1.0
+ 
+   '@earendil-works/pi-agent-core@1.9.1(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.2)(zod@4.6.6)':
+@@ -2232,15 +2225,15 @@ snapshots:
+       picocolors: 1.1.1
+       pretty-format: 27.5.1
+ 
+-  '@testing-library/react@16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
++  '@testing-library/react@16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+     dependencies:
+       '@babel/runtime': 7.29.7
+       '@testing-library/dom': 10.4.2
+-      react: 18.3.1
+-      react-dom: 18.3.1(react@18.3.1)
++      react: 19.3.1
++      react-dom: 19.3.1(react@19.3.1)
+     optionalDependencies:
+-      '@types/react': 18.3.31
+-      '@types/react-dom': 18.3.7(@types/react@18.3.31)
++      '@types/react': 19.3.2
++      '@types/react-dom': 19.3.0(@types/react@19.3.2)
+ 
+   '@types/aria-query@5.0.4': {}
+ 
+@@ -2257,15 +2250,12 @@ snapshots:
+     dependencies:
+       undici-types: 8.9.0
+ 
+-  '@types/prop-types@15.7.15': {}
+-
+-  '@types/react-dom@18.3.7(@types/react@18.3.31)':
++  '@types/react-dom@19.3.0(@types/react@19.3.2)':
+     dependencies:
+-      '@types/react': 18.3.31
++      '@types/react': 19.3.2
+ 
+-  '@types/react@18.3.31':
++  '@types/react@19.3.2':
+     dependencies:
+-      '@types/prop-types': 15.7.15
+       csstype: 3.2.3
+ 
+   '@types/retry@0.12.0': {}
+@@ -2633,10 +2623,6 @@ snapshots:
+ 
+   long@5.3.2: {}
+ 
+-  loose-envify@1.4.0:
+-    dependencies:
+-      js-tokens: 4.0.0
+-
+   lovely-mermaid@0.3.3: {}
+ 
+   lru-cache@11.5.3: {}
+@@ -2747,17 +2733,14 @@ snapshots:
+ 
+   quickjs-wasi@3.6.2: {}
+ 
+-  react-dom@18.3.1(react@18.3.1):
++  react-dom@19.3.1(react@19.3.1):
+     dependencies:
+-      loose-envify: 1.4.0
+-      react: 18.3.1
+-      scheduler: 0.23.2
++      react: 19.3.1
++      scheduler: 0.28.0
+ 
+   react-is@17.0.2: {}
+ 
+-  react@18.3.1:
+-    dependencies:
+-      loose-envify: 1.4.0
++  react@19.3.1: {}
+ 
+   require-from-string@2.0.2: {}
+ 
+@@ -2792,9 +2775,7 @@ snapshots:
+     dependencies:
+       xmlchars: 2.2.0
+ 
+-  scheduler@0.23.2:
+-    dependencies:
+-      loose-envify: 1.4.0
++  scheduler@0.28.0: {}
+ 
+   semver@7.8.5: {}
+ 
+@@ -2866,9 +2847,9 @@ snapshots:
+ 
+   undici@8.12.4: {}
+ 
+-  use-sync-external-store@1.7.0(react@18.3.1):
++  use-sync-external-store@1.7.0(react@19.3.1):
+     dependencies:
+-      react: 18.3.1
++      react: 19.3.1
+ 
+   vite-tsconfig-paths@6.1.1(typescript@5.9.3)(vite@8.3.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)):
+     dependencies:
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 01dd4ed..c0adbd2 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -20,10 +20,10 @@ autoInstallPeers: false
+ # pnpm admits a version younger than its minimum release age only when it is
+ # listed here, and maintains the list itself while installing.
+ minimumReleaseAgeExclude:
+-  - '@deepseek-ai/cosmokit@1.9.0'
+-  - '@deepseek-ai/dsh-storage-sqlite@0.2.2-rc.1'
+-  - '@deepseek-ai/schemastery@3.19.0'
++  - '@deepseek-ai/dsh-storage-sqlite@0.3.0-rc.1'
+   - '@botiverse/oar@0.95.1'
++  - '@deepseek-ai/cosmokit@1.10.0'
++  - '@deepseek-ai/schemastery@3.20.0'
+ 
+ # Pi pins minimatch exactly. Drop this override once Pi moves past GHSA-3924-r96c-gp9w.
+ overrides:
+diff --git a/scripts/audit-ui-parity.mjs b/scripts/audit-ui-parity.mjs
+index ef1fbab..6effe98 100644
+--- a/scripts/audit-ui-parity.mjs
++++ b/scripts/audit-ui-parity.mjs
+@@ -261,7 +261,7 @@ function collectExportedNames(file, seen = new Set()) {
+   return names
+ }
+ 
+-const primitivesBarrel = join(shippedDir, 'ui-primitives/src/index.ts')
++const primitivesBarrel = join(shippedDir, 'ui-primitives/src/client/index.ts')
+ const shippedPrimitives = collectExportedNames(primitivesBarrel)
+ if (shippedPrimitives.size === 0) {
+   note('error', 'shipped primitives', `cannot read exported names from ${primitivesBarrel} — re-verify the parity baseline`)
+@@ -269,7 +269,7 @@ if (shippedPrimitives.size === 0) {
+   const seen = new Set()
+   for (const file of readdirSync(clientDir).filter(name => name.endsWith('.tsx'))) {
+     const src = readFileSync(join(clientDir, file), 'utf8')
+-    for (const match of src.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+'@deepseek-ai\/dsh-client-ui-primitives'/g)) {
++    for (const match of src.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+'@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?'/g)) {
+       for (const entry of match[1].split(',')) {
+         const name = entry.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]?.trim()
+         if (!name || name === 'default' || seen.has(`${file}:${name}`)) continue
+diff --git a/scripts/e2e/support.ts b/scripts/e2e/support.ts
+index 7d094be..9e6df15 100644
+--- a/scripts/e2e/support.ts
++++ b/scripts/e2e/support.ts
+@@ -244,6 +244,8 @@ export const MANAGER_SHOTS = join(BROWSER_ARTIFACTS, 'team-manager')
+  */
+ export async function settleAnimations(page: Page): Promise<void> {
+   await page.waitForFunction(() => document.getAnimations().every(animation => {
++    // Scroll-driven tab fades remain running until the user scrolls.
++    if (animation.timeline !== null && !(animation.timeline instanceof DocumentTimeline)) return true
+     const timing = animation.effect?.getTiming()
+     return timing === undefined || timing.iterations === Infinity || animation.playState !== 'running'
+   }))
+diff --git a/scripts/e2e/team-manager.e2e.ts b/scripts/e2e/team-manager.e2e.ts
+index 80e82d7..124ddb5 100644
+--- a/scripts/e2e/team-manager.e2e.ts
++++ b/scripts/e2e/team-manager.e2e.ts
+@@ -141,7 +141,7 @@ async function openManagerAndReadShippedConversation({ page, presetPicker, prese
+   const firstAgent = scaffold!.ctx.agents.get(firstManagerId as SessionId)
+   expect(firstAgent).toBeDefined()
+   expect(firstAgent!.session.header.agentPreset).toBe('team-manager')
+-  expect(scaffold!.ctx.tools.schemas(firstAgent! as never).some(tool => tool.name === 'ask_user_question')).toBe(true)
++  expect(scaffold!.ctx.tools.getAll(firstAgent! as never).some(tool => tool.name === 'ask_user_question')).toBe(true)
+   // The manager holds the nine manager Team tools and none of the Member
+   // family. The preset's `only` list is the only narrowing that reaches the
+   // model, because the visible list is read from the registering scope's
+@@ -149,7 +149,7 @@ async function openManagerAndReadShippedConversation({ page, presetPicker, prese
+   // into the manager composition. The set is named, not filtered by prefix:
+   // the seven write tools carry no `team_` prefix, so a prefix filter would
+   // quietly drop them and pass on the two reads alone.
+-  const managerToolNames = scaffold!.ctx.tools.schemas(firstAgent! as never).map(tool => tool.name)
++  const managerToolNames = scaffold!.ctx.tools.getAll(firstAgent! as never).map(tool => tool.name)
+   expect(managerToolNames).toEqual(expect.arrayContaining(['team_overview', 'team_models', 'member_create', 'project_create', 'project_owner', 'project_update', 'member_update', 'member_state', 'member_workspace']))
+   expect(managerToolNames.filter(name => ['team_inbox', 'team_attention', 'team_thread', 'team_message', 'team_dm',
+     'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker'].includes(name))).toEqual([])
+diff --git a/scripts/session-trace.ts b/scripts/session-trace.ts
+index aac3008..2489830 100644
+--- a/scripts/session-trace.ts
++++ b/scripts/session-trace.ts
+@@ -22,7 +22,9 @@ import { DatabaseSync } from 'node:sqlite'
+ import { dirname, resolve } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+ import { Context } from '@deepseek-ai/cordis'
+-import SessionStore from '@deepseek-ai/dsh-session'
++import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
++import SessionStore from '@deepseek-ai/dsh-session-store'
++import PersistedData from '@deepseek-ai/dsh-session-data-persisted'
+ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+ import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
+ import { harnessDir } from './harness-dir.mjs'
+@@ -192,7 +194,9 @@ interface Composition {
+ 
+ async function mount(dshHome: string): Promise<Composition> {
+   const ctx = new Context()
++  await ctx.plugin(PersistedData)
+   await ctx.plugin(SessionStore)
++  await ctx.plugin(SessionProjectionRegistry)
+   await ctx.plugin(JsonlSessionPersistence, { root: `${dshHome}/sessions` })
+   await ctx.plugin(class TraceQuery extends SessionQueryEngine {
+     override async searchSessions(): Promise<never> {
+diff --git a/scripts/sync-paths.mjs b/scripts/sync-paths.mjs
+index 45f3f3e..5840af1 100644
+--- a/scripts/sync-paths.mjs
++++ b/scripts/sync-paths.mjs
+@@ -57,6 +57,11 @@ for (const [key, value] of Object.entries(base.compilerOptions.paths)) {
+   harnessSrc[key] = (Array.isArray(value) ? value : [value])
+     .map(path => path.replace(/^\.\//, `../${HARNESS_NAME}/`))
+ }
++// Browser imports share these Client entries with the published declarations.
++// The source package roots now load only the Host plugin under Node.
++for (const name of ['@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-slots']) {
++  harnessSrc[name] = harnessSrc[name + '/client']
++}
+ // dsh-client-locale is the one client package whose source dictionaries are
+ // reachable only through its verified "./src/*" export (the test harness
+ // loads the zh/en tables from source). The bare-name mapping above is
+diff --git a/scripts/test-session.ts b/scripts/test-session.ts
+new file mode 100644
+index 0000000..c7d9c3e
+--- /dev/null
++++ b/scripts/test-session.ts
+@@ -0,0 +1,14 @@
++import { Context } from '@deepseek-ai/cordis'
++import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
++import { buildSessionHeader, checkSessionLog, type SessionId, type SessionMessageProjection, type Session as SessionLog } from '@deepseek-ai/dsh-session'
++import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
++import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
++
++/** Synchronous, detached logs for tests that append and inspect events without a live Agent. */
++export function testSession(id: SessionId, projections: readonly SessionMessageProjection[] = [], source?: SessionLog): Session {
++  const ctx = new Context()
++  const data = new MemorySessionDataService(ctx)
++  new SessionStore(ctx)
++  const log = checkSessionLog(id, source?.header ?? buildSessionHeader(id), source?.snapshotEvents(), source?.inheritedEventCount, 'snapshot')
++  return Session.fromData(new ArraySessionData(log, data), { mode: source ? 'restore' : 'create', projections })
++}

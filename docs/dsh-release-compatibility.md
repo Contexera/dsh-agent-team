@@ -148,7 +148,7 @@ DSH `0.2.2-rc.2` renamed them from the `dsh-experimental-agent-team` / `dsh-expe
 
 It is a competing Team implementation, not an extension point this bundle builds on. Alongside DSH's subagent control tools (`send_message`, `list_agents`, `wait_agent`, `interrupt_agent`), it registers its own shared-task tool family (`team_task_create`, `team_task_get`, `team_task_list`, `team_task_update`) and carries its own tasks, store, and client panel.
 
-This bundle's nineteen tools are `team_view`, `team_inbox`, `team_thread`, `team_message`, `team_task`, `team_attention`, `team_dm`, `team_subscription`, `team_reminder`, and `team_worker` — the ten Member tools, registered inside its `team-member` preset.
+Of this bundle's twenty tools, `team_view`, `team_inbox`, `team_thread`, `team_message`, `team_task`, `team_attention`, `team_dm`, `team_subscription`, `team_reminder`, `team_switch_workspace`, and `team_worker` are registered inside its `team-member` preset.
 
 The other nine serve the Team manager: the read-only `team_overview` and `team_models` pair, plus the `member_create`, `project_create`, `project_owner`, `project_update`, `member_update`, `member_state` and `member_workspace` writes, all registered only inside the isolated `team-manager` preset, which no ordinary session composes.
 
@@ -185,17 +185,17 @@ Record candidate tag, symptom, affected interface, reproduction command, and nex
 
 ## 6. Current baseline
 
-The current certified baseline is DSH `0.2.2-rc.2`; the paragraphs below preserve the history that produced the preceding baselines.
+The current certified baseline is DSH `0.3.0-rc.1`; the paragraphs below preserve the history that produced the preceding baselines.
 
-The DSH peers state exactly that certified line, `>=0.2.2-rc.2 <0.2.3`. The lower bound is CI's pinned checkout, not the newest certified candidate. See the candidate records below for evidence on specific versions in the range.
+The DSH peers state exactly that certified line, `>=0.3.0-rc.1 <0.3.0-rc.2`. The same bounds apply to `engines.dsh`. Later builds require separate verification.
 
 The removed `@deepseek-ai/dsh-invariants` peer likewise left with the registry row it named when the invariant companion began validating on its own.
 
 Team's direct runtime dependencies are `@botiverse/oar`, `yaml`, and `zod`, listed separately from the Harness peers. The Worker runtime uses OAR for engine execution and observation.
 
-`zod` carries an exact pin (`4.6.6`), not a range. Typert generation puts this bundle's packages inside the host workspace for type analysis, and the DSH `0.2.2-rc.2` bundle declares that same exact version; a caret range there resolves a second copy and splits `ZodType` into two incompatible declarations. A zod patch therefore moves this pin deliberately, on the round that certifies the host carrying it, instead of drifting in through a caret.
+`zod` carries an exact pin (`4.6.6`), not a range. Typert generation puts this bundle's packages inside the host workspace for type analysis, and the DSH `0.3.0-rc.1` bundle declares that same exact version; a caret range there resolves a second copy and splits `ZodType` into two incompatible declarations. A zod patch therefore moves this pin deliberately, on the round that certifies the host carrying it, instead of drifting in through a caret.
 
-The routed sqlite backend is a vendored fork, not a dependency at all (GitHub issue #28). The upstream package stays a devDependency pinned to the fork source, `0.2.2-rc.1`, as the byte-compatibility fixture reference, and every compat round diffs the fork against that version's file before anything else.
+The vendored SQLite backend originated at `0.2.2-rc.1`. The byte-compatibility tests compare it with `@deepseek-ai/dsh-storage-sqlite` pinned to `0.3.0-rc.1` as a development dependency.
 
 The `0.1.5-rc.1` baseline this replaced was certified over Typert generation, full typecheck, 499 tests (1 skipped), build, pack checks, lint, and real browser composition with published-layout installation, Remote mount, Team entry/exit, and ordinary DSH restoration, on peers `>=0.1.5-rc.1 <0.1.6`. `0.1.5-rc.2` was certified on those same peers with no manifest change.
 
@@ -462,3 +462,21 @@ Evidence on tree `c702d29` against the candidate: `npm run typecheck`, `npm test
 The inbox-badge journey that failed on rc.4 passes here: its client fix is already in `master`, so this round leaves no failing journey.
 
 Section 3.5 resolves a single DSH generation: the published `0.2.8` bundle resolves in an empty directory to 102 `@deepseek-ai/dsh-*` packages, every one at `0.2.2-rc.5`, with no older set and no peer conflict.
+
+### DSH 0.3.0-rc.1
+
+Certification of [DSH 0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1) (`bb6cdc3826`) passed on 2026-12-13, applying the §4 atomic move: all 56 DSH peers move to `>=0.3.0-rc.1 <0.3.0-rc.2`, with `engines.dsh`, the CI harness tag and 16 version spots updated together; the version-consistency check passes.
+
+The published Team `0.2.9` cannot run on this line: an empty-directory install resolves 381 packages of the candidate and 102 of `0.2.2-rc.5` at once, and the candidate's plugin manager refuses it outright through `engines.dsh`. Users on DSH `0.2.2` stay on Team `0.2.9` with the `0.2.2-rc.5` host.
+
+Behavioral changes in this round: the new Member tool `team_switch_workspace` (joined Workspaces only, same Session preserved; joining, receiving messages and claiming work never switch automatically); the Team manager no longer offers a directory switch; the deprecated `agent-tool-presentation` entry goes away with the duplicate registry mount, so presets load only the native registry.
+
+Detours removed in favor of the new line: cold activation no longer replays inbox events itself and instead inspects a read-only sessionData copy plus the projection queues; two paths that could drop unprocessed input (post-interrupt, oversized-history rollover) were found and fixed, with regressions failing 3 times before and passing 8/8 after.
+
+Compaction accounting now uses the assembly's `systemUpdates` against the frozen context, matching the final request across equal-length edits, removals and retries. When some model providers fail, the editor names the failed provider and offers retry instead of silently dropping it.
+
+Certification ran on a clean copy replayed from Team `1c77205c`. Evidence: build, Typert generation, the four typecheck groups, the UI parity audit (0 errors), `check:artifact` (661 files, 174 runtime imports); the full `npm test` including the sixteen version spots, with vitest at 3222 passed and 1 skipped; real-Chrome standard and deep suites at 21/21 each (108 and 208 screenshots).
+
+§3.5 installed the candidate tarball in an empty directory: all 56 direct peers satisfied, all 380 DSH packages at `0.3.0-rc.1`, one copy each of Cordis `4.2.0` and React `19.3.1`, and the five entries importable. §3.6 reopened two-generation JSONL and SQLite data written by the published Team `0.2.9` under the candidate, with upgrade and rollback passing in both directions. Native and PTC modes each pass 126 permission-combination tests.
+
+A temporary profile booted the npm-installed artifacts end to end: Member creation, a simulated single-provider failure with retry recovering the model, Member restoration across restart, and returning to the ordinary surface. At certification time npm `latest` was still `0.2.2-rc.5` and `next` pointed at the candidate, so per §2.4 the new Team release goes to `next` first. Local evidence lives in the repository's `artifacts/dsh-030-rc1/acceptance/` (Git-ignored).

@@ -1,5 +1,5 @@
 /** Remote contracts of the Manager surface: its Session, overview, evidence and Manager-mediated writes. */
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SessionId } from "@deepseek-ai/dsh-session"
 import type { SessionLocation } from "@deepseek-ai/dsh-session-persistence"
 import type { WorkspaceId } from "@deepseek-ai/dsh-workspace"
@@ -184,7 +184,7 @@ export interface AgentTeamManagerOverview {
 }
 
 /**
- * The model routes a Member may run, in the Session controller's own catalog
+ * The model routes a Member may run, in the model controller's own catalog
  * shape. Reusing that type rather than mirroring it is what keeps this list
  * identical to the Web member editor by construction: one provider grouping,
  * one reasoning-effort list, one isolated-failure channel.
@@ -261,7 +261,7 @@ export interface AgentTeamManagerMemberCreateRequest {
   readonly handle: string
   /** The Member's global standing; the manager layer refuses an empty one. */
   readonly description: string
-  /** Creation always names a route, validated against the Session controller's model catalog. */
+  /** Creation always names a route, validated against the model controller's model catalog. */
   readonly model: AgentTeamModelSelection
   readonly capabilities?: AgentTeamMemberCapabilities
 }
@@ -357,7 +357,7 @@ export interface AgentTeamManagerMemberUpdateRequest {
   readonly memberRef: AgentTeamMemberId
   /** The new global standing; absent keeps it, and an explicit blank is refused. */
   readonly description?: string
-  /** A replacement route, validated against the Session controller's catalog while the request is new; absent keeps the stored one. */
+  /** A replacement route, validated against the model controller's catalog while the request is new; absent keeps the stored one. */
   readonly model?: AgentTeamModelSelection
   /** A replacement capability intent; absent keeps the stored override, and `null` clears it back to the full surface. */
   readonly capabilities?: AgentTeamMemberCapabilities | null

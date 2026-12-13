@@ -46,9 +46,9 @@ Inbox 页合并可见 Workspace 的 Host 切片。打开该页不确认未读，
 
 ## Team Member context boundary
 
-只有隔离的 `team-member` preset 暴露 Member 协作工具面，最多十个 Team 工具；Worker 开关关闭时没有 `team_worker`。普通 Session 不获得 Team 工具或引导。工具名单、编码基线、额外许可与隔离 skill 目录由 [Tools 与 preset](../architecture/tools-and-preset.zh.md#member-preset)维护。
+只有隔离的 `team-member` preset 暴露 Member 协作工具面，最多十一个 Team 工具；Worker 开关关闭时没有 `team_worker`。普通 Session 不获得 Team 工具或引导。工具名单、编码基线、额外许可与隔离 skill 目录由 [Tools 与 preset](../architecture/tools-and-preset.zh.md#member-preset)维护。
 
-Harness 的 `agent-instructions` 加载仓库的 `AGENTS.md`／`CLAUDE.md`。用 `working_directory({cd})` 进入已加入的 checkout，不要仅以绝对路径访问文件。这样会加载该 checkout 的指令，但不授予 Workspace 参与资格、Claim 或写入权限。
+Harness 的 `agent-instructions` 加载仓库的 `AGENTS.md`／`CLAUDE.md`。用 `team_switch_workspace({workspace})` 进入已加入的 checkout，不要仅以绝对路径访问文件。这样会加载该 checkout 的指令，但不授予 Workspace 参与资格、Claim 或写入权限。
 
 注入的身份与当前 Team 事实高于私有记忆。记忆可能过时，不能覆盖 system、developer、user 或仓库指令。不要存 credential、敏感数据、猜测、聊天日志或 ledger 已持有的事实。
 

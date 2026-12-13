@@ -143,7 +143,7 @@ export async function createClientBench(options?: ClientTestBenchOptions) {
     }))
 
     shell.runtime.remote.provideNamespaces({
-      session: { modelCatalog: projectsAndMembers.modelCatalog },
+      models: { catalog: projectsAndMembers.modelCatalog },
       settings: {
         describe: settingsAndSubscriptions.settingsDescribe,
         mutate: settingsAndSubscriptions.settingsMutate,

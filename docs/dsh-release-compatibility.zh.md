@@ -196,7 +196,7 @@ DSH `0.2.2-rc.2` 把它们从原先作为独立 experimental profile bundle 发�
 
 它与 DSH 的 subagent 控制工具（`send_message`、`list_agents`、`wait_agent`、`interrupt_agent`）配合，注册自己的共享任务工具族（`team_task_create`、`team_task_get`、`team_task_list`、`team_task_update`），自带任务、store 与 client 面板。
 
-本 bundle 的十九个工具里，`team_view`、`team_inbox`、`team_thread`、`team_message`、`team_task`、`team_attention`、`team_dm`、`team_subscription`、`team_reminder` 与 `team_worker` 是十个 Member 工具，在 `team-member` preset 内注册。
+本 bundle 的二十个工具里，`team_view`、`team_inbox`、`team_thread`、`team_message`、`team_task`、`team_attention`、`team_dm`、`team_subscription`、`team_reminder`、`team_switch_workspace` 与 `team_worker` 是十一个 Member 工具，在 `team-member` preset 内注册。
 
 另外九个服务 Team manager：只读的 `team_overview` 与 `team_models`，加上 `member_create`、`project_create`、`project_owner`、`project_update`、`member_update`、`member_state` 与 `member_workspace` 七个写操作，都只在隔离的 `team-manager` preset 内注册，普通会话不会组合它。
 
@@ -246,17 +246,17 @@ Member 工具策略测试在 Member 激活前或激活后挂载真实的官方 T
 
 ## 6. 当前基线
 
-当前 Team bundle 的已认证基线是 DSH `0.2.2-rc.2`；以下几段保留产生前几条基线的历史。
+当前 Team bundle 的已认证基线是 DSH `0.3.0-rc.1`；以下几段保留产生前几条基线的历史。
 
-DSH peers 正好声明这条已认证线：`>=0.2.2-rc.2 <0.2.3`。区间下限是 CI 固定验证的版本，不是认证过的最高版本；区间内逐个候选版本的结论和证据见下文。
+DSH peers 正好声明这条已认证线：`>=0.3.0-rc.1 <0.3.0-rc.2`。`engines.dsh` 与之相同。后续版本需要单独验证。
 
 被移除的 `@deepseek-ai/dsh-invariants` peer 同样随它指名的 registry row 一并删除：invariant companion 此后自持校验。
 
 Team 的直接运行时依赖是 `@botiverse/oar`、`yaml` 和 `zod`，与 Harness peers 分列。Worker 运行时通过 OAR 启动引擎并读取其运行记录。
 
-`zod` 用精确锁（`4.6.6`），不是区间。Typert 生成会把本 bundle 的包放进宿主工作区做类型分析，而 DSH `0.2.2-rc.2` 的 bundle 声明的正是这个精确版本；此处用 caret 会解析出第二份拷贝，把 `ZodType` 劈成两个互不兼容的声明。所以 zod 的每次补丁都由认证那一轮有意识地移动这个钉，而不是靠 caret 漂移进来。
+`zod` 用精确锁（`4.6.6`），不是区间。Typert 生成会把本 bundle 的包放进宿主工作区做类型分析，而 DSH `0.3.0-rc.1` 的 bundle 声明的正是这个精确版本；此处用 caret 会解析出第二份拷贝，把 `ZodType` 劈成两个互不兼容的声明。所以 zod 的每次补丁都由认证那一轮有意识地移动这个钉，而不是靠 caret 漂移进来。
 
-经路由的 sqlite 后端是 vendored fork，根本不是 dependency（GitHub issue #28）。上游包只以 devDependency 钉在 fork 来源版本 `0.2.2-rc.1`，用作字节兼容 fixture 参照。每次兼容认证先把 fork 与该版本文件对一遍 diff，再做其他事。
+Team 的 SQLite 后端源自 `0.2.2-rc.1`，随源码维护。测试使用 `0.3.0-rc.1` 的 `@deepseek-ai/dsh-storage-sqlite` 作为字节兼容性参照。
 
 本基线取代的 `0.1.5-rc.1` 认证覆盖 Typert 生成、完整类型检查、499 个测试（1 个跳过）、构建、打包检查、lint，以及真实 browser composition（外部发布布局安装、Remote mount、Team mode 进入与退出、普通 DSH 恢复），peers 为 `>=0.1.5-rc.1 <0.1.6`。
 
@@ -545,3 +545,21 @@ rc.4 上未通过的收件箱徽标旅程在这里已通过：对应的客户端
 本沙箱没有 `corepack`，lint 直接跑脚本钉住的 oxlint `1.76.0`，读数与脚本一致。
 
 §3.5 只解析出一代 DSH：空目录里已发布的 `0.2.8` 解析出 102 个 `@deepseek-ai/dsh-*`，全部落在 `0.2.2-rc.5`，没有旧线残留，也没有 peer 冲突。
+
+### DSH 0.3.0-rc.1
+
+2026-12-13 认证通过 [DSH 0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)（`bb6cdc3826`）。
+
+按 §4 原子移动：56 个 DSH peers 全部移到 `>=0.3.0-rc.1 <0.3.0-rc.2`，`engines.dsh`、CI harness tag 与 16 处版本位点一并更新。版本一致性检查通过。
+
+已发布的 Team `0.2.9` 不能搭配这条线：空目录安装同时解析出 381 个新版与 102 个 `0.2.2-rc.5` 的 DSH 包，且候选版的 plugin 管理器按 `engines.dsh` 直接拒绝安装它。使用 DSH `0.2.2` 的用户留在 Team `0.2.9` 与 `0.2.2-rc.5` 宿主上。
+
+本轮行为变化：新增 Member 工具 `team_switch_workspace`（只接受已加入的 Workspace，保持同一 Session，加入、收信、领任务都不自动切换）；Manager 不再提供目录切换能力；废弃的 `agent-tool-presentation` 入口随重复挂载一并移除，预设只加载原生注册器。
+
+随新版能力删除的绕行实现：冷启动不再自行重放收件箱事件，改用 sessionData 只读副本和投影队列检查；发现两类可能丢失未处理输入的路径（中断后、超长历史换代）并修复，回归测试在修复前 3 失败、修复后 8/8。压缩计量改用组装产物的 `systemUpdates` 与冻结上下文，等长修改、移除、重试与最终请求一致；部分模型提供方失败时编辑器显示失败来源与重试，不再静默丢弃。
+
+认证在从 Team `1c77205c` 重放的干净副本完成。证据：构建、Typert、四组类型检查、UI parity 审计（0 错误）、`check:artifact`（661 个文件，174 条运行时引用）；完整 `npm test` 含十六处版本声明一致，vitest 3222 通过、1 跳过；真实 Chrome 常规与深度各 21/21（108 与 208 张截图）。
+
+§3.5 在空目录安装候选压缩包：56 个直接 peer 全部匹配，380 个 DSH 包均为 `0.3.0-rc.1`，Cordis `4.2.0` 与 React `19.3.1` 各一份，五个入口可导入。§3.6 用已发布 Team `0.2.9` 写出的两代 JSONL 与 SQLite 数据在候选版重开并导入，升级与回退双向通过。Native 与 PTC 两种模式各 126 项权限组合测试通过。
+
+临时 profile 用 npm 安装物实际启动：创建 Member、模拟单个提供方失败后重试选择恢复的模型、重启后成员恢复、退出回到普通会话。认证时 npm `latest` 仍是 `0.2.2-rc.5`、`next` 指向候选，按 §2.4 新版 Team 先发布到 `next`。本机证据在仓库的 `artifacts/dsh-030-rc1/acceptance/`（Git 忽略）。

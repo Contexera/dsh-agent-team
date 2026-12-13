@@ -13,10 +13,10 @@ import { readFile, realpath } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { Context, Service, type Events } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
-import { installModelSelection, type Agent, type AgentHandle } from '@deepseek-ai/dsh-agent'
+import { installModelSelection, type Agent, type AgentHandle, type InboxState } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type LlmFailure, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller'
-import type {} from '@deepseek-ai/dsh-api-session-controller'
+import type {} from '@deepseek-ai/dsh-api-settings-controller'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
@@ -24,18 +24,22 @@ import type {} from '@deepseek-ai/dsh-app-boot'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { canOpenNativePath, nativeFileApplications, openNativeFileApplication, openNativePath, revealNativePath } from '@deepseek-ai/dsh-native-command'
 import { scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
-import { Session, SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { checkSessionLog, SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-token-meter'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { DomainFacility, type Domain, type KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { ATTACHMENT_MAX_BYTES, attachmentPayloadPath, attachmentsRoot, copyPathAttachment, outside, pathAttachmentId, readAttachment, removeAttachment, sanitizeMediaType, sweepAttachmentCache, validatePathAttachment, withMessageAttachmentEntries, writeRequestScopedAttachment } from './attachments.ts'
+import { teamRegistrations } from './preset-tools.ts'
 import { reportEnvironment } from './environment-check.ts'
 import { HUMAN_PROFILE_DEFAULT_NAME, HUMAN_PROFILE_REPO_URL, HUMAN_PROFILE_VERSION, assertValidHumanName, normalizeHumanName, parseLegacyHumanProfile, parseRowHumanProfile, type LegacyHumanProfileFields } from './human-profile.ts'
 import { HOST_ROW_FIELDS, TEAM_HOST_ROW_SETTINGS_SCHEMA, planHostRowWrite, type Config, type HostRowWrite } from './host-row-settings.ts'
@@ -64,11 +68,10 @@ import {
 import { PROJECT_OWNER_SECTION, projectOwnerGuidance } from './project-owner-guidance.ts'
 import { TOOL_AVAILABILITY_SECTION, toolAvailabilityGuidance } from './tool-availability-guidance.ts'
 import { classifyRecoverableError, failureDetail, RecoveryCoordinator, type RecoveryFact } from './recovery.ts'
-import { classifyStoredSessionFailure, StoredSessionReadError, StoredSessionReader, sessionFailureOf, type StoredSessionInspection } from './stored-session-reader.ts'
+import { classifyStoredSessionFailure, StoredSessionReadError, StoredSessionReader, sessionFailureOf } from './stored-session-reader.ts'
 import { dshInstallAnchor, managerSessionEvidenceScriptPath } from './session-evidence.ts'
 import { newestEndedRuns, WorkerRefusal, WorkerRegistry, workerTaskPreview, WORKER_RUN_LIST_LIMIT, type AgentTeamWorkerRun, type WorkerDelegationRequest } from './worker-service.ts'
 import { readWorkerHistory } from './worker-inspection.ts'
-import { coldInboxOf } from './cold-inbox.ts'
 import { agentTeamDomainSpec } from './spec.ts'
 import { subscriptionDomainSpec } from './subscription-store.ts'
 import { ManagerSessionStore, managerSessionDomainSpec } from './manager-session-store.ts'
@@ -570,6 +573,8 @@ export default class AgentTeam extends TypertRemoteService {
     'agentPresets',
     'tools',
     'sessionPersistence',
+    'sessionData',
+    'sessions',
     'sessionProjections',
   ]
 
@@ -783,41 +788,46 @@ export default class AgentTeam extends TypertRemoteService {
     return this.config.memberCompaction.get()
   }
 
-  /**
-   * Whether this generation should be replaced before the next message reaches it. Cheap gates decide from the log's newest event time;
-   * only a generation that passed them is priced, because pricing rebuilds a cold Session (a whole-log replay).
-   */
-  private async planWakeForMember(member: AgentTeamAgentMember, agent: Agent | undefined): Promise<WakeRecyclePlan> {
-    const stored = agent === undefined ? await this.sessionReader.read(member.sessionId) : undefined
-    const events = agent !== undefined ? agent.session.ownEvents() : stored?.ok === true ? stored.inspection.events : undefined
-    // A stored read covers the inherited prefix too; the ceiling counts only
-    // what this generation wrote, because the inherited cost was already
-    // charged against the generation that produced it.
-    const eventCount = agent !== undefined ? events?.length ?? null
-      : stored?.ok === true ? Math.max(0, (stored.inspection.events?.length ?? 0) - stored.inspection.inheritedEventCount) : null
-    const plan = this.cheapWakePlan(events, eventCount)
-    if (plan.action !== 'measure-context') return plan
-    const contextTokens = agent !== undefined
-      ? this.measureLiveContext(agent)
-      : stored?.ok === true ? this.measureStoredContext(member.sessionId, stored.inspection) : null
-    return decideWakeRecycle({ config: this.wakeRecycleConfig(), facts: { hasPriorGeneration: true, lastActivityAtMs: lastActivityTime(events ?? []), contextTokens, eventCount }, nowMs: Date.now() })
-  }
-
-  private cheapWakePlan(events: readonly SessionEvent[] | undefined, eventCount?: number | null): WakeRecyclePlan {
+  private wakePlan(events: readonly SessionEvent[] | undefined, eventCount = events?.length ?? 0, contextTokens: number | null = null): WakeRecyclePlan {
     if (events === undefined || events.length === 0) return { action: 'resume', reason: 'no_prior_generation' }
     return decideWakeRecycle({
       config: this.wakeRecycleConfig(),
-      facts: {
-        hasPriorGeneration: true,
-        lastActivityAtMs: lastActivityTime(events),
-        contextTokens: null,
-        // The live path counts exactly what ownEvents returns; callers that
-        // cannot subtract the inherited prefix pass nothing and the ceiling
-        // simply does not apply on that path.
-        eventCount: eventCount === undefined ? (events === undefined ? null : events.length) : eventCount,
-      },
+      facts: { hasPriorGeneration: true, lastActivityAtMs: lastActivityTime(events), contextTokens, eventCount },
       nowMs: Date.now(),
     })
+  }
+
+  private async planStoredWake(sessionId: SessionId): Promise<WakeRecyclePlan> {
+    const keep = { action: 'resume', reason: 'facts_unavailable' } as const
+    try {
+      const data = await this.ctx.sessionData.open(sessionId, { mode: 'read' })
+      // Read-only repair closes interrupted turns in memory. Only a real resume
+      // can put an unopened step's claim back on the visible queue.
+      if (data.persistedEventCount !== data.seq) return keep
+      const events = await data.readEvents()
+      const eventCount = data.seq - data.inheritedEventCount
+      const plan = this.wakePlan(events, eventCount)
+      if (plan.action === 'resume') return plan
+      const end = events.findLast(event => event.type === 'turn/end')
+      if (end?.data.reason.kind === 'interrupted' && end.seq >= data.inheritedEventCount) return keep
+
+      // The wire view erases source types but preserves the logged messages losslessly.
+      const projection = this.ctx.sessionProjections.getProjections(data, ['inbox'])
+      const queues = projection.values.inbox as unknown as InboxState | undefined
+      if (queues === undefined || projection.meta.inbox?.error !== false) return keep
+      if ([...queues['next-turn'], ...queues['next-step']].some(message => this.isOrdinaryInput(message))) return keep
+      if (plan.action === 'recycle') return plan
+
+      // The meter needs a Session. Its restore marker must stay on a detached copy.
+      const log = checkSessionLog(sessionId, data.header, events, data.inheritedEventCount, 'snapshot')
+      const session = Session.fromData(new ArraySessionData(log, this.ctx.sessionData), {
+        mode: 'restore', projections: this.ctx.sessions.messageProjections,
+      })
+      return this.wakePlan(events, eventCount, this.ctx.tokenMeter.measure(session).totalTokens)
+    } catch (error) {
+      this.ctx.logger.warn(`agent-team: could not inspect Session '${sessionId}' for the wake swap: ${failureDetail(error)}; the generation is kept`)
+      return keep
+    }
   }
 
   private measureLiveContext(agent: Agent): number | null {
@@ -825,19 +835,6 @@ export default class AgentTeam extends TypertRemoteService {
       return this.ctx.tokenMeter.measure(agent.session).totalTokens
     } catch (error) {
       this.ctx.logger.warn(`agent-team: could not price Session '${agent.id}' for the wake swap: ${failureDetail(error)}; the generation is kept`)
-      return null
-    }
-  }
-
-  private measureStoredContext(sessionId: SessionId, inspection: StoredSessionInspection): number | null {
-    try {
-      const session = Session.create(sessionId, inspection.events, inspection.header, inspection.inheritedEventCount)
-      // The driver owns the inbox projection and publishes no reader, so this prices the Session's own durable splices; an invalid history keeps the generation.
-      const inbox = coldInboxOf(inspection.events)
-      if (inbox === undefined || [...inbox['next-turn'], ...inbox['next-step']].some(message => this.isOrdinaryInput(message))) return null
-      return this.ctx.tokenMeter.measure(session).totalTokens
-    } catch (error) {
-      this.ctx.logger.warn(`agent-team: could not price Session '${sessionId}' for the wake swap: ${failureDetail(error)}; the generation is kept`)
       return null
     }
   }
@@ -920,7 +917,11 @@ export default class AgentTeam extends TypertRemoteService {
       this.ctx.logger.info(`agent-team: ${this.memberScope(member.memberId, agent.id)} keeps its generation: ${queued.length} queued message(s) are still waiting for a turn`)
       return undefined
     }
-    const plan = await this.planWakeForMember(member, agent)
+    const events = agent.session.ownEvents()
+    const initial = this.wakePlan(events)
+    const plan = initial.action === 'measure-context'
+      ? this.wakePlan(events, events.length, this.measureLiveContext(agent))
+      : initial
     if (plan.action !== 'recycle') return undefined
     this.ctx.logger.info(`agent-team: waking ${this.memberScope(member.memberId, agent.id)} swaps ${this.wakeRecycleLogText(plan)}`)
     await this.contextManagement.requestRecycle(member.memberId, { ...member, sessionId: agent.session.id })
@@ -2367,7 +2368,7 @@ export default class AgentTeam extends TypertRemoteService {
    * inside its own serialized section, so a partial edit never writes back an
    * older snapshot. `authorize` is re-run inside that section for the manager
    * surface, and `modelValidated` records that the caller checked the route
-   * against the Session controller's catalog instead.
+   * against the model controller's catalog instead.
    */
   private async updateMemberInternal(
     request: AgentTeamUpdateMemberRequest,
@@ -2780,10 +2781,10 @@ export default class AgentTeam extends TypertRemoteService {
   toolCatalogForClient(_request: AgentTeamToolCatalogRequest): AgentTeamToolCatalogResult {
     const scoped = [...this.handles.values()].flatMap((handle) => {
       const scope = scopeOf(handle.agent.ctx)
-      return scope === undefined ? [] : this.ctx.tools.schemas(scope)
+      return scope === undefined ? [] : this.ctx.tools.getAll(scope)
     })
     const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
-    const names = [...new Set([...this.ctx.tools.schemas(), ...scoped]
+    const names = [...new Set([...teamRegistrations(this.ctx).getAll(), ...scoped]
       .map(tool => tool.name)
       .filter(name => !baseline.has(name) && isExtraToolGrantCandidate(name)
         && extraToolGrantsFrom([name]) !== undefined))]
@@ -3436,6 +3437,19 @@ export default class AgentTeam extends TypertRemoteService {
     return ledger.ownedProjects(member.memberId)
   }
 
+  /** Move this live Session only to a checkout the Member currently participates in. */
+  async switchWorkspaceForAgent(agent: Agent, workspaceId: WorkspaceId, signal: AbortSignal): Promise<string> {
+    const target = this.workspacesForAgent(agent).find(entry => entry.workspaceId === workspaceId)
+    if (target === undefined) throw new Error('Member does not participate in this Workspace')
+    if (!target.path || !isAbsolute(target.path)) throw new Error('Workspace directory is unavailable')
+    const directory = agent.ctx.get('workingDirectory')
+    if (directory === undefined) throw new Error('Working directory service is unavailable')
+    const resolved = await directory.set(agent, target.path, signal)
+    const cwd = directory.get(agent.session)
+    if (cwd !== resolved) throw new Error('Workspace switch was superseded')
+    return cwd
+  }
+
   workspacesForAgent(agent: Agent): readonly { readonly workspaceId: WorkspaceId; readonly path: string | undefined; readonly default: boolean }[] {
     const actor = this.memberActor(agent)
     const member = this.requireLedger().getMember(actor.memberId)!
@@ -3539,7 +3553,7 @@ export default class AgentTeam extends TypertRemoteService {
   }
 
   /**
-   * The model routes a Member may run, in the Session controller's own catalog.
+   * The model routes a Member may run, in the model controller's own catalog.
    * Reusing that read instead of restating it is what keeps this list identical
    * to the Web member editor: one provider grouping, one reasoning-effort list,
    * and one isolated-failure channel a manager must never read as an empty
@@ -3548,9 +3562,9 @@ export default class AgentTeam extends TypertRemoteService {
    */
   managerModelsForAgent(agent: Agent): Promise<AgentTeamManagerModels> {
     this.requireManagerAgent(agent)
-    const sessionController = agent.ctx.get('sessionController')
-    if (sessionController === undefined) throw new Error('Session controller is unavailable')
-    return sessionController.modelCatalog().then(catalog => Object.freeze({
+    const modelController = agent.ctx.get('modelController')
+    if (modelController === undefined) throw new Error('Model controller is unavailable')
+    return modelController.catalog().then(catalog => Object.freeze({
       catalog,
       memberPresets: Object.freeze([MEMBER_SESSION_PRESET_ID]),
     }))
@@ -3561,7 +3575,7 @@ export default class AgentTeam extends TypertRemoteService {
    * addition path — same queue, same activation, same receipt — so a Member
    * created here and one created in the Web Client are the same record; what
    * this adds is the manager authorization and the standing checks the manager
-   * surface owes. The model route is checked against the Session controller's
+   * surface owes. The model route is checked against the model controller's
    * catalog after the idempotency answer, so a replay of a committed request
    * never fails on a catalog that moved since.
    */
@@ -3749,7 +3763,7 @@ export default class AgentTeam extends TypertRemoteService {
    * value stored when the ledger's serialized section runs, so a partial edit
    * never writes back an older snapshot; a capability override is cleared only
    * by an explicit `null`, so "unchanged" and "cleared" stay different
-   * requests. The route is checked against the Session controller's catalog
+   * requests. The route is checked against the model controller's catalog
    * only while the request is new, so a replay of a committed edit answers its
    * original receipt even when the catalog moved since.
    */
@@ -4216,6 +4230,8 @@ export default class AgentTeam extends TypertRemoteService {
   private async assertModelRoute(model: AgentTeamModelSelection | null | undefined): Promise<void> {
     // No route to check: absent keeps the stored selection and null clears it.
     if (model === undefined || model === null) return
+    const controller = this.ctx.get('modelController')
+    if (controller !== undefined) return this.assertCatalogRoute(await controller.catalog(), model)
     // No LLM service means no adapter to check against. It is read through `get`, not `ctx.llm`: the Host does not hard-inject it,
     // and an undeclared property read throws instead of yielding `undefined`.
     const llm = this.ctx.get('llm')
@@ -4241,22 +4257,13 @@ export default class AgentTeam extends TypertRemoteService {
   }
 
   private async assertNewManagerModelRoute(agent: Agent, requestId: AgentTeamRequestId, model: AgentTeamModelSelection | null | undefined): Promise<void> {
-    if (!this.requireLedger().hasCommitted(requestId)) await this.assertManagerModelRoute(agent, model)
+    if (model === undefined || model === null || this.requireLedger().hasCommitted(requestId)) return
+    const controller = agent.ctx.get('modelController')
+    if (controller === undefined) throw new Error('Model controller is unavailable')
+    this.assertCatalogRoute(await controller.catalog(), model)
   }
 
-  /**
-   * Reject a model route the Session controller's own catalog cannot serve.
-   * Unlike `assertModelRoute`, this reads the same catalog `team_models`
-   * reports, so the manager can never name a route the Web member editor does
-   * not offer, and a provider whose lookup failed is a failure with its reason
-   * rather than a silently empty list.
-   */
-  private async assertManagerModelRoute(agent: Agent, model: AgentTeamModelSelection | null | undefined): Promise<void> {
-    // No route to check: absent keeps the stored selection and null clears it.
-    if (model === undefined || model === null) return
-    const sessionController = agent.ctx.get('sessionController')
-    if (sessionController === undefined) throw new Error('Session controller is unavailable')
-    const catalog = await sessionController.modelCatalog()
+  private assertCatalogRoute(catalog: AgentTeamManagerModels['catalog'], model: AgentTeamModelSelection): void {
     const failure = catalog.failures.find(provider => provider.id === model.provider)
     if (failure !== undefined) {
       throw new Error(`the model catalog for provider '${model.provider}' could not be read: ${failure.message}`)
@@ -4380,7 +4387,7 @@ export default class AgentTeam extends TypertRemoteService {
     // A planned activation of a successor (`forkedFrom`) never re-decides;
     // the swap that built it already did.
     if (options.forkedFrom === undefined && persisted && options.skipColdRecycle !== true) {
-      const plan = await this.planWakeForMember(member, undefined)
+      const plan = await this.planStoredWake(member.sessionId)
       if (plan.action === 'recycle') {
         this.ctx.logger.info(`agent-team: activating ${this.memberScope(member.memberId, member.sessionId)} swaps ${this.wakeRecycleLogText(plan)}`)
         await this.contextManagement.requestRecycle(member.memberId, member)
@@ -4607,7 +4614,7 @@ export default class AgentTeam extends TypertRemoteService {
     // The preset's own surface, not the Member's restricted view: a Host switch
     // may withdraw `team_worker` from the Member without the preset losing it.
     const presetScope = scope === undefined ? undefined : scopeParentOf(scope)
-    const available = new Set(this.ctx.tools.schemas(presetScope ?? scope).map(tool => tool.name))
+    const available = new Set(this.ctx.tools.getAll(presetScope ?? scope).map(tool => tool.name))
     const missing = AGENT_TEAM_TOOL_NAMES.filter(name => !available.has(name))
     if (missing.length > 0) throw new Error(`team-enabled preset is missing tools: ${missing.join(', ')}`)
   }
@@ -7106,6 +7113,11 @@ export default class AgentTeam extends TypertRemoteService {
       effect()
     } catch (error) {
       if (error instanceof AgentTeamInvariantError) throw error
+      // Cordis aggregates listener failures even when only one listener rejected.
+      if (error instanceof AggregateError) {
+        const violation = error.errors.find(cause => cause instanceof AgentTeamInvariantError)
+        if (violation !== undefined) throw violation
+      }
       this.ctx.logger.warn(`agent-team: post-commit ${label} failed: ${errorMessage(error)}`)
     }
   }
@@ -7200,7 +7212,7 @@ export default class AgentTeam extends TypertRemoteService {
     // A certain swap (the oversize ceiling needs no measurement) must run the
     // wake gate exactly like a generation that still needs pricing: both are
     // decided before anything is delivered into the Session they retire.
-    const cheapAction = this.cheapWakePlan(events).action
+    const cheapAction = this.wakePlan(events).action
     const atWake = agent.status === 'idle' && (this.contextManagement.isTransitioning(member.memberId)
       || cheapAction === 'measure-context' || cheapAction === 'recycle')
     if (atWake) {

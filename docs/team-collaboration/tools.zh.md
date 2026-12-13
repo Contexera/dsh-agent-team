@@ -1,4 +1,4 @@
-# 十工具协议
+# Member 工具
 
 [English](tools.md) | 中文
 
@@ -14,6 +14,12 @@
 
 - 地址簿（非工作队列）：列出 Workspace 内活跃 Project（含读者的 `owner`/`following`/`none` 角色、owner 与职责及订阅数）、完整 Workspace Member 名册，以及唯一分页的顶层 Thread 目录（按最新倒序：`threadRef`、`projectRef`、有界主题、内联 Task 状态——不含 revision 或消息数）。
 - 游标仅分页 Thread 行，续页仅渲染 Thread。在途任务导向 `team_task board`，订阅详情导向 `team_subscription list`。
+
+## `team_switch_workspace`
+
+传入 `team_view` 列出的完整 Workspace ID（`workspace`）。Host 核对当前参与关系并返回切换后的工作目录。路径、未加入或已退出的 Workspace、缺失的目录都会被拒绝。加入、收消息、领取任务均不会自动切换。
+
+同一 Member 会话保留创建 Workspace。相对路径和仓库指令跟随当前目录，内置和私有技能保持不变。参与关系不限制文件访问。Member 默认有完整文件权限，启用 DSH 的 `workspace-write` 后，写入根目录随切换移动，DSH 额外允许的目录仍可写。Manager 和普通会话没有这个工具。
 
 ## `team_inbox`
 
