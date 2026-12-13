@@ -59,7 +59,7 @@ Member 状态上的 `diagnostic` 仅由运行时派生（不落盘），Host 重
 
 ## Session 持久化与重放
 
-- 本 bundle 目标为 DSH `0.2.2-rc.2` Session 持久化（Harness 负责 v0–V4 JSONL 格式迁移）。Team 仅对旧版 `team/thread-read` 快照保留原地窄归一化，禁止新增自定义 Session 迁移或兜底存储路径。
+- 本 bundle 目标为 DSH `0.3.0-rc.1` Session 持久化（Harness 负责 v0–V4 JSONL 格式迁移）。Team 仅对旧版 `team/thread-read` 快照保留原地窄归一化，禁止新增自定义 Session 迁移或兜底存储路径。
 
 ## Attention 与 Inbox 权威
 
@@ -96,7 +96,7 @@ Member 状态上的 `diagnostic` 仅由运行时派生（不落盘），Host 重
 ### 持久意图与回合边界效果
 
 - Member `capabilities`（`tools.allow`、`skills.allow`）原样落账以保证跨版本重放，偏差以非持久化 `capabilityWarnings` 与 `capabilityState`（`applied` | `pending`）暴露。编辑为局部更新（`null` 清除，省略保留）。
-- 激活执行 `mount → restrict → validate`（`member-tool-policy.ts`）。`tools.allow` 仅收窄 preset 基线（保留 Team 工具与 `working_directory`）。profile 级 `extraToolGrants`（`member-tool-grants.ts`）在 `turn/start` 同步冻结，不得重开 Team 工具、`working_directory` 或 `team_worker`。
+- 激活执行 `mount → restrict → validate`（`member-tool-policy.ts`）。`tools.allow` 仅收窄 preset 基线（保留 Team 工具）。profile 级 `extraToolGrants`（`member-tool-grants.ts`）在 `turn/start` 同步冻结，不得重开 Team 工具、`working_directory` 或 `team_worker`。
 - Host 侧工具守卫直接校验实际能力：`team_subscription` 写入需持有 `bash`/`pwsh`；Agent 通过 `team_message` 发送 `attachments` 需持有读文件/shell 能力，且路径经词法与 `realpath` 双重校验限定在工作目录内。
 - 活体编辑在单 Member 生命周期队列的回合边界生效（记录 `wait-turn`/`wait-external` 耗时）；关机释放等待且不改动已退上下文。实时生效失败绝不放宽权限（授权策略失败收紧回无额外授权基线，再失败则步前拒绝）。
 - Remote `updateMember` 返回 `effect`（`applied`、`already-applied`、`deferred:*`），失败抛出并附 `model-apply`/`capability-apply` 诊断；manager `member_update` 保留已提交回执并返回 `failed:*` 避免模型重复重试。生命周期重放收敛至行当前持久状态。

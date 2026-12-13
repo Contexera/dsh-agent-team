@@ -1,0 +1,11 @@
+--- a/packages/agent-team/src/member-compaction-engine.ts
++++ b/packages/agent-team/src/member-compaction-engine.ts
+@@ -1,7 +1,7 @@
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
+ import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
+-import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
++import type { CommandId } from '@deepseek-ai/dsh-commands'
+ import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
+ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
+ import { MEMBER_SUMMARY_INSTRUCTION_TOKENS } from './member-compaction.ts'

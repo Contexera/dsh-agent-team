@@ -61,9 +61,7 @@ class KeylessAdapter extends LlmAdapter {
   }
 
   override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    const trailing = options.messages.at(-1)?.content
-      .map(block => (block.type === 'text' ? block.text : '')).join('') ?? ''
-    const summarizing = trailing.includes('acting as a compaction engine')
+    const summarizing = options.purpose === 'compaction'
     if (summarizing) this.summaries.push(options)
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: summarizing ? 'Earlier work completed.' : 'TASK COMPLETE' } }
@@ -143,7 +141,7 @@ describe('the preset compaction row', () => {
     })
     const instruction = adapter.summaries[0]?.messages.at(-1)?.content
       .map(block => (block.type === 'text' ? block.text : '')).join('') ?? ''
-    expect(instruction).toContain('## Primary Request and Intent')
+    expect(instruction).toContain('CONTEXT CHECKPOINT COMPACTION')
 
     const events = agent.session.snapshotEvents()
     expect(events.find(event => event.type === 'compaction/summary')).toMatchObject({

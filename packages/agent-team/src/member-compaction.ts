@@ -1,11 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, LlmError, type LlmCallConfig, type LlmFailure, type LlmResolvedModelInfo, type Message, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, type LlmCallConfig, type LlmFailure, type LlmResolvedModelInfo, type Message, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionSeq, type EpochHeader } from '@deepseek-ai/dsh-session'
 import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
 import type ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
-import { renderPrompt, type PromptPresentation } from '@deepseek-ai/dsh-system-prompt'
+import type { AssembleContext, PromptAssembly, PromptPresentation } from '@deepseek-ai/dsh-system-prompt'
 import MemberCompactionEngine, { type MemberStepRoute } from './member-compaction-engine.ts'
 
 export interface MemberCompactionConfig {
@@ -72,13 +72,13 @@ function anchorHeaderOf(session: Agent['session']): EpochHeader | undefined {
   return undefined
 }
 
-export function measureMemberInput(ctx: Context, agent: Agent, config: LlmCallConfig, pending: readonly Message[], assembly?: PromptPresentation, stepTools?: readonly ToolSchema[]): number {
+export function measureMemberInput(ctx: Context, agent: Agent, config: LlmCallConfig, pending: readonly Message[], assembly?: PromptAssembly, stepTools: readonly ToolSchema[] | undefined = assembly?.tools, retry = false): number {
   const meter = ctx.get('tokenMeter')
   if (meter === undefined) throw new Error('agent-team: token meter unavailable')
   const header = agent.session.requestHeader()
   // The header names the previous request's tools; a captured step replaces them with the set the next request will actually declare.
-  const stepHeader: EpochHeader | undefined = header !== undefined && assembly !== undefined && stepTools !== undefined
-    ? { ...header, tools: [...stepTools] }
+  const stepHeader: EpochHeader | undefined = assembly !== undefined && stepTools !== undefined
+    ? { ...header, config, tools: [...stepTools] }
     : header
   // Clamp changes spoil a header match, so price the settled request under its original header.
   const anchor = anchorHeaderOf(agent.session)
@@ -95,10 +95,12 @@ export function measureMemberInput(ctx: Context, agent: Agent, config: LlmCallCo
     })
   let inputTokens = measurement.totalTokens + pending.reduce((sum, message) => sum + meter.estimateMessage(message), 0)
   if (assembly !== undefined) {
-    const head = agent.session.surface.nodes[0]
-    const event = head === undefined ? undefined : agent.session.eventAt(head)
-    const previous = event?.type === 'system/message' ? meter.estimateMessage(event.data.message) : 0
-    inputTokens += Math.max(0, meter.estimateMessage(createSystemMessage(renderPrompt({ ...assembly, tools: [] }))) - previous)
+    for (const { message, intent } of assembly.systemUpdates(retry)) {
+      const op = intent.surfaceOp
+      const original = typeof op === 'object' && op.op === 'replace' ? agent.session.eventAt(op.startSeq) : undefined
+      const previous = original?.type === 'system/message' ? meter.estimateMessage(original.data.message) : 0
+      inputTokens += Math.max(0, meter.estimateMessage(message) - previous)
+    }
   }
   return inputTokens
 }
@@ -199,8 +201,9 @@ export function installMemberCompaction(
 ): void {
   let pending: readonly Message[] = []
   let claimed: readonly UserMessage[] = []
-  let assembly: PromptPresentation | undefined
-  let stepTools: readonly ToolSchema[] | undefined
+  let accepted: { context: AssembleContext; presentation: PromptPresentation } | undefined
+  let assembly: PromptAssembly | undefined
+  let retry = false
   let loggedClamp: OutputClamp | undefined
   let preparedClamp: OutputClamp | undefined
   let stepRoute: MemberStepRoute | undefined
@@ -249,10 +252,13 @@ export function installMemberCompaction(
       ? { ...preparedClamp, applied: actual.maxTokens } : undefined
   })
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-    assembly = await next()
-    // Price the admitted tool set through the same schema projection as the request.
-    stepTools = context.toolSet === undefined ? undefined : ctx.tools.schemas(context.scope, context.toolSet)
-    return assembly
+    if (context.toolStep?.agent !== agent) return next()
+    // The pricing pass reuses this exact context. Dynamic sections and middleware
+    // must describe the prompt accepted for the step, even if providers now differ.
+    if (context === accepted?.context) return accepted.presentation
+    const presentation = await next()
+    accepted = { context, presentation }
+    return presentation
   }, { prepend: true })
   ctx.on('agent/pre-step', async (payload, next) => {
     // The step's route is frozen before this waterfall; a hook may only adjust
@@ -266,6 +272,8 @@ export function installMemberCompaction(
       throw error
     }
     if (decision.kind !== 'enter') bindStepRoute(undefined)
+    assembly = undefined
+    retry = false
     pending = decision.kind === 'enter' ? decision.messages : []
     claimed = decision.kind === 'enter' ? payload.messages : []
     return decision
@@ -293,7 +301,10 @@ export function installMemberCompaction(
     const threshold = memberCompactionThreshold(settings.tokens, window)
     // Windows smaller than the reserves stay under the Agent's upstream policy.
     if (threshold === undefined) return request
-    const measure = (): number => measureMemberInput(ctx, agent, request, offered, assembly, stepTools)
+    // The assembly waterfall ends before the registry computes system updates.
+    // Reuse the step's frozen declarations and compare against live history after compaction.
+    if (assembly === undefined && accepted !== undefined) assembly = await ctx.systemPrompt.assemble(accepted.context)
+    const measure = (): number => measureMemberInput(ctx, agent, request, offered, assembly, assembly?.tools, retry)
     const measured = measure()
     const inputTokens = measured >= threshold
       ? await compactMemberInput({ ctx, agent, request, signal, engineFor, threshold, measure, measured }) : measured
@@ -340,7 +351,9 @@ export function installMemberCompaction(
     pending = []
     claimed = []
     try {
-      return await prepareBudget(proposed, offered, signal)
+      const budget = await prepareBudget(proposed, offered, signal)
+      retry = true
+      return budget
     } catch (error) {
       // A cancel or dispose owns its own inbox semantics; never resurrect input.
       if (!signal.aborted && !retiring() && claimedNow.length > 0) {

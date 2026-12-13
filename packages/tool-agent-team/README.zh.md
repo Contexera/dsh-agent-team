@@ -8,7 +8,7 @@
 
 | Preset | 通过 `only` 声明的工具 | 源码 |
 | --- | --- | --- |
-| `team-member` | `team_view`、`team_inbox`、`team_thread`、`team_message`、`team_task`、`team_attention`、`team_dm`、`team_subscription`、`team_reminder`、`team_worker`（仅在 Host Worker 开关开启时声明） | `src/member-tools.ts`、`src/subscription.ts`、`src/worker-tool.ts` |
+| `team-member` | `team_view`、`team_inbox`、`team_thread`、`team_message`、`team_task`、`team_attention`、`team_dm`、`team_subscription`、`team_reminder`、`team_switch_workspace`、`team_worker`（仅在 Host Worker 开关开启时声明） | `src/member-tools.ts`、`src/subscription.ts`、`src/worker-tool.ts` |
 | `team-manager` | `team_overview`、`team_models`、`member_create`、`member_update`、`member_state`、`member_workspace`、`project_create`、`project_owner`、`project_update` | `src/manager-tools.ts` |
 
 ## 组合约束

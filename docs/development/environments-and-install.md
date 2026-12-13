@@ -8,9 +8,9 @@ For Host tests, type checking, and builds, keep the Team repository next to `../
 
 Do not symlink the main checkout's whole `node_modules` into a new worktree: its workspace self-link points back to the main tree's `lib/`, which can fail Host tests with `Agent is not an active Team Member`. Place the worktree beside `deepseek-harness` and install, link, and build it independently.
 
-Use Node and Corepack that satisfy the certified Harness manifest. From a fresh environment:
+Use Node `^24.22.3 || >=26.13.1` with Corepack. From a fresh environment:
 
-1. Clone Harness as the sibling `../deepseek-harness` at the latest certified tag (currently `dsh-v0.2.2-rc.2`). Enable the pnpm shim with `corepack enable pnpm`: Harness build scripts invoke bare `pnpm`. Run Corepack from the repository you are working in; it uses that checkout’s `packageManager` pin, not the sibling’s.
+1. Clone Harness as the sibling `../deepseek-harness` at the latest certified tag (currently `dsh-v0.3.0-rc.1`). Enable the pnpm shim with `corepack enable pnpm`: Harness build scripts invoke bare `pnpm`. Run Corepack from the repository you are working in; it uses that checkout’s `packageManager` pin, not the sibling’s.
 2. In Harness, run `corepack pnpm install`, `corepack pnpm build:lib`, and `corepack pnpm build:native-system`. Team runs Vitest directly, so Harness's own test script will not build the native addon for Team. The native build uses `--host-addon-only` and skips unsupported platforms. For browser testing or either preview, also run `corepack pnpm build:web`.
 3. In the Team repository, run `corepack pnpm install`. Do not run `npm install`; it can disrupt pnpm's links. For `ERR_PNPM_IGNORED_BUILDS`, review the dependency's build script and record approval or denial in the same dependency change under `allowBuilds` in `pnpm-workspace.yaml`.
 4. Still in Team, run `node scripts/link-harness-packages.mjs` and `npm run build`. The links and built package exports are needed by preset resolution from the repository root, not just by TypeScript.
@@ -75,7 +75,7 @@ Profiles in the same `$DSH_HOME` share `storages/`. If a stable old version read
 
 Before opening Team on the new build, [back up `agent_team.sqlite`](../release-runbook.md#2-pre-flight) and upgrade every profile that shares it.
 
-The minimum compatible DSH version is `0.2.2-rc.2`. DSH's JSONL Session persistence migrates released historical formats itself (v0/v1/v2 → V3 → V4); old-format Session data needs no manual disposal. Do not add Team ledger or Member Session migration, old-format reads, or silent fallbacks.
+The minimum compatible DSH version is `0.3.0-rc.1`, currently the only certified version for this build. Stop writes and back up the entire `$DSH_HOME` and any external storage before upgrading. DSH reads older sessions but ignores legacy directory changes. Select the joined Workspace again after restore. To roll back, restore the original DSH and Team versions together with the session and ledger backups.
 
 ### Rewriting and pushing history
 

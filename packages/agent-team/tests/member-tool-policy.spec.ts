@@ -1,4 +1,6 @@
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -11,6 +13,7 @@ import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import {
   defineContentToolFixture, executeModelToolFixture, executeToolFixture,
 } from '@deepseek-ai/dsh-tool-testkit'
+import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import { TeamService as OfficialTeamService } from '@deepseek-ai/dsh-agent-team'
 import * as OfficialTeamTools from '@deepseek-ai/dsh-tool-agent-team'
@@ -95,7 +98,7 @@ function toolCallResponse(rawCallId: string, name: string, args: object): Stream
 }
 
 function toolNames(ctx: Context, agent: Agent): readonly string[] {
-  return ctx.tools.schemas(agent as never).map(schema => schema.name).sort()
+  return ctx.tools.getAll(agent as never).map(schema => schema.name).sort()
 }
 
 /**
@@ -103,7 +106,7 @@ function toolNames(ctx: Context, agent: Agent): readonly string[] {
  * Worker switch off (the Host row's default): `team_worker` is not declared
  * until the switch is on, and the spec below covers that flip.
  */
-const MEMBER_TOOL_NAMES = [...AGENT_TEAM_TOOL_NAMES.filter(name => name !== 'team_worker'), 'skill', 'working_directory'].sort()
+const MEMBER_TOOL_NAMES = [...AGENT_TEAM_TOOL_NAMES.filter(name => name !== 'team_worker'), 'skill'].sort()
 /** A tools allow-list that omits `skill` narrows away the loader as well as optional fixture tools. */
 const MEMBER_NARROWED_TOOL_NAMES = MEMBER_TOOL_NAMES.filter(name => name !== 'skill')
 
@@ -177,9 +180,9 @@ function stopResponse(text: string): StreamChunk[] {
  * per-test registration because `registerAdapter` throws on duplicate routes —
  * each test registers its own and `afterEach` disposes it.
  */
-function buildSharedHarness(registerCleanup: (fn: () => Promise<void>) => void = fn => { sharedCleanups.push(fn) }) {
+function buildSharedHarness(registerCleanup: (fn: () => Promise<void>) => void = fn => { sharedCleanups.push(fn) }, toolExecutor: 'native' | 'ptc' = 'native') {
   return mountTeamMemberHost({
-    registerCleanup,
+    registerCleanup, toolExecutor,
     prepare: provideQuietTokenMeter,
     // The distinguishable-tool fixture is a real module beside this spec,
     // where its own imports resolve.
@@ -188,8 +191,6 @@ function buildSharedHarness(registerCleanup: (fn: () => Promise<void>) => void =
       { id: 'team-tools', name: pathToFileURL(join(import.meta.dirname, 'helpers', 'team-tools-fixture.mjs')).href },
       TEAM_SKILLS_PRESET_ROW,
     ],
-    // working_directory is mounted for real: the allow-list union keeps it, and
-    // the policy case below enters a second checkout through it.
     workingDirectory: 'real',
     otherCheckouts: 1,
   })
@@ -234,6 +235,41 @@ function liveAgent(ctx: Context, facts: MemberFacts): Agent {
 }
 
 describe('Agent Team member tool policy', () => {
+  it.each(['native', 'ptc'] as const)('lists extra grants before activation and isolates the Member on a %s Host', async mode => {
+    const { ctx, workspaceId } = await mountTeamMemberHost({
+      toolExecutor: mode,
+      registerCleanup: dispose => testCleanups.push(dispose),
+      prepare: provideQuietTokenMeter,
+      presetPlugins: [{ id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: [...AGENT_TEAM_TOOL_NAMES] } }],
+    })
+    const body = vi.fn(async () => [{ type: 'text' as const, text: 'foreign' }])
+    ctx.tools.register(defineContentToolFixture({ name: 'foreign', description: 'foreign', parameters: {}, execute: body }))
+    const catalog = () => ctx.agentTeam.toolCatalogForClient({}).names
+    expect(catalog()).toContain('foreign')
+    expect(catalog()).not.toContain('run_code')
+    const adapter = new ScriptedAdapter()
+    ctx.llm.registerAdapter(['mock'], adapter)
+    const agent = liveAgent(ctx, await addMember(ctx, workspaceId, 'catalog'))
+    expect(catalog()).toContain('foreign')
+    expect(catalog()).not.toContain('team_switch_workspace')
+    expect(ctx.tools.getAll().some(tool => tool.name.startsWith('team_'))).toBe(false)
+    expect(toolNames(ctx, agent)).not.toContain('foreign')
+    expect(toolNames(ctx, agent)).toContain('team_switch_workspace')
+    const invoke = () => executeModelToolFixture(ctx, {
+      agent, toolStep: ToolStep.capture(ctx.tools, agent), callId: ToolCallId('catalog'),
+      name: 'foreign', arguments: {}, signal: new AbortController().signal,
+    })
+    expect((await invoke()).isError).toBe(true)
+    expect(body).not.toHaveBeenCalled()
+    useExtraToolGrants(ctx, ['foreign'])
+    adapter.enqueue(stopResponse('granted'))
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+    expect(adapter.requests.at(-1)?.tools?.map(tool => tool.name)).toContain('foreign')
+    expect((await invoke()).isError).not.toBe(true)
+    expect(body).toHaveBeenCalledTimes(1)
+  })
+
   it('excludes Host tools by default and cannot opt into them through a Member allow-list', async () => {
     useAdapter(new EmptyAdapter())
     const { ctx, workspaceId } = shared
@@ -248,7 +284,7 @@ describe('Agent Team member tool policy', () => {
     expect(toolNames(ctx, liveAgent(ctx, narrow))).toEqual([...MEMBER_NARROWED_TOOL_NAMES, 'ordinary_tool'].sort())
     expect(ctx.agentTeam.membersForClient({ workspaceId }).find(item => item.member.memberId === narrow.memberId)
       ?.capabilityWarnings?.map(warning => warning.name)).toEqual(['foreign_global'])
-    expect(ctx.tools.schemas().map(tool => tool.name)).toContain('foreign_global')
+    expect(ctx.tools.getAll().map(tool => tool.name)).toContain('foreign_global')
   })
 
   it('declares team_worker only while the Host Worker switch is on, and withdraws it live', async () => {
@@ -309,7 +345,7 @@ describe('Agent Team member tool policy', () => {
     expect((await executeToolFixture(ctx, { ...call, callId: ToolCallId('t17-direct') })).isError).toBe(true)
     const nested = ctx.on('tools/pre-execute', async (execution, next) => {
       if (execution.agent === agent && execution.name === 'ordinary_tool') {
-        const result = await executeToolFixture(ctx, { ...call, callId: ToolCallId('t17-nested'), parent: execution.token })
+        const result = await executeToolFixture(ctx, { ...call, callId: ToolCallId('t17-nested'), parent: { token: execution.token, host: execution.host } })
         expect(result.isError).toBe(true)
       }
       return next()
@@ -385,8 +421,9 @@ describe('Agent Team member tool policy', () => {
     ctx.provide('subagents', {
       rootOf: (caller: Agent) => caller,
       listDescendants: async () => [],
+      capacityOf: () => ({ running: 0, limit: 4 }),
       namesOf: () => ({ self: ROOT_AGENT_NAME }),
-    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'namesOf'>)
+    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'capacityOf' | 'namesOf'>)
     await ctx.plugin(OfficialSubagentControl)
     if (timing === 'before') {
       await ctx.plugin(OfficialTeamService)
@@ -470,8 +507,9 @@ describe('Agent Team member tool policy', () => {
     ctx.provide('subagents', {
       rootOf: (caller: Agent) => caller,
       listDescendants: async () => [],
+      capacityOf: () => ({ running: 0, limit: 4 }),
       namesOf: () => ({ self: ROOT_AGENT_NAME }),
-    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'namesOf'>)
+    } satisfies Pick<SubagentRuntimeService, 'rootOf' | 'listDescendants' | 'capacityOf' | 'namesOf'>)
     await ctx.plugin(OfficialTeamService)
     await ctx.plugin(OfficialTeamTools)
     await ctx.plugin(OfficialSubagentControl)
@@ -484,10 +522,9 @@ describe('Agent Team member tool policy', () => {
     const guidance = assembly.sections.find(section => section.name === TOOL_AVAILABILITY_SECTION)?.text ?? ''
     expect(guidance).not.toContain('`list_agents`')
     const signal = new AbortController().signal
-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
-    testCleanups.push(() => { toolSet.dispose() })
+    const toolStep = ToolStep.capture(ctx.tools, agent)
     const granted = await executeModelToolFixture(ctx, {
-      signal, agent, toolSet, name: 'list_agents', arguments: {}, callId: ToolCallId('t20-official-granted'),
+      signal, agent, toolStep, name: 'list_agents', arguments: {}, callId: ToolCallId('t20-official-granted'),
     })
     expect(granted.isError, JSON.stringify(granted)).not.toBe(true)
     expect(JSON.stringify(granted)).toContain('lead')
@@ -513,28 +550,119 @@ describe('Agent Team member tool policy', () => {
     expect(status?.capabilityWarnings).toBeUndefined()
   })
 
-  it('keeps working_directory on a narrowed Member so it can enter a joined Workspace', async () => {
-    useAdapter(new EmptyAdapter())
+  it('moves a narrowed Member only between joined checkouts, preserving the Session', async () => {
+    const adapter = new ScriptedAdapter()
+    useAdapter(adapter)
     const { ctx, workspaceId, otherCheckouts } = shared
-    const otherWorkspace = otherCheckouts[0]!
+    const other = WorkspaceId('workspace:other-1')
     const narrow = await addMember(ctx, workspaceId, 't15-narrow', { tools: { allow: ['ordinary_tool'] } })
     const agent = liveAgent(ctx, narrow)
-    // An allow-list narrows capability, never the Member's ability to be in the
-    // directory it was invited to work in.
-    expect(toolNames(ctx, agent)).toContain('working_directory')
-    const entered = await executeToolFixture(ctx, {
-      signal: new AbortController().signal, callId: ToolCallId('t15-cd'), name: 'working_directory',
-      arguments: { cd: otherWorkspace }, agent,
+    const original = ctx.workingDirectory.get(agent.session)
+    const move = (workspace: string) => executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId: ToolCallId('t15-cd'), name: 'team_switch_workspace',
+      arguments: { workspace }, agent,
     })
-    // `tmpdir()` hands back the 8.3 short form on the windows lane
-    // (`RUNNER~1`) while the tool reports the directory it entered under its
-    // long name (`runneradmin`), so the two spellings must not be compared as
-    // strings: the assertion is about which directory was entered, so both
-    // sides are resolved first.
-    const enteredCwd = (entered.value as { cwd?: string } | null)?.cwd
-    expect(enteredCwd).toBeTypeOf('string')
-    expect(await realpath(enteredCwd!)).toBe(await realpath(otherWorkspace))
-    expect(await realpath(ctx.workingDirectory.get(agent.session)!)).toBe(await realpath(otherWorkspace))
+    expect(toolNames(ctx, agent)).toContain('team_switch_workspace')
+    expect((await move(other)).isError).toBe(true)
+    adapter.enqueue(stopResponse('joined'))
+    await ctx.agentTeam.joinWorkspace({ requestId: requestId('t15-join'), workspaceId: other, memberId: narrow.memberId })
+    await agent.whenIdle()
+    const { project } = await ctx.agentTeam.createProject({
+      requestId: requestId('t15-project'), workspaceId: other, name: 'elsewhere', description: 'Second checkout',
+    })
+    adapter.enqueue(stopResponse('received'))
+    const task = await ctx.agentTeam.startThread({
+      requestId: requestId('t15-task'), workspaceId: other, projectRef: project.projectRef,
+      kind: 'task', body: '@t15-narrow check the second checkout',
+    })
+    if (task.kind !== 'committed' || task.task === undefined) throw new Error('expected a Task')
+    await vi.waitFor(() => expect(adapter.requests.some(request => JSON.stringify(request.messages).includes('second checkout'))).toBe(true))
+    await agent.whenIdle()
+    expect(ctx.workingDirectory.get(agent.session)).toBe(original)
+    const taskRef = task.task.taskRef
+    const { thread } = await ctx.agentTeam.readThreadForAgent(agent, { requestId: requestId('t15-read'), workspaceId: other, taskRef })
+    const claim = await ctx.agentTeam.changeClaimForAgent(agent, {
+      requestId: requestId('t15-claim'), workspaceId: other, taskRef, action: 'claim',
+      baseRevision: thread.revision, direction: 'Check the project',
+    })
+    expect(claim.kind).toBe('committed')
+    expect(ctx.workingDirectory.get(agent.session)).toBe(original)
+    expect((await move(otherCheckouts[0]!)).isError).toBe(true)
+    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(original))
+    const entered = await move(other)
+    expect(entered.isError, JSON.stringify(entered)).not.toBe(true)
+    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(otherCheckouts[0]!))
+    expect((await move(workspaceId)).isError).not.toBe(true)
+    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(original))
+    adapter.enqueue(stopResponse('left'))
+    await ctx.agentTeam.leaveWorkspace({ requestId: requestId('t15-leave'), workspaceId: other, memberId: narrow.memberId })
+    await agent.whenIdle()
+    expect((await move(other)).isError).toBe(true)
+    expect(await realpath(ctx.workingDirectory.get(agent.session))).toBe(await realpath(original))
+    expect(ctx.agentTeam.memberForAgent(agent)).toMatchObject({ workspaceId, sessionId: narrow.sessionId })
+  })
+
+  it('follows checkout instructions and write policy across a Member switch and resume', async () => {
+    const { ctx, root, workspaceId, otherCheckouts } = await mountTeamMemberHost({
+      prepare: provideQuietTokenMeter,
+      registerCleanup: dispose => testCleanups.push(dispose),
+      // DSH always allows writes to the platform temp area.
+      tempParent: homedir(),
+      workingDirectory: 'sandbox',
+      otherCheckouts: 1,
+      presetPlugins: [
+        { id: 'instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
+        { id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: [...AGENT_TEAM_TOOL_NAMES] } },
+        TEAM_SKILLS_PRESET_ROW,
+      ],
+    })
+    await ctx.plugin(ToolFs, { read: true, readImage: false, write: true, edit: false, applyPatch: false })
+    useExtraToolGrants(ctx, ['read', 'write'])
+    const adapter = new ScriptedAdapter()
+    ctx.llm.registerAdapter(['mock'], adapter)
+    const home = join(root, 'checkout')
+    const away = otherCheckouts[0]!
+    const other = WorkspaceId('workspace:other-1')
+    for (const [dir, label] of [[home, 'first'], [away, 'second']] as const) {
+      await mkdir(join(dir, '.git'))
+      await writeFile(join(dir, 'AGENTS.md'), 'instructions-' + label)
+      await writeFile(join(dir, 'same.txt'), 'contents-' + label)
+    }
+    const member = await addMember(ctx, workspaceId, 'moving')
+    const invoke = (name: string, args: Record<string, string>) => executeModelToolFixture(ctx, {
+      agent: liveAgent(ctx, member), toolStep: ToolStep.capture(ctx.tools, liveAgent(ctx, member)), signal: new AbortController().signal, callId: ToolCallId('probe-' + name),
+      name, arguments: args,
+    })
+    const read = async () => JSON.stringify(await invoke('read', { file_path: 'same.txt' }))
+    const move = (workspace: string) => invoke('team_switch_workspace', { workspace })
+    const session = liveAgent(ctx, member).session
+    expect(ctx.sandboxPolicy.resolve({ session }).mode).toBe('danger-full-access')
+    setSandboxMode(session, 'workspace-write')
+    const skills = await catalogNames(ctx, liveAgent(ctx, member))
+    adapter.enqueue(stopResponse('joined'))
+    await ctx.agentTeam.joinWorkspace({ requestId: requestId('join'), workspaceId: other, memberId: member.memberId })
+    await liveAgent(ctx, member).whenIdle()
+    expect(await read()).toContain('contents-first')
+    expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('instructions-first')
+    expect((await move(other)).isError).not.toBe(true)
+    expect(await read()).toContain('contents-second')
+    const agent = liveAgent(ctx, member)
+    adapter.enqueue(stopResponse('checked'))
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'check' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+    expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('instructions-second')
+    expect(await catalogNames(ctx, agent)).toEqual(skills)
+    expect((await invoke('write', { file_path: join(home, 'blocked.txt'), content: 'outside' })).isError).toBe(true)
+    expect((await invoke('write', { file_path: 'local.txt', content: 'inside' })).isError).not.toBe(true)
+    expect(await readFile(join(away, 'local.txt'), 'utf8')).toContain('inside')
+    await ctx.agentTeam.suspendMember({ requestId: requestId('pause'), memberId: member.memberId })
+    await ctx.agentTeam.resumeMember({ requestId: requestId('resume'), memberId: member.memberId })
+    expect(await read()).toContain('contents-second')
+    expect((await move(workspaceId)).isError).not.toBe(true)
+    expect(await read()).toContain('contents-first')
+    await rename(away, join(root, 'gone'))
+    expect((await move(other)).isError).toBe(true)
+    expect(await read()).toContain('contents-first')
   })
 
   it('drops unknown allow-list names at activation with a diagnostic warning digest', async () => {
@@ -1032,14 +1160,13 @@ describe('profile extra tool-name grants', () => {
     await idle
     const declared = adapter.requests.at(-1)?.tools?.map(tool => tool.name) ?? []
     expect(declared).toContain('ordinary_tool')
-    expect(declared).toContain('working_directory')
+    expect(declared).toContain('team_switch_workspace')
     expect(declared).not.toContain('team_worker')
 
     const signal = new AbortController().signal
-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
-    testCleanups.push(() => { toolSet.dispose() })
+    const toolStep = ToolStep.capture(ctx.tools, agent)
     const reopened = await executeModelToolFixture(ctx, {
-      signal, callId: ToolCallId('t23b-reopened'), name: 'ordinary_tool', arguments: {}, agent, toolSet,
+      signal, callId: ToolCallId('t23b-reopened'), name: 'ordinary_tool', arguments: {}, agent, toolStep,
     })
     expect(reopened.isError).not.toBe(true)
   })
@@ -1348,24 +1475,22 @@ describe('profile extra tool-name grants', () => {
     }
   })
 
-  it('keeps the selected registration’s when condition, Member identity, and step admission', async () => {
+  it('checks the selected registration’s Member identity and step admission', async () => {
     const adapter = new ScriptedAdapter()
     useAdapter(adapter)
     const { ctx, workspaceId } = shared
-    const activationAgents: Agent[] = []
     const body = vi.fn(async () => [{ type: 'text' as const, text: 'admitted' }])
     testCleanups.push(ctx.tools.register(defineContentToolFixture({
       name: 't25_conditioned', description: 'conditioned', parameters: {}, execute: body,
-    }), {
-      when: ({ agent }) => {
-        activationAgents.push(agent)
-        return true
-      },
-    }))
+    })))
     const hiddenBody = vi.fn(async () => [{ type: 'text' as const, text: 'must not run' }])
-    testCleanups.push(ctx.tools.register(defineContentToolFixture({
+    const hiddenTool = defineContentToolFixture({
       name: 't25_hidden', description: 'hidden', parameters: {}, execute: hiddenBody,
-    }), { when: () => false }))
+    })
+    testCleanups.push(ctx.tools.include({
+      get: (name, scope) => !scope && name === hiddenTool.name ? hiddenTool : undefined,
+      getAll: scope => scope ? [] : [hiddenTool],
+    }))
     const guardedBody = vi.fn(async () => [{ type: 'text' as const, text: 'must not run' }])
     testCleanups.push(ctx.tools.register(defineContentToolFixture({
       name: 't25_pre_execute_denied', description: 'plugin guard', parameters: {}, execute: guardedBody,
@@ -1389,13 +1514,11 @@ describe('profile extra tool-name grants', () => {
     expect(declared).toContain('t25_conditioned')
     expect(declared).toContain('t25_pre_execute_denied')
     expect(declared).not.toContain('t25_hidden')
-    expect(activationAgents).toContain(agent)
 
     const signal = new AbortController().signal
-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
-    testCleanups.push(() => { toolSet.dispose() })
+    const toolStep = ToolStep.capture(ctx.tools, agent)
     const admitted = await executeModelToolFixture(ctx, {
-      signal, callId: ToolCallId('t25-admitted'), name: 't25_conditioned', arguments: {}, agent, toolSet,
+      signal, callId: ToolCallId('t25-admitted'), name: 't25_conditioned', arguments: {}, agent, toolStep,
     })
     expect(admitted.isError).not.toBe(true)
     expect(body).toHaveBeenCalledTimes(1)
@@ -1404,39 +1527,38 @@ describe('profile extra tool-name grants', () => {
       if (execution.agent === agent && execution.name === 'ordinary_tool' && nested === undefined) {
         nested = await executeToolFixture(ctx, {
           signal, callId: ToolCallId('t25-nested'), name: 't25_conditioned', arguments: {}, agent,
-          parent: execution.token, toolSet,
+          parent: { token: execution.token, host: execution.host }, toolStep,
         })
       }
       return next()
     })
     testCleanups.push(() => { nestedCall() })
     const outer = await executeModelToolFixture(ctx, {
-      signal, callId: ToolCallId('t25-outer'), name: 'ordinary_tool', arguments: {}, agent, toolSet,
+      signal, callId: ToolCallId('t25-outer'), name: 'ordinary_tool', arguments: {}, agent, toolStep,
     })
     expect(outer.isError).not.toBe(true)
     expect(nested?.isError).not.toBe(true)
     expect(body).toHaveBeenCalledTimes(2)
     const hidden = await executeModelToolFixture(ctx, {
-      signal, callId: ToolCallId('t25-hidden'), name: 't25_hidden', arguments: {}, agent, toolSet,
+      signal, callId: ToolCallId('t25-hidden'), name: 't25_hidden', arguments: {}, agent, toolStep,
     })
     expect(hidden.isError).toBe(true)
     expect(hiddenBody).not.toHaveBeenCalled()
     const guarded = await executeModelToolFixture(ctx, {
-      signal, callId: ToolCallId('t25-pre-execute'), name: 't25_pre_execute_denied', arguments: {}, agent, toolSet,
+      signal, callId: ToolCallId('t25-pre-execute'), name: 't25_pre_execute_denied', arguments: {}, agent, toolStep,
     })
     expect(guarded.isError).toBe(true)
     expect(guardedBody).not.toHaveBeenCalled()
 
-    const ordinary = await ctx.agents.create({ sessionId: SessionId('t25-ordinary') })
-    testCleanups.push(async () => { await ordinary.dispose() })
+    const sibling = liveAgent(ctx, await addMember(ctx, workspaceId, 't25-sibling'))
     const foreign = await executeModelToolFixture(ctx, {
-      signal, callId: ToolCallId('t25-foreign'), name: 't25_conditioned', arguments: {}, agent: ordinary.agent, toolSet,
+      signal, callId: ToolCallId('t25-foreign'), name: 't25_conditioned', arguments: {}, agent: sibling, toolStep,
     })
     expect(foreign.isError).toBe(true)
     expect(body).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps a nearer same-definition registration independent of a farther when:false', async () => {
+  it('keeps a nearer same-definition registration independent of a hidden ancestor', async () => {
     const adapter = new ScriptedAdapter()
     useAdapter(adapter)
     const { ctx, workspaceId } = shared
@@ -1444,18 +1566,15 @@ describe('profile extra tool-name grants', () => {
     const definition = defineContentToolFixture({
       name: 't25b_near_shadow', description: 'same definition near', parameters: {}, execute: body,
     })
-    const far = ctx.tools.register(definition, { when: () => false })
+    const far = ctx.tools.include({
+      get: (name, scope) => !scope && name === definition.name ? definition : undefined,
+      getAll: scope => scope ? [] : [definition],
+    })
     testCleanups.push(() => { far() })
     const setGrants = useExtraToolGrants(ctx, [])
     const member = await addMember(ctx, workspaceId, 't25b-shadow')
     const agent = liveAgent(ctx, member)
-    const whenAgents: Agent[] = []
-    const near = agent.ctx.tools.register(definition, {
-      when: ({ agent: subject }) => {
-        whenAgents.push(subject)
-        return true
-      },
-    })
+    const near = agent.ctx.tools.register(definition)
     testCleanups.push(() => { near() })
     setGrants(['t25b_near_shadow'])
 
@@ -1464,24 +1583,22 @@ describe('profile extra tool-name grants', () => {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'use the near registration' }], source: { kind: 'user' } }))
     await idle
     expect(adapter.requests.at(-1)?.tools?.map(tool => tool.name)).toContain('t25b_near_shadow')
-    expect(whenAgents).toContain(agent)
 
     const signal = new AbortController().signal
-    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
-    testCleanups.push(() => { toolSet.dispose() })
+    const toolStep = ToolStep.capture(ctx.tools, agent)
     const admitted = await executeModelToolFixture(ctx, {
-      signal, callId: ToolCallId('t25b-near'), name: 't25b_near_shadow', arguments: {}, agent, toolSet,
+      signal, callId: ToolCallId('t25b-near'), name: 't25b_near_shadow', arguments: {}, agent, toolStep,
     })
     expect(admitted.isError).not.toBe(true)
     expect(body).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['same', 'different'] as const)(
-    'invalidates step admission after a %s-object re-registration and admits the replacement next step',
-    async kind => {
+  it.each([['same', 'native'], ['different', 'native'], ['same', 'ptc'], ['different', 'ptc']] as const)(
+    'invalidates step admission after a %s-object re-registration on %s and admits the replacement next step',
+    async (kind, mode) => {
       const adapter = new ScriptedAdapter()
-      useAdapter(adapter)
-      const { ctx, workspaceId } = shared
+      const { ctx, workspaceId } = await buildSharedHarness(dispose => testCleanups.push(dispose), mode)
+      ctx.llm.registerAdapter(['mock'], adapter)
       const calls: string[] = []
       const definition = defineContentToolFixture({
         name: 't26_replaceable', description: 'replaceable', parameters: {},
@@ -1501,8 +1618,8 @@ describe('profile extra tool-name grants', () => {
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'grant it' }], source: { kind: 'user' } }))
       await idle
       const signal = new AbortController().signal
-      const staleSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
-      testCleanups.push(() => { staleSet.dispose() })
+      const staleSet = ToolStep.capture(ctx.tools, agent)
+      await ctx.systemPrompt.assemble({ scope: agent, toolStep: staleSet })
 
       unregister()
       const replacement = kind === 'same' ? definition : defineContentToolFixture({
@@ -1514,15 +1631,15 @@ describe('profile extra tool-name grants', () => {
       })
       unregister = ctx.tools.register(replacement)
       const stale = await executeModelToolFixture(ctx, {
-        signal, callId: ToolCallId(`t26-stale-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolSet: staleSet,
+        signal, callId: ToolCallId(`t26-stale-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolStep: staleSet,
       })
       expect(stale.isError).toBe(true)
       expect(calls).toEqual([])
 
-      const freshSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal })
-      testCleanups.push(() => { freshSet.dispose() })
+      const freshSet = ToolStep.capture(ctx.tools, agent)
+      await ctx.systemPrompt.assemble({ scope: agent, toolStep: freshSet })
       const fresh = await executeModelToolFixture(ctx, {
-        signal, callId: ToolCallId(`t26-fresh-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolSet: freshSet,
+        signal, callId: ToolCallId(`t26-fresh-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolStep: freshSet,
       })
       expect(fresh.isError).not.toBe(true)
       expect(calls).toEqual([kind === 'same' ? 'definition' : 'replacement'])

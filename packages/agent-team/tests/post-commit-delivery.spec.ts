@@ -1,7 +1,8 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { writeFile } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { changeBaseline, nextChange } from './helpers/change-stream.ts'
 import { harness as bootHostHarness } from './helpers/host-harness.ts'
@@ -48,7 +49,7 @@ function wakeSeam(): { readonly agent: Agent; readonly state: { fail: boolean; r
   }
   const agent = {
     id: SessionId('session:post-commit-delivery'),
-    session: Session.create(SessionId('session:post-commit-delivery')),
+    session: testSession(SessionId('session:post-commit-delivery')),
     status: 'idle',
     inbox: { nextTurn: [], nextStep: [], remove: () => {} },
     steer: wake,

@@ -8,6 +8,8 @@ import { applyEntryPatches } from '@deepseek-ai/cordis-plugin-include'
 import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import * as Persona from '@deepseek-ai/dsh-persona'
 import { createScope } from '@deepseek-ai/dsh-scope'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { HUMAN_PROFILE_SETTINGS_SCHEMA } from '../src/human-profile.ts'
 import { HUMAN_PROFILE_SETTINGS_NAMESPACE } from '../src/human-settings.ts'
@@ -205,7 +207,7 @@ describe('Agent Team shipping contract', () => {
     expect(patch).not.toContain('sqlite-backend')
     expect(patch).not.toContain('storageDomain:')
     expect(patch).not.toContain('@deepseek-ai/dsh-storage-sqlite')
-    const composed = applyEntryPatches([], [
+    const { data: composed } = applyEntryPatches([], [
       // rc.1 moved the storage rows from web-app into the base bundle; the
       // real layer stack is base → web-app → this bundle. The stack resolves
       // against the harness checkout this run was generated against, so a
@@ -279,8 +281,7 @@ describe('Agent Team shipping contract', () => {
     expect(rowFields.extraToolGrants?.meta.default).toEqual([])
 
     expect(preset).toContain("name: '@contexera/dsh-agent-team/tools'")
-    expect(preset).toContain("name: '@deepseek-ai/dsh-agent-tool-presentation'")
-    expect(preset).toContain('mode: native')
+    expect(preset).toContain("name: '@deepseek-ai/dsh-tool-registry-native'")
     expect(preset).toContain("name: '@contexera/dsh-agent-team/member-context'")
     expect(preset).toContain("name: '@contexera/dsh-agent-team/workspace-rules-context'")
     expect(preset).toContain("name: '@deepseek-ai/dsh-command-compact'")
@@ -322,16 +323,16 @@ describe('Agent Team shipping contract', () => {
     // A plugin's own `engines.dsh` decides DSH compatibility alone (peers are
     // then ignored), so it states the same certified line the peers do: one
     // line, one answer whichever field an installer reads.
-    expect(bundleManifest.engines.dsh).toBe('>=0.2.2-rc.2 <0.2.3')
-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-tool-web']).toBe('>=0.2.2-rc.2 <0.2.3')
-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-command-compact']).toBe('>=0.2.2-rc.2 <0.2.3')
-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset']).toBe('>=0.2.2-rc.2 <0.2.3')
-    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset-registry']).toBe('>=0.2.2-rc.2 <0.2.3')
+    expect(bundleManifest.engines.dsh).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
+    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-tool-web']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
+    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-command-compact']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
+    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
+    expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-preset-registry']).toBe('>=0.3.0-rc.1 <0.3.0-rc.2')
     expect(bundleManifest.peerDependencies['@deepseek-ai/dsh-agent-presets']).toBeUndefined()
     // The certified baseline moves as one cut: every DSH peer carries the same
     // range, or an install resolves two DSH generations at once. No host-scope
     // package may sit in `dependencies` (see the host-scope gate below).
-    expect([...dshPeerRanges(bundleManifest)]).toEqual(['>=0.2.2-rc.2 <0.2.3'])
+    expect([...dshPeerRanges(bundleManifest)]).toEqual(['>=0.3.0-rc.1 <0.3.0-rc.2'])
     expect(preset).toContain('compaction: true')
     expect(preset).toContain('toolResultPruner: true')
     expect(preset).toContain('team_inbox, team_thread, team_attention, team_message, team_dm, team_task, team_view, team_subscription, and team_reminder')
@@ -397,7 +398,7 @@ describe('Agent Team shipping contract', () => {
     // narrowing that reaches the model, because the visible list is read from
     // the registering scope's schemas.
     expect([...teamTools().keys()].sort()).toEqual([
-      'team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker',
+      'team_inbox', 'team_attention', 'team_thread', 'team_dm', 'team_message', 'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker', 'team_switch_workspace',
       'team_overview', 'team_models',
       'member_create', 'project_create', 'project_owner', 'project_update',
       'member_update', 'member_state', 'member_workspace',
@@ -519,7 +520,7 @@ describe('Agent Team shipping contract', () => {
       '@contexera/dsh-agent-team/workspace-rules-context',
     ]) expect(preset).toContain(`name: '${row}'`)
     expect(preset).toMatch(/- id: tool-fs\n\s+name: '@deepseek-ai\/dsh-tool-fs'\n\s+config:\n\s+applyPatch: false\n/)
-    expect(preset).toContain('mode: native')
+    expect(preset).toContain("name: '@deepseek-ai/dsh-tool-registry-native'")
     expect(preset).toContain('skills: true')
     // No Member identity, Member context/time, Member memory or compaction
     // engine, todo tool, rollover/Worker policy, grants, or Project-owner
@@ -764,6 +765,8 @@ describe('Agent Team Member persona', () => {
     expect(persona).toContain('You are an Agent Team Member')
     const ctx = new Context()
     try {
+      await ctx.plugin(MemorySessionDataService)
+      await ctx.plugin(Projections)
       await ctx.plugin(SystemPrompt)
       // provider/model are the intersection across the peer range; `cwd` is not.
       // The values are irrelevant to the claim — only the registered NAMES are,

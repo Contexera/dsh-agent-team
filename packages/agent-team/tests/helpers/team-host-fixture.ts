@@ -12,17 +12,19 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import AgentPreset from '@deepseek-ai/dsh-agent-preset'
 import AgentPresetRegistry, { type PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedData from '@deepseek-ai/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import SandboxedFileSystem from '@deepseek-ai/dsh-fs-sandbox'
+import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import * as PtcToolExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
-import * as ToolWorkingDirectory from '@deepseek-ai/dsh-tool-working-directory'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -128,10 +130,10 @@ export interface TeamMemberHost {
 /**
  * How the boot supplies `workingDirectory`. Every Member surface injects it;
  * the stub answers without touching disk, while `real` mounts the shipped
- * owner and `working_directory` tool so a test can enter a directory and read
+ * owner so a test can enter a directory and read
  * the Session back through the same service a deployment uses.
  */
-export type WorkingDirectorySeat = 'stub' | 'real'
+export type WorkingDirectorySeat = 'stub' | 'real' | 'sandbox'
 
 export interface TeamMemberHostOptions {
   /**
@@ -205,28 +207,28 @@ export async function mountTeamMemberHost(options: TeamMemberHostOptions): Promi
     await ctx.plugin(Loader)
     ctx.loader.builtins.include = Include
     ctx.loader.builtins.group = Group
-    if (options.workingDirectory === 'real') {
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(PersistedData)
+    await ctx.plugin(SessionStore)
+    // The registry injects 'sessionProjections'; the roster stays PENDING without it.
+    await ctx.plugin(SessionProjectionRegistry)
+    if (options.workingDirectory === 'sandbox') {
+      await ctx.plugin(SandboxPolicy, { mode: 'workspace-write' })
+      await ctx.plugin(SandboxedFileSystem)
+      await ctx.plugin(WorkingDirectory)
+    } else if (options.workingDirectory === 'real') {
       await ctx.plugin(FsLocal)
       await ctx.plugin(WorkingDirectory)
     } else {
       provideWorkingDirectoryFixture(ctx)
     }
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    // The registry injects 'sessionProjections'; the roster stays PENDING without it.
-    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    // 0.2.2 moved tool execution behind a selected executor plugin, so a composition that runs tools must name one.
-    if (options.toolExecutor === 'ptc') await ctx.plugin(PtcToolExecutor)
-    else await ctx.plugin(NativeToolExecutor)
-    // The Harness mounts `working_directory` globally in every shipped profile,
-    // outside any preset; this boot composes no bundle, so it mounts the tool
-    // itself where a test needs the allow-list union to have something real.
-    if (options.workingDirectory === 'real') await ctx.plugin(ToolWorkingDirectory)
+    if (options.toolExecutor === 'ptc') new PtcToolRegistry(ctx, { name: 'run_code' }).mountRoot()
+    else await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(SkillRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
     options.prepare?.(ctx)
     await ctx.plugin(JsonlSessionPersistence, { root: persistence })
@@ -235,7 +237,7 @@ export async function mountTeamMemberHost(options: TeamMemberHostOptions): Promi
       ctx = ctx.isolate('agentPresets')
     }
     await ctx.plugin(AgentPresetRegistry, { default: 'team-member' })
-    await ctx.plugin(AgentPreset, { id: 'team-member', plugins: options.presetPlugins })
+    await ctx.plugin(AgentPreset, { id: 'team-member', plugins: [{ id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' }, ...options.presetPlugins] })
     await ctx.plugin(Storage)
     ctx.storage.backend.register('memory', new MemoryStorageBackend())
     facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
@@ -243,7 +245,10 @@ export async function mountTeamMemberHost(options: TeamMemberHostOptions): Promi
     ctx.provide('storageDomain', facility)
     const workspaceId = WorkspaceId('workspace:fixture')
     ctx.provide('workspaceRegistry', {
-      get: (id: WorkspaceId) => id === workspaceId ? { id, path: checkout, attachSession: async () => {} } : undefined,
+      get: (id: WorkspaceId) => {
+        const path = id === workspaceId ? checkout : otherCheckouts.find((_, i) => id === WorkspaceId(`workspace:other-${i + 1}`))
+        return path === undefined ? undefined : { id, path, attachSession: async () => {} }
+      },
       list: () => [],
       archiveSession: async () => {},
     })

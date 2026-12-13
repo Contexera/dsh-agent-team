@@ -1,0 +1,634 @@
+diff --git a/cordis.patch.yml b/cordis.patch.yml
+index 825d59e..a338361 100644
+--- a/cordis.patch.yml
++++ b/cordis.patch.yml
+@@ -150,10 +150,6 @@
+             # Team Members keep the native tool surface even when the Host default is Code Mode.
+             - id: tool-registry-native
+               name: '@deepseek-ai/dsh-tool-registry-native'
+-            - id: tool-presentation
+-              name: '@deepseek-ai/dsh-agent-tool-presentation'
+-              config:
+-                mode: native
+ 
+             - id: agent-instructions
+               name: '@deepseek-ai/dsh-agent-instructions'
+@@ -324,10 +320,6 @@
+                   Answer in the Human's language. Lead with the result or recommendation, then the material caveat and next action. Keep routine mechanics out of shared conversation; say plainly what needs deciding and what happens by default if nobody answers.
+             - id: tool-registry-native
+               name: '@deepseek-ai/dsh-tool-registry-native'
+-            - id: tool-presentation
+-              name: '@deepseek-ai/dsh-agent-tool-presentation'
+-              config:
+-                mode: native
+ 
+             - id: agent-instructions
+               name: '@deepseek-ai/dsh-agent-instructions'
+diff --git a/package.json b/package.json
+index 91d3b65..7af9a85 100644
+--- a/package.json
++++ b/package.json
+@@ -210,7 +210,6 @@
+     "@deepseek-ai/dsh-agent-default-model": ">=0.3.0-rc.1 <0.3.0-rc.2",
+     "@deepseek-ai/dsh-agent-preset": ">=0.3.0-rc.1 <0.3.0-rc.2",
+     "@deepseek-ai/dsh-agent-preset-registry": ">=0.3.0-rc.1 <0.3.0-rc.2",
+-    "@deepseek-ai/dsh-agent-tool-presentation": ">=0.3.0-rc.1 <0.3.0-rc.2",
+     "@deepseek-ai/dsh-app-boot": ">=0.3.0-rc.1 <0.3.0-rc.2",
+     "@deepseek-ai/dsh-api-remotes": ">=0.3.0-rc.1 <0.3.0-rc.2",
+     "@deepseek-ai/dsh-api-session-controller": ">=0.3.0-rc.1 <0.3.0-rc.2",
+diff --git a/packages/agent-team/src/cold-inbox.ts b/packages/agent-team/src/cold-inbox.ts
+deleted file mode 100644
+index a0414fa..0000000
+--- a/packages/agent-team/src/cold-inbox.ts
++++ /dev/null
+@@ -1,38 +0,0 @@
+-/**
+- * Pending agent input reconstructed from a Session's durable inbox splices.
+- *
+- * @module agent-team/cold-inbox
+- */
+-
+-import type { InboxState } from '@deepseek-ai/dsh-agent'
+-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+-
+-/**
+- * Fold one Session's `agent/inbox/spliced` history for a generation that has no
+- * live Agent. Coordinates are validated exactly as the driver's own fold
+- * validates them, so an unsafe range or a message pending in both lists yields
+- * undefined instead of a repaired guess.
+- * @param events - events of one Session, in log order.
+- * @returns pending input by boundary, or undefined when the history is invalid.
+- */
+-export function coldInboxOf(events: readonly SessionEvent[]): InboxState | undefined {
+-  let state: InboxState = { 'next-turn': [], 'next-step': [] }
+-  for (const event of events) {
+-    if (event.type !== 'agent/inbox/spliced') continue
+-    const { target, start, inserted } = event.data
+-    const removedCount = event.data.removedCount ?? 0
+-    const list = state[target]
+-    if (!Number.isSafeInteger(start) || start < 0 || start > list.length
+-      || !Number.isSafeInteger(removedCount) || removedCount < 0 || start + removedCount > list.length) return undefined
+-    const next = list.toSpliced(start, removedCount, ...inserted)
+-    const ids = new Set<string>()
+-    for (const message of target === 'next-turn' ? [...next, ...state['next-step']] : [...state['next-turn'], ...next]) {
+-      if (ids.has(message.id)) return undefined
+-      ids.add(message.id)
+-    }
+-    state = target === 'next-turn'
+-      ? { 'next-turn': next, 'next-step': state['next-step'] }
+-      : { 'next-turn': state['next-turn'], 'next-step': next }
+-  }
+-  return state
+-}
+diff --git a/packages/agent-team/src/index.ts b/packages/agent-team/src/index.ts
+index e5e3696..f1bc311 100644
+--- a/packages/agent-team/src/index.ts
++++ b/packages/agent-team/src/index.ts
+@@ -13,7 +13,7 @@ import { readFile, realpath } from 'node:fs/promises'
+ import { isAbsolute, join } from 'node:path'
+ import { Context, Service, type Events } from '@deepseek-ai/cordis'
+ import Storage from '@deepseek-ai/dsh-storage'
+-import { installModelSelection, type Agent, type AgentHandle } from '@deepseek-ai/dsh-agent'
++import { installModelSelection, type Agent, type AgentHandle, type InboxState } from '@deepseek-ai/dsh-agent'
+ import { createUserMessage, type LlmFailure, type UserMessage } from '@deepseek-ai/dsh-llm'
+ import type {} from '@deepseek-ai/dsh-api-workspace-controller'
+ import type {} from '@deepseek-ai/dsh-api-settings-controller'
+@@ -68,11 +68,10 @@ import {
+ import { PROJECT_OWNER_SECTION, projectOwnerGuidance } from './project-owner-guidance.ts'
+ import { TOOL_AVAILABILITY_SECTION, toolAvailabilityGuidance } from './tool-availability-guidance.ts'
+ import { classifyRecoverableError, failureDetail, RecoveryCoordinator, type RecoveryFact } from './recovery.ts'
+-import { classifyStoredSessionFailure, StoredSessionReadError, StoredSessionReader, sessionFailureOf, type StoredSessionInspection } from './stored-session-reader.ts'
++import { classifyStoredSessionFailure, StoredSessionReadError, StoredSessionReader, sessionFailureOf } from './stored-session-reader.ts'
+ import { dshInstallAnchor, managerSessionEvidenceScriptPath } from './session-evidence.ts'
+ import { newestEndedRuns, WorkerRefusal, WorkerRegistry, workerTaskPreview, WORKER_RUN_LIST_LIMIT, type AgentTeamWorkerRun, type WorkerDelegationRequest } from './worker-service.ts'
+ import { readWorkerHistory } from './worker-inspection.ts'
+-import { coldInboxOf } from './cold-inbox.ts'
+ import { agentTeamDomainSpec } from './spec.ts'
+ import { subscriptionDomainSpec } from './subscription-store.ts'
+ import { ManagerSessionStore, managerSessionDomainSpec } from './manager-session-store.ts'
+@@ -789,43 +788,48 @@ export default class AgentTeam extends TypertRemoteService {
+     return this.config.memberCompaction.get()
+   }
+ 
+-  /**
+-   * Whether this generation should be replaced before the next message reaches it. Cheap gates decide from the log's newest event time;
+-   * only a generation that passed them is priced, because pricing rebuilds a cold Session (a whole-log replay).
+-   */
+-  private async planWakeForMember(member: AgentTeamAgentMember, agent: Agent | undefined): Promise<WakeRecyclePlan> {
+-    const stored = agent === undefined ? await this.sessionReader.read(member.sessionId) : undefined
+-    const events = agent !== undefined ? agent.session.ownEvents() : stored?.ok === true ? stored.inspection.events : undefined
+-    // A stored read covers the inherited prefix too; the ceiling counts only
+-    // what this generation wrote, because the inherited cost was already
+-    // charged against the generation that produced it.
+-    const eventCount = agent !== undefined ? events?.length ?? null
+-      : stored?.ok === true ? Math.max(0, (stored.inspection.events?.length ?? 0) - stored.inspection.inheritedEventCount) : null
+-    const plan = this.cheapWakePlan(events, eventCount)
+-    if (plan.action !== 'measure-context') return plan
+-    const contextTokens = agent !== undefined
+-      ? this.measureLiveContext(agent)
+-      : stored?.ok === true ? this.measureStoredContext(member.sessionId, stored.inspection) : null
+-    return decideWakeRecycle({ config: this.wakeRecycleConfig(), facts: { hasPriorGeneration: true, lastActivityAtMs: lastActivityTime(events ?? []), contextTokens, eventCount }, nowMs: Date.now() })
+-  }
+-
+-  private cheapWakePlan(events: readonly SessionEvent[] | undefined, eventCount?: number | null): WakeRecyclePlan {
++  private wakePlan(events: readonly SessionEvent[] | undefined, eventCount = events?.length ?? 0, contextTokens: number | null = null): WakeRecyclePlan {
+     if (events === undefined || events.length === 0) return { action: 'resume', reason: 'no_prior_generation' }
+     return decideWakeRecycle({
+       config: this.wakeRecycleConfig(),
+-      facts: {
+-        hasPriorGeneration: true,
+-        lastActivityAtMs: lastActivityTime(events),
+-        contextTokens: null,
+-        // The live path counts exactly what ownEvents returns; callers that
+-        // cannot subtract the inherited prefix pass nothing and the ceiling
+-        // simply does not apply on that path.
+-        eventCount: eventCount === undefined ? (events === undefined ? null : events.length) : eventCount,
+-      },
++      facts: { hasPriorGeneration: true, lastActivityAtMs: lastActivityTime(events), contextTokens, eventCount },
+       nowMs: Date.now(),
+     })
+   }
+ 
++  private async planStoredWake(sessionId: SessionId): Promise<WakeRecyclePlan> {
++    const keep = { action: 'resume', reason: 'facts_unavailable' } as const
++    try {
++      const data = await this.ctx.sessionData.open(sessionId, { mode: 'read' })
++      // Read-only repair closes interrupted turns in memory. Only a real resume
++      // can put an unopened step's claim back on the visible queue.
++      if (data.persistedEventCount !== data.seq) return keep
++      const events = await data.readEvents()
++      const eventCount = data.seq - data.inheritedEventCount
++      const plan = this.wakePlan(events, eventCount)
++      if (plan.action === 'resume') return plan
++      const end = events.findLast(event => event.type === 'turn/end')
++      if (end?.data.reason.kind === 'interrupted' && end.seq >= data.inheritedEventCount) return keep
++
++      // The wire view erases source types but preserves the logged messages losslessly.
++      const projection = this.ctx.sessionProjections.getProjections(data, ['inbox'])
++      const queues = projection.values.inbox as unknown as InboxState | undefined
++      if (queues === undefined || projection.meta.inbox?.error !== false) return keep
++      if ([...queues['next-turn'], ...queues['next-step']].some(message => this.isOrdinaryInput(message))) return keep
++      if (plan.action === 'recycle') return plan
++
++      // The meter needs a Session. Its restore marker must stay on a detached copy.
++      const log = checkSessionLog(sessionId, data.header, events, data.inheritedEventCount, 'snapshot')
++      const session = Session.fromData(new ArraySessionData(log, this.ctx.sessionData), {
++        mode: 'restore', projections: this.ctx.sessions.messageProjections,
++      })
++      return this.wakePlan(events, eventCount, this.ctx.tokenMeter.measure(session).totalTokens)
++    } catch (error) {
++      this.ctx.logger.warn(`agent-team: could not inspect Session '${sessionId}' for the wake swap: ${failureDetail(error)}; the generation is kept`)
++      return keep
++    }
++  }
++
+   private measureLiveContext(agent: Agent): number | null {
+     try {
+       return this.ctx.tokenMeter.measure(agent.session).totalTokens
+@@ -835,23 +839,6 @@ export default class AgentTeam extends TypertRemoteService {
+     }
+   }
+ 
+-  private measureStoredContext(sessionId: SessionId, inspection: StoredSessionInspection): number | null {
+-    try {
+-      // Restore may append a marker. Only the detached array may receive it.
+-      const log = checkSessionLog(sessionId, inspection.header, inspection.events, inspection.inheritedEventCount, 'snapshot')
+-      const session = Session.fromData(new ArraySessionData(log, this.ctx.sessionData), {
+-        mode: 'restore', projections: this.ctx.sessions.messageProjections,
+-      })
+-      // The driver owns the inbox projection and publishes no reader, so this prices the Session's own durable splices; an invalid history keeps the generation.
+-      const inbox = coldInboxOf(inspection.events)
+-      if (inbox === undefined || [...inbox['next-turn'], ...inbox['next-step']].some(message => this.isOrdinaryInput(message))) return null
+-      return this.ctx.tokenMeter.measure(session).totalTokens
+-    } catch (error) {
+-      this.ctx.logger.warn(`agent-team: could not price Session '${sessionId}' for the wake swap: ${failureDetail(error)}; the generation is kept`)
+-      return null
+-    }
+-  }
+-
+   /**
+    * Record the configured route on a resumed Agent. A route the ledger names without an effort keeps the effort its own log recorded for that same route, so a Session-level model edit that never entered the ledger survives the next activation.
+    */
+@@ -930,7 +917,11 @@ export default class AgentTeam extends TypertRemoteService {
+       this.ctx.logger.info(`agent-team: ${this.memberScope(member.memberId, agent.id)} keeps its generation: ${queued.length} queued message(s) are still waiting for a turn`)
+       return undefined
+     }
+-    const plan = await this.planWakeForMember(member, agent)
++    const events = agent.session.ownEvents()
++    const initial = this.wakePlan(events)
++    const plan = initial.action === 'measure-context'
++      ? this.wakePlan(events, events.length, this.measureLiveContext(agent))
++      : initial
+     if (plan.action !== 'recycle') return undefined
+     this.ctx.logger.info(`agent-team: waking ${this.memberScope(member.memberId, agent.id)} swaps ${this.wakeRecycleLogText(plan)}`)
+     await this.contextManagement.requestRecycle(member.memberId, { ...member, sessionId: agent.session.id })
+@@ -4403,7 +4394,7 @@ export default class AgentTeam extends TypertRemoteService {
+     // A planned activation of a successor (`forkedFrom`) never re-decides;
+     // the swap that built it already did.
+     if (options.forkedFrom === undefined && persisted && options.skipColdRecycle !== true) {
+-      const plan = await this.planWakeForMember(member, undefined)
++      const plan = await this.planStoredWake(member.sessionId)
+       if (plan.action === 'recycle') {
+         this.ctx.logger.info(`agent-team: activating ${this.memberScope(member.memberId, member.sessionId)} swaps ${this.wakeRecycleLogText(plan)}`)
+         await this.contextManagement.requestRecycle(member.memberId, member)
+@@ -7228,7 +7219,7 @@ export default class AgentTeam extends TypertRemoteService {
+     // A certain swap (the oversize ceiling needs no measurement) must run the
+     // wake gate exactly like a generation that still needs pricing: both are
+     // decided before anything is delivered into the Session they retire.
+-    const cheapAction = this.cheapWakePlan(events).action
++    const cheapAction = this.wakePlan(events).action
+     const atWake = agent.status === 'idle' && (this.contextManagement.isTransitioning(member.memberId)
+       || cheapAction === 'measure-context' || cheapAction === 'recycle')
+     if (atWake) {
+diff --git a/packages/agent-team/tests/cold-inbox.spec.ts b/packages/agent-team/tests/cold-inbox.spec.ts
+deleted file mode 100644
+index 8786e9c..0000000
+--- a/packages/agent-team/tests/cold-inbox.spec.ts
++++ /dev/null
+@@ -1,92 +0,0 @@
+-import { describe, expect, it } from 'vitest'
+-import type { InboxState } from '@deepseek-ai/dsh-agent'
+-import { createUserMessage, type MessageId, type UserMessage } from '@deepseek-ai/dsh-llm'
+-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+-import { coldInboxOf } from '../src/cold-inbox.ts'
+-
+-/** One pending message; the id is what the cross-list uniqueness rule reads. */
+-function pending(text: string, id: string): UserMessage {
+-  const message = createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+-  return { ...message, id: id as MessageId }
+-}
+-
+-/** An `agent/inbox/spliced` event with only the fields the fold reads. */
+-function splice(target: 'next-turn' | 'next-step', start: number, inserted: readonly UserMessage[], removedCount?: number): SessionEvent {
+-  return {
+-    type: 'agent/inbox/spliced',
+-    data: { target, start, ...(removedCount === undefined ? {} : { removedCount }), inserted },
+-  } as unknown as SessionEvent
+-}
+-
+-/** Any other Session event, which the fold must step over without changing state. */
+-const otherEvent = { type: 'user/message', data: {} } as unknown as SessionEvent
+-
+-/** Read the pending bodies back as text, so an assertion names them. */
+-function texts(state: InboxState | undefined): { turn: (string | undefined)[]; step: (string | undefined)[] } {
+-  const body = (message: UserMessage): string | undefined => (message.content[0]?.type === 'text' ? message.content[0].text : undefined)
+-  return { turn: (state?.['next-turn'] ?? []).map(body), step: (state?.['next-step'] ?? []).map(body) }
+-}
+-
+-describe('coldInboxOf folds a cold generation pending input', () => {
+-  it('returns both lists empty for a Session with no splice history', () => {
+-    expect(coldInboxOf([])).toEqual({ 'next-turn': [], 'next-step': [] })
+-  })
+-
+-  it('appends, inserts and removes within one list, and keeps the two lists apart', () => {
+-    const first = pending('first', 'm1')
+-    const second = pending('second', 'm2')
+-    const third = pending('third', 'm3')
+-    const step = pending('step input', 'm4')
+-    const state = coldInboxOf([
+-      otherEvent,
+-      splice('next-turn', 0, [first]),
+-      splice('next-turn', 1, [second]),
+-      splice('next-step', 0, [step]),
+-      // Insert before the first pending turn message, and drop the last one.
+-      splice('next-turn', 0, [third], 0),
+-      splice('next-turn', 2, [], 1),
+-    ])
+-    expect(texts(state)).toEqual({ turn: ['third', 'first'], step: ['step input'] })
+-  })
+-
+-  it('treats an absent removedCount as removing nothing', () => {
+-    const state = coldInboxOf([
+-      splice('next-turn', 0, [pending('kept', 'm1')]),
+-      splice('next-turn', 0, [pending('inserted', 'm2')]),
+-    ])
+-    expect(texts(state)).toEqual({ turn: ['inserted', 'kept'], step: [] })
+-  })
+-
+-  it('refuses a message pending in both lists', () => {
+-    const shared = pending('shared', 'm1')
+-    const state = coldInboxOf([
+-      splice('next-turn', 0, [shared]),
+-      splice('next-step', 0, [pending('step', 'm2')]),
+-      // The same message id lands in the other list: the fold must not repair it.
+-      splice('next-step', 0, [shared], 0),
+-    ])
+-    expect(state).toBeUndefined()
+-  })
+-
+-  it('refuses coordinates that reach outside the list they splice', () => {
+-    const kept = pending('kept', 'm1')
+-    for (const bad of [
+-      splice('next-turn', 2, [pending('past the end', 'm2')]),
+-      splice('next-turn', -1, [pending('negative', 'm2')]),
+-      splice('next-turn', 0, [pending('non-integer', 'm2')], 0.5),
+-      splice('next-turn', 0, [], 2),
+-    ]) {
+-      expect(coldInboxOf([splice('next-turn', 0, [kept]), bad])).toBeUndefined()
+-    }
+-  })
+-
+-  it('ignores events that are not inbox splices', () => {
+-    const state = coldInboxOf([
+-      otherEvent,
+-      { type: 'agent/inbox/claimed', data: {} } as unknown as SessionEvent,
+-      splice('next-turn', 0, [pending('only', 'm1')]),
+-      otherEvent,
+-    ])
+-    expect(texts(state)).toEqual({ turn: ['only'], step: [] })
+-  })
+-})
+diff --git a/packages/agent-team/tests/manager-reads.spec.ts b/packages/agent-team/tests/manager-reads.spec.ts
+index 72da038..0536403 100644
+--- a/packages/agent-team/tests/manager-reads.spec.ts
++++ b/packages/agent-team/tests/manager-reads.spec.ts
+@@ -3,6 +3,7 @@ import { join } from 'node:path'
+ import { describe, expect, it, onTestFinished, vi } from 'vitest'
+ import type { Context } from '@deepseek-ai/cordis'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
++import { ModelController } from '@deepseek-ai/dsh-api-settings-controller'
+ import { ToolCallId } from '@deepseek-ai/dsh-llm'
+ import { SessionId } from '@deepseek-ai/dsh-session'
+ import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
+@@ -333,6 +334,30 @@ describe('Team manager read-only Team surface', () => {
+     expect(renderText(teamTools().get('team_overview')!, {}, cut)).toContain('Truncated: Workspaces, Projects, Members')
+   })
+ 
++  it('keeps working routes available and retries failed providers through the Host catalog', async () => {
++    const mock = new EmptyAdapter()
++    const second = new EmptyAdapter()
++    const list = vi.spyOn(mock, 'listModels').mockResolvedValue([{ provider: 'mock', id: 'mock', name: 'Mock' }])
++    const other = vi.spyOn(second, 'listModels').mockRejectedValue(new Error('catalog offline'))
++    const { ctx } = await realHarness(mock)
++    ctx.llm.registerAdapter(['other'], second)
++    await ctx.plugin(ModelController)
++    const manager = await openManager(ctx)
++    const read = async () => (await ctx.agentTeam.managerModelsForAgent(manager)).catalog
++
++    const partial = await read()
++    expect(partial.groups.map(group => group.id)).toEqual(['mock'])
++    expect(partial.failures).toEqual([{ id: 'other', name: 'other', message: 'catalog offline' }])
++    list.mockRejectedValue(new Error('connection lost'))
++    const unavailable = await read()
++    expect(unavailable.groups).toEqual([])
++    expect(unavailable.failures.map(item => item.id).sort()).toEqual(['mock', 'other'])
++    other.mockResolvedValue([{ provider: 'other', id: 'recovered', name: 'Recovered' }])
++    const recovered = await read()
++    expect(recovered.groups[0]?.models[0]?.id).toBe('recovered')
++    expect(recovered.failures.map(item => item.id)).toEqual(['mock'])
++  })
++
+   it('reads the model catalog from the model controller and never offers the manager preset', async () => {
+     const { ctx } = await realHarness()
+     const manager = await openManager(ctx)
+diff --git a/packages/agent-team/tests/member-cold-activation.spec.ts b/packages/agent-team/tests/member-cold-activation.spec.ts
+index 7addcac..940496a 100644
+--- a/packages/agent-team/tests/member-cold-activation.spec.ts
++++ b/packages/agent-team/tests/member-cold-activation.spec.ts
+@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
+ import AgentTeam from '../src/index.ts'
+ import { createUserMessage } from '@deepseek-ai/dsh-llm'
+ 
+-import { SessionId } from '@deepseek-ai/dsh-session'
++import { Session } from '@deepseek-ai/dsh-session-store'
+ 
+-import { realHarness, ScriptedAdapter, textResponse, waitFor, waitForArchive, requestId } from './helpers/member-harness.ts'
++import { realHarness, ScriptedAdapter, textResponse, waitForArchive, requestId } from './helpers/member-harness.ts'
+ 
+ describe('Agent Team cold-generation activation (ticket 05)', () => {
+   it('resumes a cold, large Session at startup and preserves its history', async () => {
+@@ -98,6 +98,60 @@ describe('Agent Team cold-generation activation (ticket 05)', () => {
+     }
+   })
+ 
++  it.each(['interrupted', 'interrupted-closed', 'oversized', 'oversized-empty'] as const)(
++    'checks recoverable input before replacing a stored Session on resume (%s)', async scenario => {
++      vi.useFakeTimers()
++      try {
++        const largeLog = scenario.startsWith('oversized')
++        const adapter = new ScriptedAdapter()
++        const h = await realHarness(adapter, 'jsonl', undefined, false, undefined, 'memory',
++          largeLog ? { wakeRecycle: { maxEvents: 3 } } : undefined)
++        const { ctx } = h
++        const builder = await h.human.addMember('builder', { description: 'Builds changes' })
++        const { memberId, sessionId } = builder
++        adapter.enqueue(textResponse('Done'))
++        builder.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Start' }], source: { kind: 'user' } }))
++        await builder.waitForIdle()
++        await ctx.agentTeam.suspendMember({ requestId: requestId('suspend'), memberId })
++        h.pressureState.bySession.set(sessionId, 130_000)
++        const pending = createUserMessage({ content: [{ type: 'text', text: 'Do not lose this' }], source: { kind: 'user' } })
++        const data = await ctx.sessionData.open(sessionId, { mode: 'write' })
++        try {
++          const session = Session.fromData(data, { mode: 'restore', projections: ctx.sessions.messageProjections })
++          if (scenario !== 'oversized-empty') {
++            session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [pending] })
++          }
++          if (!largeLog) {
++            // Crash after the claim and before step/start. A previous recovery may already have persisted the closer.
++            session.append('turn/start', { turn: 2 })
++            session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
++            if (scenario === 'interrupted-closed') session.append('turn/end', { turn: 2, reason: { kind: 'interrupted' } })
++          }
++          await data.flush()
++        } finally {
++          await data.close()
++        }
++        if (!largeLog) await vi.advanceTimersByTimeAsync(61 * 60_000)
++        adapter.enqueue(textResponse('Resumed'))
++        await ctx.agentTeam.resumeMember({ requestId: requestId('resume'), memberId })
++        const current = ctx.agentTeam.members().find(entry => entry.member.memberId === memberId)!.member
++        if (scenario === 'oversized-empty') {
++          expect(current.sessionId).not.toBe(sessionId)
++          expect(ctx.agents.get(current.sessionId)).toBeDefined()
++          return
++        }
++        expect(current.sessionId).toBe(sessionId)
++        const agent = ctx.agents.get(sessionId)!
++        await agent.whenIdle()
++        const waiting = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].filter(message => message.id === pending.id)
++        const accepted = agent.session.ownEvents().filter(event => event.type === 'user/message' && event.data.id === pending.id)
++        expect(waiting.length + accepted.length).toBe(1)
++      } finally {
++        vi.useRealTimers()
++      }
++    },
++  )
++
+   it('swaps a cold generation reached through resume, inside that request\'s own lifecycle chain', async () => {
+     vi.useFakeTimers()
+     try {
+diff --git a/packages/agent-team/tests/shipping.spec.ts b/packages/agent-team/tests/shipping.spec.ts
+index bfdaacd..84e7ce7 100644
+--- a/packages/agent-team/tests/shipping.spec.ts
++++ b/packages/agent-team/tests/shipping.spec.ts
+@@ -281,8 +281,7 @@ describe('Agent Team shipping contract', () => {
+     expect(rowFields.extraToolGrants?.meta.default).toEqual([])
+ 
+     expect(preset).toContain("name: '@contexera/dsh-agent-team/tools'")
+-    expect(preset).toContain("name: '@deepseek-ai/dsh-agent-tool-presentation'")
+-    expect(preset).toContain('mode: native')
++    expect(preset).toContain("name: '@deepseek-ai/dsh-tool-registry-native'")
+     expect(preset).toContain("name: '@contexera/dsh-agent-team/member-context'")
+     expect(preset).toContain("name: '@contexera/dsh-agent-team/workspace-rules-context'")
+     expect(preset).toContain("name: '@deepseek-ai/dsh-command-compact'")
+@@ -521,7 +520,7 @@ describe('Agent Team shipping contract', () => {
+       '@contexera/dsh-agent-team/workspace-rules-context',
+     ]) expect(preset).toContain(`name: '${row}'`)
+     expect(preset).toMatch(/- id: tool-fs\n\s+name: '@deepseek-ai\/dsh-tool-fs'\n\s+config:\n\s+applyPatch: false\n/)
+-    expect(preset).toContain('mode: native')
++    expect(preset).toContain("name: '@deepseek-ai/dsh-tool-registry-native'")
+     expect(preset).toContain('skills: true')
+     // No Member identity, Member context/time, Member memory or compaction
+     // engine, todo tool, rollover/Worker policy, grants, or Project-owner
+diff --git a/packages/client-agent-team/src/client/MemberModelPicker.tsx b/packages/client-agent-team/src/client/MemberModelPicker.tsx
+index d28c489..f2d38b7 100644
+--- a/packages/client-agent-team/src/client/MemberModelPicker.tsx
++++ b/packages/client-agent-team/src/client/MemberModelPicker.tsx
+@@ -1,7 +1,7 @@
+ import { useEffect, useId, useState } from 'react'
+ import type { AgentTeamModelSelection } from '@contexera/dsh-agent-team/types'
+ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+-import type { TeamModelCatalog, TeamModelEffortOption, TeamModelProviderGroup, TeamSidebarProps } from './slots.ts'
++import type { TeamModelCatalog, TeamModelEffortOption, TeamSidebarProps } from './slots.ts'
+ import { Button, IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+ import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+ import createCss from './create.module.css'
+@@ -19,10 +19,6 @@ interface ModelCatalogCache {
+ 
+ const modelCatalogCaches = new WeakMap<TeamSidebarProps['loadModels'], ModelCatalogCache>()
+ 
+-function peekCatalogGroups(loadModels: TeamSidebarProps['loadModels']): readonly TeamModelProviderGroup[] | undefined {
+-  return modelCatalogCaches.get(loadModels)?.value?.groups
+-}
+-
+ function sharedCatalog(loadModels: TeamSidebarProps['loadModels']): Promise<RemoteResult<TeamModelCatalog>> {
+   const cached = modelCatalogCaches.get(loadModels)
+   if (cached?.inflight !== undefined) return cached.inflight
+@@ -65,7 +61,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
+   readonly disabled: boolean
+   readonly t: TeamSidebarProps['t']
+ }) {
+-  const [groups, setGroups] = useState<readonly TeamModelProviderGroup[] | undefined>(() => peekCatalogGroups(loadModels))
++  const [catalog, setCatalog] = useState(() => modelCatalogCaches.get(loadModels)?.value)
+   const [modelsError, setModelsError] = useState<string>()
+   const [reloadToken, setReloadToken] = useState(0)
+   useEffect(() => {
+@@ -82,7 +78,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
+       (result) => {
+         if (!mounted) return
+         if (result.ok) {
+-          setGroups(result.value.groups)
++          setCatalog(result.value)
+           setModelsError(undefined)
+         } else {
+           setModelsError(result.error.message)
+@@ -97,6 +93,11 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
+     return () => { mounted = false }
+   }, [loadModels, reloadToken])
+ 
++  const groups = catalog?.groups
++  const failed = catalog?.failures.map(provider => provider.name || provider.id).join(', ')
++  const warning = modelsError !== undefined ? t('modelsLoadFailed', { message: modelsError })
++    : failed ? t('modelProvidersFailed', { providers: failed }) : undefined
++
+   // No "follow the Host default" row: a Member always runs a named route, so the picker only lists real routes.
+   const items: MenuEntry[] = []
+   const byKey = new Map<string, { provider: string; id: string; name: string; efforts: readonly TeamModelEffortOption[] }>()
+@@ -124,9 +125,9 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
+     <div className={createCss.field}>
+       <span>{t('memberModel')}</span>
+       {groups === undefined && modelsError === undefined && <small className={css.editHint}>{t('modelsLoading')}</small>}
+-      {modelsError !== undefined && (
++      {warning !== undefined && (
+         <p className={css.editHint}>
+-          <span role="alert">{t('modelsLoadFailed', { message: modelsError })}</span>
++          <span role="alert">{warning}</span>
+           {' '}
+           <Button
+             size="sm"
+@@ -138,7 +139,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
+           </Button>
+         </p>
+       )}
+-      {groups !== undefined && <ModelMenu
++      {groups !== undefined && (groups.length > 0 || !failed) && <ModelMenu
+         label={t('memberModel')} value={triggerLabel} disabled={disabled}
+         items={items} selectedId={selectedModelKey}
+         onSelect={key => {
+diff --git a/packages/client-agent-team/src/client/locales.ts b/packages/client-agent-team/src/client/locales.ts
+index 3f23cb2..eb02fee 100644
+--- a/packages/client-agent-team/src/client/locales.ts
++++ b/packages/client-agent-team/src/client/locales.ts
+@@ -156,6 +156,7 @@ export const zh = {
+   memberModel: '模型',
+   modelChoose: '选择模型',
+   modelsLoading: '正在加载模型目录…',
++  modelProvidersFailed: '暂时无法获取以下提供方的模型：{providers}',
+   modelsLoadFailed: '模型目录加载失败：{message}',
+   memberReminders: '提醒',
+   memberRemindersLoading: '正在读取提醒…',
+@@ -739,6 +740,7 @@ export const en = {
+   memberModel: 'Model',
+   modelChoose: 'Choose a model',
+   modelsLoading: 'Loading model catalog…',
++  modelProvidersFailed: 'Could not load models from {providers}.',
+   modelsLoadFailed: 'Failed to load the model catalog: {message}',
+   memberReminders: 'Reminders',
+   memberRemindersLoading: 'Loading reminders…',
+diff --git a/packages/client-agent-team/tests/team-member-editor.client.spec.tsx b/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
+index e9f03aa..3a89fbe 100644
+--- a/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
++++ b/packages/client-agent-team/tests/team-member-editor.client.spec.tsx
+@@ -39,6 +39,21 @@ describe('ModelPickerField catalog load', () => {
+     expect(loadModels).toHaveBeenCalledTimes(1)
+   })
+ 
++  it.each([true, false])('reports failed providers and retries the catalog (other routes available: %s)', async available => {
++    const loadModels = vi.fn(async () => catalogOk())
++    loadModels.mockResolvedValueOnce({ ok: true, value: {
++      groups: available ? CATALOG.groups : [],
++      failures: [{ id: 'offline', name: 'Offline Provider', message: 'timed out' }],
++    } })
++    renderPicker(loadModels)
++    expect((await screen.findByRole('alert')).textContent).toContain('Offline Provider')
++    expect(Boolean(screen.queryByRole('button', { name: '模型' }))).toBe(available)
++    fireEvent.click(screen.getByRole('button', { name: '重试' }))
++    await waitFor(() => expect(loadModels).toHaveBeenCalledTimes(2))
++    expect(await screen.findByRole('button', { name: '模型' })).toBeTruthy()
++    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
++  })
++
+   it('turns a synchronously refused read into a retryable error instead of endless loading', async () => {
+     const loadModels = vi.fn((): Promise<RemoteResult<TeamModelCatalog>> => {
+       throw new Error('remote.models is unavailable')
+diff --git a/scripts/e2e/support.ts b/scripts/e2e/support.ts
+index 9e6df15..f2595cd 100644
+--- a/scripts/e2e/support.ts
++++ b/scripts/e2e/support.ts
+@@ -465,6 +465,8 @@ export async function maxHorizontalScroll(page: Page, selector: string): Promise
+     if (root === null) throw new Error(`no ${rootSelector}`)
+     let furthest = 0
+     for (const element of [root, ...root.querySelectorAll('*')]) {
++      // StateDot clips a rotating ring into two halves. Measure its outer box and the row, not the animation inside it.
++      if (element.matches('[aria-hidden="true"][data-state="ongoing"] *')) continue
+       const style = getComputedStyle(element)
+       if (style.overflowX === 'visible' || style.overflowX === 'clip') continue
+       const start = element.scrollLeft
+diff --git a/scripts/e2e/team-worker-lifecycle.e2e.ts b/scripts/e2e/team-worker-lifecycle.e2e.ts
+index f8dd190..3d5ba83 100644
+--- a/scripts/e2e/team-worker-lifecycle.e2e.ts
++++ b/scripts/e2e/team-worker-lifecycle.e2e.ts
+@@ -505,9 +505,10 @@ async function verifyStopProjectionInThread(
+   await row.getByRole('button', { name: 'runner 的操作' }).tap({ timeout: 5000 })
+   await page.getByRole('menuitem', { name: '编辑 Agent' }).tap({ timeout: 5000 })
+   const narrowEditor = page.getByRole('dialog', { name: '编辑 Agent' })
+-  await narrowEditor.locator('[data-team-member-workers]').waitFor({ timeout: 20_000 })
+-  expect(await maxHorizontalScroll(page, '[data-team-member-workers]')).toBe(0)
++  const narrowRuns = narrowEditor.locator('[data-team-member-workers] [data-worker-run]')
++  await expect.poll(() => narrowRuns.count(), { timeout: 20_000 }).toBe(2)
+   await settleLayout(page)
++  expect(await maxHorizontalScroll(page, '[data-team-member-workers]')).toBe(0)
+   await page.screenshot({ path: join(WORKER_STOP_SHOTS, 'worker-stop-narrow.png') })
+   await narrowEditor.getByRole('button', { name: '关闭', exact: true }).click()
+   await page.setViewportSize({ width: 1440, height: 960 })

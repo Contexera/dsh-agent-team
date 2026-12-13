@@ -60,15 +60,15 @@ dsh-agent-team 让你把重心放在监督和决策上（on the loop）。Agent 
 
 ### 1. 检查 DSH
 
-此版本最初针对 DSH `0.2.2-rc.2` 完成认证。按本节操作时，请指定这个版本，不要依赖会变化的 `latest` 标签。其他已认证的版本见[兼容性记录](docs/dsh-release-compatibility.zh.md)。
+当前源码已针对 DSH `0.3.0-rc.1` 完成认证。配套的 Team 版本尚未发布。使用源码请按[开发环境说明](docs/development/environments-and-install.zh.md)配置独立的 `web-dev`。使用 npm 发布版请直接看第 2 步。
 
 如果想先试用，不必全局安装 CLI：
 
 ```sh
-npx @deepseek-ai/dsh@0.2.2-rc.2 web
+npx @deepseek-ai/dsh@0.3.0-rc.1 web
 ```
 
-如果启动了试用服务，请先停止。若还没有对应版本的 `dsh` 命令，请全局安装后再继续：`npm i -g @deepseek-ai/dsh@0.2.2-rc.2`。
+试用结束后停止服务。如需全局安装这个版本的 CLI，可运行 `npm i -g @deepseek-ai/dsh@0.3.0-rc.1`。请勿在该版本上安装已发布的 Team 0.2.9。
 
 如果需要保留较早的 DSH 版本：
 
@@ -82,9 +82,10 @@ npx @deepseek-ai/dsh@0.2.2-rc.2 web
 
 ### 2. 安装插件并启动 Web 界面
 
-将插件安装到 `web` profile。请使用命令中的确切版本号。
+以下命令仅适用于已发布的组合。请在独立环境中使用 DSH `0.2.2-rc.5` 和 Team `0.2.9`，不要与上面的源码环境共用数据目录。
 
 ```sh
+npm i -g @deepseek-ai/dsh@0.2.2-rc.5
 dsh plugin --profile web add @contexera/dsh-agent-team@0.2.9
 dsh web
 ```

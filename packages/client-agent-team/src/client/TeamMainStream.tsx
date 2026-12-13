@@ -89,7 +89,7 @@ export function TeamMainStream({
   const [flashedMessage, setFlashedMessage] = useState<AgentTeamMessageRef>()
   const draftKey: TeamDraftKey = `project:${projectRef}`
   const sending = useRef(false)
-  const activeOpen = useRef<symbol>()
+  const activeOpen = useRef<symbol>(undefined)
   const uploads = useRef<readonly ComposerUpload[]>([])
   const lastEntry = entries.at(-1)
   const timeline = useTimelineScroll(`${entries.length}:${lastEntry === undefined ? '' : mainEntryKey(lastEntry)}`)

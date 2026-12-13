@@ -107,7 +107,7 @@ function managerSessionEvidence(locator: AgentTeamManagerSessionEvidenceLocator)
 }
 
 /**
- * The model routes a Member may run. This reads the Session controller's own
+ * The model routes a Member may run. This reads the model controller's own
  * catalog rather than restating it, so the manager can never offer a route the
  * Web member editor does not, and a provider whose lookup failed is reported as
  * a failure rather than folded into an empty list.

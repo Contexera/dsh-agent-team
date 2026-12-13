@@ -261,7 +261,7 @@ function collectExportedNames(file, seen = new Set()) {
   return names
 }
 
-const primitivesBarrel = join(shippedDir, 'ui-primitives/src/index.ts')
+const primitivesBarrel = join(shippedDir, 'ui-primitives/src/client/index.ts')
 const shippedPrimitives = collectExportedNames(primitivesBarrel)
 if (shippedPrimitives.size === 0) {
   note('error', 'shipped primitives', `cannot read exported names from ${primitivesBarrel} — re-verify the parity baseline`)
@@ -269,7 +269,7 @@ if (shippedPrimitives.size === 0) {
   const seen = new Set()
   for (const file of readdirSync(clientDir).filter(name => name.endsWith('.tsx'))) {
     const src = readFileSync(join(clientDir, file), 'utf8')
-    for (const match of src.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+'@deepseek-ai\/dsh-client-ui-primitives'/g)) {
+    for (const match of src.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+'@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?'/g)) {
       for (const entry of match[1].split(',')) {
         const name = entry.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]?.trim()
         if (!name || name === 'default' || seen.has(`${file}:${name}`)) continue

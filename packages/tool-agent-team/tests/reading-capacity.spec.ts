@@ -1,6 +1,7 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { describe, expect, it } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { budgetReading, messagePartText, readingCapacity } from '../src/reading-budget.ts'
 
 function reader(resolveModelInfo?: () => Promise<unknown>): Agent {
@@ -53,7 +54,7 @@ describe('bounded reading capacity cancellation', () => {
 })
 
 function emptyContext(): Agent {
-  return { session: Session.create(SessionId('session:reading-budget')) } as Agent
+  return { session: testSession(SessionId('session:reading-budget')) } as unknown as Agent
 }
 
 describe('bounded read selection', () => {

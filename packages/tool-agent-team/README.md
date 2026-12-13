@@ -8,7 +8,7 @@ Model-facing tools for Agent Team: the Member collaboration surface and the Host
 
 | Preset | Tools declared via `only` | Source |
 | --- | --- | --- |
-| `team-member` | `team_view`, `team_inbox`, `team_thread`, `team_message`, `team_task`, `team_attention`, `team_dm`, `team_subscription`, `team_reminder`, `team_worker` (only while Host Worker switch is on) | `src/member-tools.ts`, `src/subscription.ts`, `src/worker-tool.ts` |
+| `team-member` | `team_view`, `team_inbox`, `team_thread`, `team_message`, `team_task`, `team_attention`, `team_dm`, `team_subscription`, `team_reminder`, `team_switch_workspace`, `team_worker` (only while Host Worker switch is on) | `src/member-tools.ts`, `src/subscription.ts`, `src/worker-tool.ts` |
 | `team-manager` | `team_overview`, `team_models`, `member_create`, `member_update`, `member_state`, `member_workspace`, `project_create`, `project_owner`, `project_update` | `src/manager-tools.ts` |
 
 ## Composition

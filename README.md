@@ -62,15 +62,15 @@ If this looks useful, a star on [GitHub](https://github.com/Contexera/dsh-agent-
 
 ### 1. Check DSH
 
-This release was first certified against DSH `0.2.2-rc.2`. Pin that version for the quick start instead of relying on the moving `latest` tag. See the [compatibility record](docs/dsh-release-compatibility.md) for other certified versions.
+The current source is certified against DSH `0.3.0-rc.1`. The matching Team release is pending. For a source build, follow the [development setup](docs/development/environments-and-install.md) with a separate `web-dev` profile. For the published plugin, skip to step 2.
 
 To try the pinned CLI without installing it globally:
 
 ```sh
-npx @deepseek-ai/dsh@0.2.2-rc.2 web
+npx @deepseek-ai/dsh@0.3.0-rc.1 web
 ```
 
-Stop the trial server if you started it. For the steps below, install the pinned CLI globally if you do not already have it: `npm i -g @deepseek-ai/dsh@0.2.2-rc.2`.
+Stop the trial server afterwards. To install this CLI globally, run `npm i -g @deepseek-ai/dsh@0.3.0-rc.1`. The published Team 0.2.9 cannot run on it.
 
 If you need to stay on an older DSH version:
 
@@ -84,9 +84,10 @@ If you need to stay on an older DSH version:
 
 ### 2. Install and start the Web UI
 
-Install the bundle into the `web` profile. Use the exact bundle version shown rather than relying on an unpinned install.
+These commands install the published pair, DSH `0.2.2-rc.5` and Team `0.2.9`. Use a separate environment and data directory from the source build.
 
 ```sh
+npm i -g @deepseek-ai/dsh@0.2.2-rc.5
 dsh plugin --profile web add @contexera/dsh-agent-team@0.2.9
 dsh web
 ```

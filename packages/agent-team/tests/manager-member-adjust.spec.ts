@@ -24,8 +24,8 @@ const CATALOG_MODELS = ['mock', 'first', 'second', 'patched', 'moved', 'repaired
 
 /** The one catalog the manager's writes are validated against, with a provider whose lookup failed. */
 function provideModelCatalog(ctx: Context): void {
-  ctx.provide('sessionController', {
-    modelCatalog: async () => ({
+  ctx.provide('modelController', {
+    catalog: async () => ({
       default: { provider: 'mock', model: 'mock' },
       routableProviders: ['mock'],
       groups: [{
@@ -137,8 +137,8 @@ describe('Team manager Member adjustment', () => {
   it('answers the original receipt when the model catalog moved after the commit', async () => {
     const { ctx, workspaceId } = await realHarness()
     let catalogReadable = true
-    ctx.provide('sessionController', {
-      modelCatalog: async () => {
+    ctx.provide('modelController', {
+      catalog: async () => {
         if (!catalogReadable) throw new Error('catalog lookup failed')
         return {
           default: { provider: 'mock', model: 'mock' },
@@ -682,7 +682,7 @@ describe('Team manager Member adjustment', () => {
       if (refused.isError) expect(refused.error.message, name).toContain('team manager tool requires the live Team manager Session')
     }
     const memberAgent = ctx.agents.get(memberOf(ctx, workspaceId, memberRef)!.member.sessionId)!
-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
+    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
     for (const absent of ['member_update', 'member_state', 'member_workspace']) expect(memberTools).not.toContain(absent)
   })
 })

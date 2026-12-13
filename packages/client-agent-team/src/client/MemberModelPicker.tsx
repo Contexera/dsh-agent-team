@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { AgentTeamModelSelection } from '@contexera/dsh-agent-team/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { TeamModelCatalog, TeamModelEffortOption, TeamModelProviderGroup, TeamSidebarProps } from './slots.ts'
+import type { TeamModelCatalog, TeamModelEffortOption, TeamSidebarProps } from './slots.ts'
 import { Button, IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import createCss from './create.module.css'
@@ -18,10 +18,6 @@ interface ModelCatalogCache {
 }
 
 const modelCatalogCaches = new WeakMap<TeamSidebarProps['loadModels'], ModelCatalogCache>()
-
-function peekCatalogGroups(loadModels: TeamSidebarProps['loadModels']): readonly TeamModelProviderGroup[] | undefined {
-  return modelCatalogCaches.get(loadModels)?.value?.groups
-}
 
 function sharedCatalog(loadModels: TeamSidebarProps['loadModels']): Promise<RemoteResult<TeamModelCatalog>> {
   const cached = modelCatalogCaches.get(loadModels)
@@ -65,7 +61,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
   readonly disabled: boolean
   readonly t: TeamSidebarProps['t']
 }) {
-  const [groups, setGroups] = useState<readonly TeamModelProviderGroup[] | undefined>(() => peekCatalogGroups(loadModels))
+  const [catalog, setCatalog] = useState(() => modelCatalogCaches.get(loadModels)?.value)
   const [modelsError, setModelsError] = useState<string>()
   const [reloadToken, setReloadToken] = useState(0)
   useEffect(() => {
@@ -82,7 +78,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
       (result) => {
         if (!mounted) return
         if (result.ok) {
-          setGroups(result.value.groups)
+          setCatalog(result.value)
           setModelsError(undefined)
         } else {
           setModelsError(result.error.message)
@@ -96,6 +92,11 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
     )
     return () => { mounted = false }
   }, [loadModels, reloadToken])
+
+  const groups = catalog?.groups
+  const failed = catalog?.failures.map(provider => provider.name || provider.id).join(', ')
+  const warning = modelsError !== undefined ? t('modelsLoadFailed', { message: modelsError })
+    : failed ? t('modelProvidersFailed', { providers: failed }) : undefined
 
   // No "follow the Host default" row: a Member always runs a named route, so the picker only lists real routes.
   const items: MenuEntry[] = []
@@ -124,9 +125,9 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
     <div className={createCss.field}>
       <span>{t('memberModel')}</span>
       {groups === undefined && modelsError === undefined && <small className={css.editHint}>{t('modelsLoading')}</small>}
-      {modelsError !== undefined && (
+      {warning !== undefined && (
         <p className={css.editHint}>
-          <span role="alert">{t('modelsLoadFailed', { message: modelsError })}</span>
+          <span role="alert">{warning}</span>
           {' '}
           <Button
             size="sm"
@@ -138,7 +139,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
           </Button>
         </p>
       )}
-      {groups !== undefined && <ModelMenu
+      {groups !== undefined && (groups.length > 0 || !failed) && <ModelMenu
         label={t('memberModel')} value={triggerLabel} disabled={disabled}
         items={items} selectedId={selectedModelKey}
         onSelect={key => {

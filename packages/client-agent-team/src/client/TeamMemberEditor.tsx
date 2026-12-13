@@ -112,13 +112,12 @@ export function AgentEditorDialog({ status, updateMember, recycleMember, loadMod
       memberId,
       handle: normalizedHandle,
       description: normalizedDescription,
-      // A Member always runs an explicit route and the Host refuses to clear one, so a record that has none yet simply
-      // leaves the field out. Capabilities stay out of the payload so a Remote-written override is left alone.
-      ...(model === undefined ? {} : { model }),
+      // A profile-only edit must still work if the stored model is no longer listed.
+      ...(model === undefined || sameModel(model, status.member.model) ? {} : { model }),
     }
     await save(previous => previous !== undefined && previous.memberId === payload.memberId
       && previous.handle === payload.handle && previous.description === payload.description
-      && sameModel(previous.model, model) ? previous : {
+      && sameModel(previous.model, payload.model) ? previous : {
       requestId: mintRequestId(),
       ...payload,
     })

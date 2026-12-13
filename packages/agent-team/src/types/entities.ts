@@ -71,7 +71,7 @@ export interface AgentTeamModelSelection {
 
 /** Durable capability intent of one Member, carried on the Member entity through every lifecycle operation. Names are not validated against known tools at commit time, so a Harness upgrade renaming tools cannot make an old ledger unreplayable; divergence surfaces at activation as runtime-derived warnings, never persisted. */
 export interface AgentTeamMemberCapabilities {
-  /** Absent = the Member sees all standard tools; present = the activation allow-list (unknown names drop with a warning; the Host always unions the Team tools and `working_directory` over it). */
+  /** Absent = the Member sees all standard tools; present = the activation allow-list (unknown names drop with a warning; the Host always unions the Team tools over it). */
   readonly tools?: { readonly allow?: readonly string[] } | undefined
   /** Absent = auto-load every skill in the Member's private skills directory; present = only the listed names. */
   readonly skills?: { readonly allow?: readonly string[] } | undefined

@@ -1,3 +1,4 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,8 +7,8 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, freezeMessage, type Message, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionMessageProjection } from '@deepseek-ai/dsh-session'
 import * as workspaceRules from '../src/workspace-rules-context.ts'
 import {
   renderWorkspaceRules,
@@ -116,7 +117,7 @@ describe('Workspace rules rendering', () => {
 const STUB_MODEL = { current: () => undefined, select: () => {} }
 
 function surfaceAgent(ctx: Context): Agent {
-  const session = Session.create(SessionId('session:workspace-rules'), undefined, undefined, undefined, [pruneWorkspaceRules])
+  const session = testSession(SessionId('session:workspace-rules'), [pruneWorkspaceRules])
   return {
     id: session.id, ctx, status: 'idle', options: { provider: 'mock', model: 'mock' },
     model: STUB_MODEL, session, inbox: {} as never,

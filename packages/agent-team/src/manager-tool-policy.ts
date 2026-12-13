@@ -2,7 +2,7 @@
  * Manager-only tool policy. Unlike Member policy, this path has no Member id,
  * ledger lookup, profile grants, Worker switch, Member context, or rollover
  * authority. It captures the isolated preset's definitions and admits only
- * those exact definitions (plus the shared `working_directory`) while the
+ * those exact definitions while the
  * execution belongs to the exact current manager Agent.
  * @module @contexera/dsh-agent-team/manager-tool-policy
  */
@@ -10,8 +10,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
-import { scopeOf, scopeParentOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
+import { presetDefinitions } from './preset-tools.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 
 /** Team tools declared only by the manager preset; they are never Member grant candidates. */
@@ -57,7 +57,7 @@ export interface ManagerToolPolicy {
 
 /**
  * Install the manager restriction and guard on one Agent scope. Names the
- * preset contributes at its ancestor scope, plus `working_directory`, become
+ * preset contributes at its ancestor scope become
  * the inherited allowance. Other definitions are denied, including tools
  * registered later in the Agent's own scope.
  */
@@ -70,7 +70,7 @@ export function installManagerToolPolicy(
   if (scope === undefined) throw new Error('Manager tool policy requires a scoped Agent context')
   const presetScope = scopeParentOf(scope)
   if (presetScope === undefined) throw new Error('Manager tool policy requires a mounted preset scope')
-  const inherited = capturePresetDefinitions(deps.ctx, presetScope)
+  const inherited = presetDefinitions(deps.ctx, presetScope)
 
   const authorize = (subject: Agent): boolean => {
     if (subject !== agent || !deps.isCurrentAgent(agent)) return false
@@ -106,19 +106,4 @@ export function installManagerToolPolicy(
       disposeRestriction()
     },
   }
-}
-
-/**
- * Capture the preset's own tool definitions plus the shared working-directory
- * tool. The preset scope also inherits Host globals; those are deliberately
- * excluded and become restricted away.
- */
-function capturePresetDefinitions(ctx: Context, presetScope: ScopeKey): ReadonlyMap<string, ToolDefinition> {
-  const captured = new Map<string, ToolDefinition>()
-  for (const { name } of ctx.tools.schemas(presetScope)) {
-    const definition = ctx.tools.get(name, presetScope)
-    if (definition === undefined) continue
-    if (name === 'working_directory' || definition !== ctx.tools.get(name)) captured.set(name, definition)
-  }
-  return captured
 }

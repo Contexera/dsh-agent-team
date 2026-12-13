@@ -1,6 +1,7 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { vi } from 'vitest'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type AgentTeam from '@contexera/dsh-agent-team/host'
 import type {
   AgentTeamActivityRef,
@@ -517,7 +518,7 @@ export async function callTool<T = unknown>(
   const agent = {
     id: 'agent:tool-test',
     options: {},
-    session: Session.create(SessionId('session:tool-test')),
+    session: testSession(SessionId('session:tool-test')),
     ctx: { get: (name: string) => (name === 'agentTeam' ? host : undefined) },
   }
   return (await tool.execute(args, { agent, callId, signal: new AbortController().signal } as never)) as T

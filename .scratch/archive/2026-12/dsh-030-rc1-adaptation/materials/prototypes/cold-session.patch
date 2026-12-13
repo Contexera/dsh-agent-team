@@ -1,0 +1,35 @@
+--- a/packages/agent-team/src/index.ts
++++ b/packages/agent-team/src/index.ts
+@@ -24,7 +24,9 @@
+ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+ import { canOpenNativePath, nativeFileApplications, openNativeFileApplication, openNativePath, revealNativePath } from '@deepseek-ai/dsh-native-command'
+ import { scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
+-import { Session, SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
++import { checkSessionLog, SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
++import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
++import { Session } from '@deepseek-ai/dsh-session-store'
+ import type {} from '@deepseek-ai/dsh-session-persistence'
+ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+ import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+@@ -570,6 +572,8 @@
+     'agentPresets',
+     'tools',
+     'sessionPersistence',
++    'sessionData',
++    'sessions',
+     'sessionProjections',
+   ]
+ 
+@@ -831,7 +835,11 @@
+ 
+   private measureStoredContext(sessionId: SessionId, inspection: StoredSessionInspection): number | null {
+     try {
+-      const session = Session.create(sessionId, inspection.events, inspection.header, inspection.inheritedEventCount)
++      // Restore may append a marker. Only the detached array may receive it.
++      const log = checkSessionLog(sessionId, inspection.header, inspection.events, inspection.inheritedEventCount, 'snapshot')
++      const session = Session.fromData(new ArraySessionData(log, this.ctx.sessionData), {
++        mode: 'restore', projections: this.ctx.sessions.messageProjections,
++      })
+       // The driver owns the inbox projection and publishes no reader, so this prices the Session's own durable splices; an invalid history keeps the generation.
+       const inbox = coldInboxOf(inspection.events)
+       if (inbox === undefined || [...inbox['next-turn'], ...inbox['next-step']].some(message => this.isOrdinaryInput(message))) return null

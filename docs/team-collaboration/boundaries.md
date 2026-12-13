@@ -50,9 +50,9 @@ The Inbox page merges Host slices from visible Workspaces. Opening it acknowledg
 
 ## Team Member context boundary
 
-Only the isolated `team-member` preset exposes the Member collaboration surface. It has at most ten Team tools; `team_worker` is absent while the Worker switch is off. Ordinary Sessions do not gain Team tools or guidance. [Tools and preset](../architecture/tools-and-preset.md#member-preset) owns the roster, coding baseline, grants, and isolated skill catalog.
+Only the isolated `team-member` preset exposes the Member collaboration surface. It has at most eleven Team tools; `team_worker` is absent while the Worker switch is off. Ordinary Sessions do not gain Team tools or guidance. [Tools and preset](../architecture/tools-and-preset.md#member-preset) owns the roster, coding baseline, grants, and isolated skill catalog.
 
-Harness `agent-instructions` loads repository `AGENTS.md`/`CLAUDE.md`. Enter a joined checkout with `working_directory({cd})` rather than merely addressing its files by absolute path. This loads the checkout's instructions but grants no Workspace participation, Claim, or write permission.
+Harness `agent-instructions` loads repository `AGENTS.md`/`CLAUDE.md`. Enter a joined checkout with `team_switch_workspace({workspace})` rather than merely addressing its files by absolute path. This loads the checkout's instructions but grants no Workspace participation, Claim, or write permission.
 
 Injected identity and current Team facts outrank private memory. Memory can be stale and never overrides system, developer, user, or repository instructions. Do not store credentials, sensitive data, guesses, chat logs, or ledger-owned facts.
 

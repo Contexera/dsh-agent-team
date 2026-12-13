@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 import AgentTeam from '../src/index.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 
-import { realHarness, ScriptedAdapter, textResponse, waitFor, waitForArchive, requestId } from './helpers/member-harness.ts'
+import { realHarness, ScriptedAdapter, textResponse, waitForArchive, requestId } from './helpers/member-harness.ts'
 
 describe('Agent Team cold-generation activation (ticket 05)', () => {
   it('resumes a cold, large Session at startup and preserves its history', async () => {
@@ -97,6 +97,60 @@ describe('Agent Team cold-generation activation (ticket 05)', () => {
       vi.useRealTimers()
     }
   })
+
+  it.each(['interrupted', 'interrupted-closed', 'oversized', 'oversized-empty'] as const)(
+    'checks recoverable input before replacing a stored Session on resume (%s)', async scenario => {
+      vi.useFakeTimers()
+      try {
+        const largeLog = scenario.startsWith('oversized')
+        const adapter = new ScriptedAdapter()
+        const h = await realHarness(adapter, 'jsonl', undefined, false, undefined, 'memory',
+          largeLog ? { wakeRecycle: { maxEvents: 3 } } : undefined)
+        const { ctx } = h
+        const builder = await h.human.addMember('builder', { description: 'Builds changes' })
+        const { memberId, sessionId } = builder
+        adapter.enqueue(textResponse('Done'))
+        builder.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Start' }], source: { kind: 'user' } }))
+        await builder.waitForIdle()
+        await ctx.agentTeam.suspendMember({ requestId: requestId('suspend'), memberId })
+        h.pressureState.bySession.set(sessionId, 130_000)
+        const pending = createUserMessage({ content: [{ type: 'text', text: 'Do not lose this' }], source: { kind: 'user' } })
+        const data = await ctx.sessionData.open(sessionId, { mode: 'write' })
+        try {
+          const session = Session.fromData(data, { mode: 'restore', projections: ctx.sessions.messageProjections })
+          if (scenario !== 'oversized-empty') {
+            session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [pending] })
+          }
+          if (!largeLog) {
+            // Crash after the claim and before step/start. A previous recovery may already have persisted the closer.
+            session.append('turn/start', { turn: 2 })
+            session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+            if (scenario === 'interrupted-closed') session.append('turn/end', { turn: 2, reason: { kind: 'interrupted' } })
+          }
+          await data.flush()
+        } finally {
+          await data.close()
+        }
+        if (!largeLog) await vi.advanceTimersByTimeAsync(61 * 60_000)
+        adapter.enqueue(textResponse('Resumed'))
+        await ctx.agentTeam.resumeMember({ requestId: requestId('resume'), memberId })
+        const current = ctx.agentTeam.members().find(entry => entry.member.memberId === memberId)!.member
+        if (scenario === 'oversized-empty') {
+          expect(current.sessionId).not.toBe(sessionId)
+          expect(ctx.agents.get(current.sessionId)).toBeDefined()
+          return
+        }
+        expect(current.sessionId).toBe(sessionId)
+        const agent = ctx.agents.get(sessionId)!
+        await agent.whenIdle()
+        const waiting = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].filter(message => message.id === pending.id)
+        const accepted = agent.session.ownEvents().filter(event => event.type === 'user/message' && event.data.id === pending.id)
+        expect(waiting.length + accepted.length).toBe(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
 
   it('swaps a cold generation reached through resume, inside that request\'s own lifecycle chain', async () => {
     vi.useFakeTimers()
