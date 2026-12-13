@@ -67,7 +67,7 @@ import {
 } from './member-tool-grants.ts'
 import { PROJECT_OWNER_SECTION, projectOwnerGuidance } from './project-owner-guidance.ts'
 import { TOOL_AVAILABILITY_SECTION, toolAvailabilityGuidance } from './tool-availability-guidance.ts'
-import { classifyRecoverableError, failureDetail, RecoveryCoordinator, type RecoveryFact } from './recovery.ts'
+import { failureMessage, classifyRecoverableError, failureDetail, RecoveryCoordinator, type RecoveryFact } from './recovery.ts'
 import { classifyStoredSessionFailure, StoredSessionReadError, StoredSessionReader, sessionFailureOf } from './stored-session-reader.ts'
 import { dshInstallAnchor, managerSessionEvidenceScriptPath } from './session-evidence.ts'
 import { newestEndedRuns, WorkerRefusal, WorkerRegistry, workerTaskPreview, WORKER_RUN_LIST_LIMIT, type AgentTeamWorkerRun, type WorkerDelegationRequest } from './worker-service.ts'
@@ -388,9 +388,6 @@ function settingsConflictOf(error: unknown): HumanProfileSettingsConflict | unde
   return error as HumanProfileSettingsConflict
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 function errorCode(error: unknown): unknown {
   return typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined
@@ -1103,7 +1100,7 @@ export default class AgentTeam extends TypertRemoteService {
           ops.push({ op: 'set', path: ['avatarRef'], value: plan.avatarRef })
         }
       } catch (error) {
-        this.ctx.logger.warn(`agent-team: skipped an invalid legacy human avatar reference during migration: ${errorMessage(error)}`)
+        this.ctx.logger.warn(`agent-team: skipped an invalid legacy human avatar reference during migration: ${failureMessage(error)}`)
       }
     }
     for (const field of HOST_ROW_FIELDS) {
@@ -1215,7 +1212,7 @@ export default class AgentTeam extends TypertRemoteService {
     const startupMembers = ledger.listMembers()
     const startupRecovery = this.restoreAfterBoot(ledger, startupMembers)
     void startupRecovery.catch(error => {
-      if (this.accepting) this.ctx.logger.warn(`agent-team: startup recovery stopped unexpectedly: ${errorMessage(error)}`)
+      if (this.accepting) this.ctx.logger.warn(`agent-team: startup recovery stopped unexpectedly: ${failureMessage(error)}`)
     })
   }
 
@@ -1230,7 +1227,7 @@ export default class AgentTeam extends TypertRemoteService {
   private onAgentError({ agent, error }: Parameters<Events['agent/error']>[0]): void {
     const member = this.memberForAgent(agent)
     if (member === undefined) return
-    const message = errorMessage(error)
+    const message = failureMessage(error)
     this.setMemberFailure(member.memberId, 'runtime', message)
     // Every occurrence is classified here, including verdicts the coordinator reports no state change for;
     // those are logged at diagnostic level to explain why no automatic recovery was scheduled.
@@ -1318,7 +1315,7 @@ export default class AgentTeam extends TypertRemoteService {
       managerDomain = await storageDomain.open(managerSessionDomainSpec)
     } catch (error) {
       managerStoreFailure = error
-      this.ctx.logger.warn(`agent-team: manager pointer store could not open: ${errorMessage(error)}`)
+      this.ctx.logger.warn(`agent-team: manager pointer store could not open: ${failureMessage(error)}`)
     }
     // Defer construction until the ledger and teardown are installed.
     const createRuntime = (): ManagerSessionRuntime => {
@@ -1382,7 +1379,7 @@ export default class AgentTeam extends TypertRemoteService {
     // Abort manager restoration before its bounded disposal drain.
     const managerDisposal = this.managerRuntime?.dispose()
     void managerDisposal?.catch((error: unknown) => {
-      this.ctx.logger.warn(`agent-team: manager runtime disposal failed: ${errorMessage(error)}`)
+      this.ctx.logger.warn(`agent-team: manager runtime disposal failed: ${failureMessage(error)}`)
     })
     this.memberRuntime.releaseTurnWaits()
     this.recovery.dispose()
@@ -1414,7 +1411,7 @@ export default class AgentTeam extends TypertRemoteService {
       await managerDomain?.close()
     } catch (error) {
       this.ctx.logger.warn(
-        `agent-team: manager pointer domain close failed: ${errorMessage(error)}`,
+        `agent-team: manager pointer domain close failed: ${failureMessage(error)}`,
       )
     }
     await domain.close()
@@ -1441,7 +1438,7 @@ export default class AgentTeam extends TypertRemoteService {
       // its own Session and reports its own diagnostic.
       persistedSessions = new Set((await this.persistedSessionHeaders(this.shutdownController.signal)).map(snapshot => snapshot.header.id))
     } catch (error) {
-      if (this.accepting) this.ctx.logger.warn(`agent-team: startup Session listing failed; Members will inspect their own Sessions: ${errorMessage(error)}`)
+      if (this.accepting) this.ctx.logger.warn(`agent-team: startup Session listing failed; Members will inspect their own Sessions: ${failureMessage(error)}`)
     }
     if (!this.accepting) return
     await this.sweepWorkspaceParticipations(ledger)
@@ -1455,7 +1452,7 @@ export default class AgentTeam extends TypertRemoteService {
         this.ctx.logger.warn(`agent-team: manager Session pre-restore failed: ${restored.diagnostic.class}: ${restored.diagnostic.detail}`)
       }
     } catch (error) {
-      if (this.accepting) this.ctx.logger.warn(`agent-team: manager Session pre-restore failed: ${errorMessage(error)}`)
+      if (this.accepting) this.ctx.logger.warn(`agent-team: manager Session pre-restore failed: ${failureMessage(error)}`)
     }
     await membersRestored
   }
@@ -1471,7 +1468,7 @@ export default class AgentTeam extends TypertRemoteService {
             signal: this.shutdownController.signal,
             skipColdRecycle: true,
           }, error => {
-            this.ctx.logger.warn(`agent-team: could not finish the recorded Session transition for member '${current.handle}': ${errorMessage(error)}`)
+            this.ctx.logger.warn(`agent-team: could not finish the recorded Session transition for member '${current.handle}': ${failureMessage(error)}`)
           })
         } else {
           // One Member's fault must not prevent the other Members from
@@ -1479,13 +1476,13 @@ export default class AgentTeam extends TypertRemoteService {
           try {
             await this.convergeMemberEffects(current)
           } catch (error) {
-            this.ctx.logger.warn(`agent-team: could not converge member '${current.handle}' to its '${current.state}' state: ${errorMessage(error)}`)
+            this.ctx.logger.warn(`agent-team: could not converge member '${current.handle}' to its '${current.state}' state: ${failureMessage(error)}`)
           }
         }
       })
     } catch (error) {
       if (this.accepting) {
-        this.ctx.logger.warn(`agent-team: startup recovery for member '${member.handle}' was not admitted: ${errorMessage(error)}`)
+        this.ctx.logger.warn(`agent-team: startup recovery for member '${member.handle}' was not admitted: ${failureMessage(error)}`)
       }
     }
   }
@@ -1542,7 +1539,7 @@ export default class AgentTeam extends TypertRemoteService {
         try {
           await ledger.leaveWorkspace({ requestId: randomUUID() as AgentTeamRequestId, workspaceId, memberId: member.memberId, actor: agentTeamHumanActor() })
         } catch (error) {
-          this.ctx.logger.warn(`agent-team: failed to withdraw member '${member.handle}' from deleted workspace '${workspaceId}': ${errorMessage(error)}`)
+          this.ctx.logger.warn(`agent-team: failed to withdraw member '${member.handle}' from deleted workspace '${workspaceId}': ${failureMessage(error)}`)
         }
       }
     }
@@ -2826,7 +2823,7 @@ export default class AgentTeam extends TypertRemoteService {
     } catch (error) {
       if (errorCode(error) === 'settings/conflict') {
         await removeHumanAvatar(humanAvatarsRoot(), written.avatarRef).catch((cleanupError: unknown) => {
-          this.ctx.logger.warn(`agent-team: could not remove an uncommitted human avatar '${written.avatarRef}': ${errorMessage(cleanupError)}`)
+          this.ctx.logger.warn(`agent-team: could not remove an uncommitted human avatar '${written.avatarRef}': ${failureMessage(cleanupError)}`)
         })
       }
       throw error
@@ -2928,7 +2925,7 @@ export default class AgentTeam extends TypertRemoteService {
         }, { cause: error })
       }
       throw new RemoteError('team/human-profile-write-uncertain',
-        `the Human profile write did not settle at the revision it read: ${errorMessage(error)}`,
+        `the Human profile write did not settle at the revision it read: ${failureMessage(error)}`,
         { expectedFence: `${this.humanProfileHostFence}:${String(expectedRevision)}` }, { cause: error })
     }
   }
@@ -3381,7 +3378,7 @@ export default class AgentTeam extends TypertRemoteService {
       // follow-up queued behind another one waits for a whole extra turn.
       recipientAgent.steer(message)
     } catch (error) {
-      throw new AgentTeamDmDeliveryError(recipient.memberId, recipient.handle, `DM recorded but not delivered: ${errorMessage(error)}`)
+      throw new AgentTeamDmDeliveryError(recipient.memberId, recipient.handle, `DM recorded but not delivered: ${failureMessage(error)}`)
     }
     return result.value
   }
@@ -4947,7 +4944,7 @@ export default class AgentTeam extends TypertRemoteService {
         try {
           await table.delete(key)
         } catch (error) {
-          this.ctx.logger.warn(`agent-team: could not drop a ${label} record: ${errorMessage(error)}`)
+          this.ctx.logger.warn(`agent-team: could not drop a ${label} record: ${failureMessage(error)}`)
         }
       }
     }
@@ -4972,7 +4969,7 @@ export default class AgentTeam extends TypertRemoteService {
         try {
           await table.delete(key)
         } catch (error) {
-          this.ctx.logger.warn(`agent-team: could not drop the stale ${label} record of '${subscriptionRef}': ${errorMessage(error)}`)
+          this.ctx.logger.warn(`agent-team: could not drop the stale ${label} record of '${subscriptionRef}': ${failureMessage(error)}`)
         }
       }
     }
@@ -5188,7 +5185,7 @@ export default class AgentTeam extends TypertRemoteService {
     } catch (error) {
       // A subscription deleted, or a Project archived, while the script ran
       // is a terminal barrier rather than a failure of the script.
-      const message = errorMessage(error)
+      const message = failureMessage(error)
       if (!message.includes('subscription_deleted') && !message.includes('archived')) throw error
       this.ctx.logger.warn(`agent-team: subscription '${subscriptionRef}' finished after it stopped being live; the output was dropped`)
       return Object.freeze({ outcome: 'dropped' as const })
@@ -5836,7 +5833,7 @@ export default class AgentTeam extends TypertRemoteService {
     if (!this.accepting || this.ledger === undefined) return Promise.resolve()
     if (this.admissionPumpTail !== undefined) return this.admissionPumpTail
     const pass = this.runWebhookAdmissionPass().catch((error: unknown) => {
-      this.ctx.logger.warn(`agent-team: the webhook queue pass stopped: ${errorMessage(error)}`)
+      this.ctx.logger.warn(`agent-team: the webhook queue pass stopped: ${failureMessage(error)}`)
     })
     this.admissionPumpTail = pass
     void pass.then(() => {
@@ -5871,7 +5868,7 @@ export default class AgentTeam extends TypertRemoteService {
           if (due !== undefined) await this.runWebhookAdmission(subscription, due)
         }
       } catch (error) {
-        this.ctx.logger.warn(`agent-team: the webhook queue pass for '${subscription.subscriptionRef}' stopped: ${errorMessage(error)}`)
+        this.ctx.logger.warn(`agent-team: the webhook queue pass for '${subscription.subscriptionRef}' stopped: ${failureMessage(error)}`)
       }
     }
   }
@@ -6463,7 +6460,7 @@ export default class AgentTeam extends TypertRemoteService {
     if (cwd === undefined) throw new Error('this Session has no working directory, so a script path cannot be resolved')
     const lexical = isAbsolute(scriptPath) ? scriptPath : join(cwd, scriptPath)
     const unreadable = (error: unknown): never => {
-      throw new Error(`cannot read '${scriptPath}': ${errorMessage(error)}`)
+      throw new Error(`cannot read '${scriptPath}': ${failureMessage(error)}`)
     }
     // Containment is checked lexically and again after symlinks resolve: the
     // path names a script in the Member's checkout, never another Host file.
@@ -7095,7 +7092,7 @@ export default class AgentTeam extends TypertRemoteService {
             // invariant divergence is reported at the level the synchronous
             // path reserves for it instead of folding into the retry warn.
             if (error instanceof AgentTeamInvariantError) this.ctx.logger.error(`agent-team: post-commit ${label} violated an invariant: ${error.message}`)
-            else this.ctx.logger.warn(`agent-team: post-commit ${label} failed: ${errorMessage(error)}`)
+            else this.ctx.logger.warn(`agent-team: post-commit ${label} failed: ${failureMessage(error)}`)
           } finally {
             resolve()
           }
@@ -7117,7 +7114,7 @@ export default class AgentTeam extends TypertRemoteService {
         const violation = error.errors.find(cause => cause instanceof AgentTeamInvariantError)
         if (violation !== undefined) throw violation
       }
-      this.ctx.logger.warn(`agent-team: post-commit ${label} failed: ${errorMessage(error)}`)
+      this.ctx.logger.warn(`agent-team: post-commit ${label} failed: ${failureMessage(error)}`)
     }
   }
 

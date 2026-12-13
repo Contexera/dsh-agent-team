@@ -25,6 +25,7 @@ import {
   type SubscriptionShell,
 } from './subscriptions.ts'
 import { shellMismatchReason } from './subscription-runtime.ts'
+import { failureMessage } from './recovery.ts'
 import type { AgentTeamSubscription } from './types/entities.ts'
 
 /**
@@ -60,9 +61,6 @@ export async function missingCredentials(credentials: SubscriptionCredentials | 
 /** A probe must never outlive a run's own budget, and a hung executor must not hang the scheduler. */
 export const SUBSCRIPTION_PROBE_TIMEOUT_MS = 10_000
 
-function failureDetail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /** How much of one stream a refusal returns: enough to fix the script, never a whole log. */
 export const SUBSCRIPTION_FAILURE_TAIL_BYTES = 8 * 1024
@@ -127,7 +125,7 @@ async function readCapturedStdout(result: ShellRunResult, maxBytes: number): Pro
   } catch (error) {
     return {
       ok: false,
-      reason: `the shell executor could not expose raw stdout: ${failureDetail(error)}`,
+      reason: `the shell executor could not expose raw stdout: ${failureMessage(error)}`,
     }
   } finally {
     try {
@@ -233,7 +231,7 @@ async function probe(executor: SubscriptionShellExecutor, family: SubscriptionSh
   try {
     spec = executor.resolve({ command: SHELL_PROBES[family], timeoutMs: SUBSCRIPTION_PROBE_TIMEOUT_MS, stdoutMaxBytes: 128 })
   } catch (error) {
-    return { failure: `the Host could not prepare a ${family} probe: ${failureDetail(error)}` }
+    return { failure: `the Host could not prepare a ${family} probe: ${failureMessage(error)}` }
   }
   try {
     const result = await (await executor.execute(spec)).result()
@@ -246,7 +244,7 @@ async function probe(executor: SubscriptionShellExecutor, family: SubscriptionSh
     if (result.stdout.text.trim().length === 0) return { failure: `the ${family} probe printed no family proof` }
     return { family }
   } catch (error) {
-    return { failure: `the ${family} probe could not run: ${failureDetail(error)}` }
+    return { failure: `the ${family} probe could not run: ${failureMessage(error)}` }
   }
 }
 
@@ -359,14 +357,14 @@ async function executeScript(
       sandboxPolicy: { mode: 'workspace-write', workspaceRoot: preflight.workspaceRoot },
     })
   } catch (error) {
-    return { ok: false, report: failed('spawn-failed', `the Host could not prepare this run: ${failureDetail(error)}`) }
+    return { ok: false, report: failed('spawn-failed', `the Host could not prepare this run: ${failureMessage(error)}`) }
   }
   try {
     return { ok: true, result: await (await preflight.executor.execute(spec)).result() }
   } catch (error) {
     return {
       ok: false,
-      report: failed('spawn-failed', `the shell executor failed before the script produced output: ${failureDetail(error)}`),
+      report: failed('spawn-failed', `the shell executor failed before the script produced output: ${failureMessage(error)}`),
     }
   }
 }

@@ -33,6 +33,7 @@ import type { WorkerEngine } from './worker-settings.ts'
 import { truncateToCharacters } from './text.ts'
 
 /** How much of one native record the reader will take before it stops and says so. */
+import { failureMessage } from './recovery.ts'
 export const WORKER_HISTORY_MAX_BYTES = 8 * 1024 * 1024
 
 /** How many fragments one read returns; the report is a diagnostic, not a transcript. */
@@ -126,9 +127,6 @@ function codeOf(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /** One parsed line: the record's own type, its Codex payload when it has one, and the whole object. */
 interface RawRecord {
@@ -487,20 +485,20 @@ export async function readWorkerHistory(anchors: WorkerHistoryAnchors): Promise<
   if (location instanceof Error) {
     const code = codeOf(location)
     if (code === 'ENOENT') return { kind: 'missing', reason: 'The engine\'s record is no longer at the recorded location.' }
-    return { kind: 'unreadable', reason: boundedReason(`The recorded location could not be resolved: ${messageOf(location)}`) }
+    return { kind: 'unreadable', reason: boundedReason(`The recorded location could not be resolved: ${failureMessage(location)}`) }
   }
   if (!isInspectableLocation(location, anchors.engine)) {
     return { kind: 'unsupported', reason: 'The resolved location is not a native record this Team reads.' }
   }
   const before = await stat(location).catch((error: unknown): Error => error instanceof Error ? error : new Error(String(error)))
   if (before instanceof Error) {
-    return { kind: 'unreadable', reason: boundedReason(`The engine's record could not be read: ${messageOf(before)}`) }
+    return { kind: 'unreadable', reason: boundedReason(`The engine's record could not be read: ${failureMessage(before)}`) }
   }
   const turnIds = new Set((anchors.nativeTurnIds ?? (anchors.nativeTurnId === undefined ? [] : [anchors.nativeTurnId]))
     .filter(id => id !== ''))
   const inputIds = new Set((anchors.nativeInputIds ?? [...turnIds]).filter(id => id !== ''))
   const outcome = await readRecord(location, before, before.size, anchors.engine, anchors.nativeSessionId, turnIds, inputIds)
-    .catch((error: unknown): ReadOutcome => ({ kind: 'failed', reason: messageOf(error) }))
+    .catch((error: unknown): ReadOutcome => ({ kind: 'failed', reason: failureMessage(error) }))
   if (outcome.kind === 'refused') return { kind: 'unsupported', reason: boundedReason(outcome.reason) }
   if (outcome.kind === 'unstable') return { kind: 'unreadable', reason: boundedReason(outcome.reason) }
   if (outcome.kind === 'failed') {

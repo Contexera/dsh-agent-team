@@ -14,6 +14,7 @@ import { sanitizeExtraToolGrants } from './member-tool-grants.ts'
 import { MANAGER_TOOL_NAMES } from './manager-tool-policy.ts'
 
 /** The one Team tool a Host switch can withdraw from a Member's declared surface. */
+import { failureMessage } from './recovery.ts'
 const WORKER_TOOL_NAME = 'team_worker'
 
 /** Model-facing capabilities every Team-enabled preset must publish. */
@@ -201,7 +202,7 @@ export class MemberToolPolicy {
         // stale grant-bearing allow-list cannot become the fallback authority;
         // the pre-step rejection still prevents a model request.
         this.release(memberId)
-        this.failTurn(memberId, `could not read the Member tool policy: ${errorMessage(error)}`)
+        this.failTurn(memberId, `could not read the Member tool policy: ${failureMessage(error)}`)
         return
       }
       snapshot = { ...previous, grants: [] }
@@ -215,7 +216,7 @@ export class MemberToolPolicy {
     try {
       this.installMemberToolPolicy(agentCtx, snapshot.member, snapshot.workerEnabled, snapshot.grants, bindings)
     } catch (error) {
-      this.failTurn(memberId, `could not establish the Member tool baseline: ${errorMessage(error)}`)
+      this.failTurn(memberId, `could not establish the Member tool baseline: ${failureMessage(error)}`)
     }
   }
 
@@ -247,7 +248,7 @@ export class MemberToolPolicy {
         bindings,
       )
     } catch (error) {
-      this.failTurn(memberId, `could not refresh the Member tool baseline: ${errorMessage(error)}`)
+      this.failTurn(memberId, `could not refresh the Member tool baseline: ${failureMessage(error)}`)
     }
   }
 
@@ -315,7 +316,7 @@ export class MemberToolPolicy {
           `failed to establish the Team Member tool baseline for '${member.memberId}'`,
         )
       }
-      const message = `extra tool policy failed and was tightened to the Member baseline: ${errorMessage(error)}`
+      const message = `extra tool policy failed and was tightened to the Member baseline: ${failureMessage(error)}`
       this.deps.ctx.logger.warn(`agent-team: member '${member.memberId}' ${message}`)
     }
   }
@@ -449,6 +450,3 @@ export class MemberToolPolicy {
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}

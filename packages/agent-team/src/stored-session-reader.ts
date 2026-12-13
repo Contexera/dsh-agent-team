@@ -16,6 +16,7 @@ import {
 } from '@deepseek-ai/dsh-session-persistence'
 
 /** Why one stored Session could not be read; the policy axis for consumers. */
+import { failureMessage } from './recovery.ts'
 export type StoredSessionFailureKind =
   | 'missing' // no durable log exists for the id
   | 'refused' // deterministic format/migration refusal; retrying can never succeed
@@ -64,9 +65,6 @@ interface Classified {
   readonly location?: SessionLocation
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /** Session-shaped classification of one error: typed Harness failures plus the corruption message family. System error codes are not matched here, since outside the reader an fs error may come from unrelated work (private memory, attachment cache). */
 function sessionClassOf(error: unknown): Classified | undefined {
@@ -94,19 +92,19 @@ function sessionClassInChain(error: unknown): { readonly classified: Classified;
 export function classifyStoredSessionFailure(error: unknown, sessionId: SessionId): StoredSessionFailure {
   const inChain = sessionClassInChain(error)
   if (inChain !== undefined) {
-    return { kind: inChain.classified.kind, sessionId, detail: messageOf(inChain.matched), ...('location' in inChain.classified ? { location: inChain.classified.location } : {}) }
+    return { kind: inChain.classified.kind, sessionId, detail: failureMessage(inChain.matched), ...('location' in inChain.classified ? { location: inChain.classified.location } : {}) }
   }
   if (error !== null && typeof error === 'object' && typeof (error as { readonly code?: unknown }).code === 'string') {
-    return { kind: 'io', sessionId, detail: messageOf(error) }
+    return { kind: 'io', sessionId, detail: failureMessage(error) }
   }
-  return { kind: 'unknown', sessionId, detail: messageOf(error) }
+  return { kind: 'unknown', sessionId, detail: failureMessage(error) }
 }
 
 /** The session-shaped failure carried by an error, if any: deterministic markers are matched through the cause chain, transient fs errors are not (unprovable outside the reader). `undefined` means not session-shaped. */
 export function sessionFailureOf(error: unknown, sessionId: SessionId): StoredSessionFailure | undefined {
   const inChain = sessionClassInChain(error)
   if (inChain === undefined) return undefined
-  return { kind: inChain.classified.kind, sessionId, detail: messageOf(inChain.matched), ...('location' in inChain.classified ? { location: inChain.classified.location } : {}) }
+  return { kind: inChain.classified.kind, sessionId, detail: failureMessage(inChain.matched), ...('location' in inChain.classified ? { location: inChain.classified.location } : {}) }
 }
 
 /** Read stored Sessions through one seam: full validated reads with normalized failures. */

@@ -44,6 +44,7 @@ import type {
   AgentTeamManagerSessionResult,
 } from './types.ts'
 
+import { failureMessage } from './recovery.ts'
 type RecoverStoredPointer<Result> = () => Result | Promise<Result>
 
 /** The default Workspace as the Host Controller resolved it. */
@@ -134,7 +135,7 @@ export class ManagerSessionRuntime {
         if (pointer.sessionId !== expectedSessionId) return this.currentStatusLocked(pointer)
         return this.replaceLocked(pointer)
       } catch (error) {
-        return this.unavailable('runtime', messageOf(error))
+        return this.unavailable('runtime', failureMessage(error))
       }
     })
   }
@@ -192,7 +193,7 @@ export class ManagerSessionRuntime {
       try {
         return await operation()
       } catch (error) {
-        return this.unavailable('runtime', messageOf(error))
+        return this.unavailable('runtime', failureMessage(error))
       }
     })
   }
@@ -296,7 +297,7 @@ export class ManagerSessionRuntime {
     try {
       await initializeManagerPrivateAssets(this.deps.managerPrivateRoot)
     } catch (error) {
-      return this.unavailable('runtime', `manager private assets could not be provisioned: ${messageOf(error)}`, pointer.sessionId)
+      return this.unavailable('runtime', `manager private assets could not be provisioned: ${failureMessage(error)}`, pointer.sessionId)
     }
 
     let installed: ManagerGeneration
@@ -341,7 +342,7 @@ export class ManagerSessionRuntime {
     try {
       workspace = await this.workspaceForCreation()
     } catch (error) {
-      return this.unavailable('workspace-unavailable', messageOf(error))
+      return this.unavailable('workspace-unavailable', failureMessage(error))
     }
     if (workspace === undefined) return Object.freeze({ status: 'no-workspace' })
 
@@ -365,7 +366,7 @@ export class ManagerSessionRuntime {
       }
     } catch (error) {
       await this.rollbackCandidate(installed, 'the successor manager Session could not be prepared')
-      if (error instanceof ManagerSetupError) return this.unavailable('runtime', messageOf(error), sessionId)
+      if (error instanceof ManagerSetupError) return this.unavailable('runtime', failureMessage(error), sessionId)
       return this.activationFailure('session-attach', error, sessionId)
     }
 
@@ -382,7 +383,7 @@ export class ManagerSessionRuntime {
       persisted = await this.deps.store.writeIfExpected(previousPointer?.sessionId, nextPointer)
     } catch (error) {
       await this.rollbackCandidate(installed, 'the manager pointer write failed')
-      return this.unavailable('pointer-persist', messageOf(error), sessionId)
+      return this.unavailable('pointer-persist', failureMessage(error), sessionId)
     }
     if (!persisted) {
       await this.rollbackCandidate(installed, 'the manager pointer changed before persistence')
@@ -424,7 +425,7 @@ export class ManagerSessionRuntime {
         })
         installModelSelection(agentCtx)
       } catch (error) {
-        throw new ManagerSetupError(messageOf(error), { cause: error })
+        throw new ManagerSetupError(failureMessage(error), { cause: error })
       }
       return {
         commit: () => {
@@ -486,7 +487,7 @@ export class ManagerSessionRuntime {
     try {
       preferred = await this.deps.initializeDefaultWorkspace(this.abort.signal)
     } catch (error) {
-      throw new Error(`default Workspace initialization failed: ${messageOf(error)}`, { cause: error })
+      throw new Error(`default Workspace initialization failed: ${failureMessage(error)}`, { cause: error })
     }
     const candidates: Array<{ readonly workspaceId: WorkspaceId }> = [
       ...(preferred === undefined ? [] : [{ workspaceId: preferred.workspaceId }]),
@@ -541,7 +542,7 @@ export class ManagerSessionRuntime {
     try {
       await this.deps.ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
     } catch (error) {
-      this.warn(`${detail}; the unpublished candidate was not archived: ${messageOf(error)}`)
+      this.warn(`${detail}; the unpublished candidate was not archived: ${failureMessage(error)}`)
     }
   }
 
@@ -553,7 +554,7 @@ export class ManagerSessionRuntime {
       if (!stored.ok && stored.failure.kind === 'missing') return
       await this.deps.ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
     } catch (error) {
-      this.warn(`failed manager Session creation could not be archived: ${messageOf(error)}`)
+      this.warn(`failed manager Session creation could not be archived: ${failureMessage(error)}`)
     }
   }
 
@@ -574,7 +575,7 @@ export class ManagerSessionRuntime {
       generation.policy.dispose()
       generation.skills?.dispose()
     } catch (error) {
-      this.warn(`${warning}: ${messageOf(error)}`)
+      this.warn(`${warning}: ${failureMessage(error)}`)
     }
   }
 
@@ -586,7 +587,7 @@ export class ManagerSessionRuntime {
     try {
       await this.deps.ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
     } catch (error) {
-      this.warn(`retired manager Session archival failed after the successor was current: ${messageOf(error)}`)
+      this.warn(`retired manager Session archival failed after the successor was current: ${failureMessage(error)}`)
     }
   }
 
@@ -606,7 +607,7 @@ export class ManagerSessionRuntime {
     try {
       return { ok: true, pointer: this.deps.store.read() }
     } catch (error) {
-      return { ok: false, result: this.unavailable('pointer-read', messageOf(error)) }
+      return { ok: false, result: this.unavailable('pointer-read', failureMessage(error)) }
     }
   }
 
@@ -646,7 +647,7 @@ export class ManagerSessionRuntime {
   ): AgentTeamManagerSessionResult {
     const stored = sessionFailureOf(error, sessionId)
     if (stored !== undefined) return this.readFailure(stored)
-    const detail = messageOf(error)
+    const detail = failureMessage(error)
     if (error instanceof ManagerSetupError) {
       const wrapped = error.cause ?? error
       const inner = sessionFailureOf(wrapped, sessionId)
@@ -696,6 +697,3 @@ class ManagerSetupError extends Error {
   }
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}

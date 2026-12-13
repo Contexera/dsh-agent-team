@@ -24,6 +24,7 @@ import type { AgentTeamSubscription, AgentTeamSubscriptionRef } from './types/en
  * towards the pause; `dropped` means the subscription stopped being live while
  * the script ran.
  */
+import { failureMessage } from './recovery.ts'
 export type SubscriptionRunOutcome = 'accepted' | 'empty' | 'failed' | 'backlog' | 'deferred' | 'dropped'
 
 /** Durable scheduler state for one subscription. It is not a Team fact: deleting it changes no domain result. */
@@ -115,9 +116,6 @@ interface QueuedRun {
 
 const TICK_MS = 1_000
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /**
  * Owns the timer loop, the four run slots, and the per-minute publication
@@ -173,7 +171,7 @@ export class SubscriptionScheduler {
     if (this.ticking !== undefined) return
     this.ticking = this.runTick()
       .catch((error: unknown) => {
-        this.ports.log(`subscription tick failed: ${errorMessage(error)}`)
+        this.ports.log(`subscription tick failed: ${failureMessage(error)}`)
       })
       .finally(() => { this.ticking = undefined })
   }
@@ -336,7 +334,7 @@ export class SubscriptionScheduler {
     this.inFlight.add(work)
     void work
       .catch((error: unknown) => {
-        this.ports.log(`subscription run failed: ${errorMessage(error)}`)
+        this.ports.log(`subscription run failed: ${failureMessage(error)}`)
       })
       .finally(() => { this.inFlight.delete(work) })
   }
@@ -348,7 +346,7 @@ export class SubscriptionScheduler {
    */
   private kickAdmission(): void {
     void this.admit().catch((error: unknown) => {
-      this.ports.log(`subscription admission failed: ${errorMessage(error)}`)
+      this.ports.log(`subscription admission failed: ${failureMessage(error)}`)
     })
   }
 
@@ -381,13 +379,13 @@ export class SubscriptionScheduler {
       try {
         outcome = await this.ports.run(subscription)
       } catch (error) {
-        this.ports.log(`subscription '${ref}' run failed: ${errorMessage(error)}`)
+        this.ports.log(`subscription '${ref}' run failed: ${failureMessage(error)}`)
       }
       // Recording the outcome and publishing are each best-effort steps of their
       // own: a checkpoint write or a publication that throws must not skip the
       // other, and must never surface as an unhandled rejection.
       await this.settleOutcome(subscription, outcome, interval).catch((error: unknown) => {
-        this.ports.log(`subscription '${ref}' could not record its outcome: ${errorMessage(error)}`)
+        this.ports.log(`subscription '${ref}' could not record its outcome: ${failureMessage(error)}`)
       })
     } finally {
       this.running.delete(ref)
@@ -397,7 +395,7 @@ export class SubscriptionScheduler {
       this.kickAdmission()
     }
     await this.publishPass().catch((error: unknown) => {
-      this.ports.log(`subscription '${ref}' could not publish after its run: ${errorMessage(error)}`)
+      this.ports.log(`subscription '${ref}' could not publish after its run: ${failureMessage(error)}`)
     })
   }
 
@@ -452,7 +450,7 @@ export class SubscriptionScheduler {
       try {
         await this.publishOne(subscription)
       } catch (error) {
-        this.ports.log(`subscription '${subscription.subscriptionRef}' could not publish: ${errorMessage(error)}`)
+        this.ports.log(`subscription '${subscription.subscriptionRef}' could not publish: ${failureMessage(error)}`)
       }
     }
   }
@@ -497,7 +495,7 @@ export class SubscriptionScheduler {
       try {
         await this.ports.publish(live, entry.acceptedSequence, entry.eventId)
       } catch (error) {
-        this.ports.log(`subscription '${subscription.subscriptionRef}' could not publish '${entry.eventId}': ${errorMessage(error)}`)
+        this.ports.log(`subscription '${subscription.subscriptionRef}' could not publish '${entry.eventId}': ${failureMessage(error)}`)
         break
       }
       checkpoint = await this.ports.save(subscription.subscriptionRef, current => ({ ...current,

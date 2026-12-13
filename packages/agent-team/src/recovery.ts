@@ -20,7 +20,7 @@ function structuredFailure(error: unknown): { readonly code?: string; readonly s
   return { code, ...status === undefined ? {} : { status } }
 }
 
-function failureMessage(error: unknown): string {
+export function failureMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'object' && error !== null) {
     const message = (error as { message?: unknown }).message
