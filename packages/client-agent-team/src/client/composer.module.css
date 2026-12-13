@@ -55,6 +55,15 @@
   color: var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary));
 }
 
+/* A touch keyboard zooms the page when the field it focuses renders under 16px, so the draft takes that
+   floor where the pointer is coarse — the shipped composer raises its own draft text for the same reason.
+   The 15px draft and its 24px line keep the desktop grid. */
+@media (pointer: coarse) {
+  .inputArea textarea {
+    font-size: 16px;
+  }
+}
+
 /* Member Session is a restricted capability, not a different visual system.
    These modifiers deliberately leave Project/Thread's shared composer alone. */
 

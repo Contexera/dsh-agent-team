@@ -24,6 +24,7 @@ All notable changes to this project are documented in this file. The format foll
 
 **Fixed**
 
+- The Team composer's draft text takes a 16px floor on touch devices, so focusing a draft no longer zooms the page in mobile Safari.
 - Creating a Member or changing its model checks the current DSH catalog. A profile-only edit still works when a provider is unavailable.
 - Member compaction counts the accepted system instructions and preserves pending input when restoring interrupted sessions.
 - Project and Agent menus stay visible on touchscreens and are reachable by keyboard even when an Agent session is unavailable.
