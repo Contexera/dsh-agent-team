@@ -449,4 +449,3 @@ export class MemberToolPolicy {
     this.members.delete(memberId)
   }
 }
-

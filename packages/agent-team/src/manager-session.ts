@@ -696,4 +696,3 @@ class ManagerSetupError extends Error {
     this.name = 'ManagerSetupError'
   }
 }
-
