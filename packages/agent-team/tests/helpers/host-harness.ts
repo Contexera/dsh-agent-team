@@ -1,3 +1,4 @@
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 /**
  * Shared boot helpers for the Host ledger specs.
  *
@@ -130,7 +131,9 @@ export async function harness(
     ctx.provide('agents', { create: async () => { throw new Error('unused') }, resume: async () => { throw new Error('unused') } })
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
     ctx.provide('agentPresets', { mount: async () => { throw new Error('unused') } })
-    ctx.provide('tools', { schemas: () => [] })
+    ctx.provide('tools', { getAll: () => [] })
+    ctx.provide('sessions', { messageProjections: [] })
+    await ctx.plugin(MemorySessionDataService)
     ctx.provide('sessionPersistence', { list: async () => [] })
     provideQuietTokenMeter(ctx)
     await ctx.plugin(SessionProjectionRegistry)
@@ -192,7 +195,9 @@ export async function sqliteHarness(path: string, options?: HostHarnessOptions):
     ctx.provide('agents', { create: async () => { throw new Error('unused') }, resume: async () => { throw new Error('unused') } })
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
     ctx.provide('agentPresets', { mount: async () => { throw new Error('unused') } })
-    ctx.provide('tools', { schemas: () => [] })
+    ctx.provide('tools', { getAll: () => [] })
+    ctx.provide('sessions', { messageProjections: [] })
+    await ctx.plugin(MemorySessionDataService)
     ctx.provide('sessionPersistence', { list: async () => [] })
     provideQuietTokenMeter(ctx)
     await ctx.plugin(SessionProjectionRegistry)

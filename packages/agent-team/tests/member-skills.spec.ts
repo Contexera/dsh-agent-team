@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -328,8 +328,10 @@ describe('Agent Team member-private skills', () => {
     await mkdir(bundledSkillsDirectory)
     await writeFile(join(bundledSkillsDirectory, 'alpha.md'), SKILL_MD('alpha', 'Alpha skill', 'Alpha body.'))
     await writeFile(join(bundledSkillsDirectory, 'beta.md'), SKILL_MD('beta', 'Beta skill', 'Beta body.'))
-    // Reading a directory as SKILL.md fails the private root without hiding the bundled candidates.
-    await mkdir(join(brokenSkill, 'SKILL.md'), { recursive: true })
+    // Non-files are ignored. A cyclic link makes the private root unreadable.
+    await mkdir(brokenSkill, { recursive: true })
+    const brokenPath = join(brokenSkill, 'SKILL.md')
+    await symlink(brokenPath, brokenPath)
     const mount = mountMemberSkillProvider(agent.ctx, ctx.agentPresets, {
       skillsDirectory, bundledSkillsDirectory, initialSelection: ['alpha'],
     })

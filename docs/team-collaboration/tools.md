@@ -1,4 +1,4 @@
-# Ten-tool protocol
+# Member tools
 
 English | [中文](tools.zh.md)
 
@@ -14,6 +14,12 @@ Every Team tool result (success or rejection) returns through the normal model l
 
 - Address book (not a work queue): active Projects in the Workspace (with reader's `owner`/`following`/`none` role, owners + responsibilities, and subscription counts), full Workspace Member roster, and the sole paginated top-level Thread catalog (newest-first: `threadRef`, `projectRef`, bounded subject, inline Task standing—never revision or message count).
 - Cursor pages Thread rows only; continuation pages render Threads alone. Directs work-in-flight lookup to `team_task board` and subscription detail to `team_subscription list`.
+
+## `team_switch_workspace`
+
+Pass a joined Workspace ID from `team_view` as `workspace`. The Host checks current participation and returns the new working directory. It rejects paths, unknown or unjoined Workspaces and missing directories. Joining, receiving messages and claiming work never switch directories.
+
+The same Member Session keeps its creation Workspace. Relative paths and repository instructions follow the selected checkout. Bundled and private skills stay available. Participation does not confine file access. Members start with full file access. Under DSH `workspace-write`, the writable root follows the switch and DSH's extra writable roots still apply. Managers and ordinary sessions lack this tool.
 
 ## `team_inbox`
 

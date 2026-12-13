@@ -4,7 +4,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import { COMMON_NS, LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { en as commonEn, zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/index.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { SlotTestRuntime, contextMenuHook, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import { SlotTestRuntime, contextMenuHook, stubConfigForm, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { apply as applySidebar, inject as injectSidebar } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { apply as applyConversation, inject as injectConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -20,7 +20,7 @@ function Frame({ renderSlot, usePanelInfo }: FrameProps) {
   return <>
     <button type="button" data-test-control onClick={() => { setCollapsed(value => !value) }}>Toggle fixture sidebar</button>
     {/* The bench never opens drawer mode: no Team surface reads that owner share. */}
-    {renderSlot('sidebar', { collapsed, width: collapsed ? 56 : 280, drawer: false })}
+    {renderSlot('sidebar', { collapsed, width: collapsed ? 56 : 280, drawer: false, animating: false })}
     {renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })}
   </>
 }
@@ -176,7 +176,7 @@ export async function createBenchRuntime(
       }
       await runtime.mount({ inject: [...injectSidebar], apply: applySidebar })
       runtime.slots.provideRoot({ props: { useContextMenu: contextMenuHook() } })
-      await runtime.mount({ inject: [...injectConversation], apply: applyConversation })
+      await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
       // The manager fixture mounts the Conversation but not the optional preset
       // plugins. Keep their public seats present so shadow release is observable.
       runtime.slots.inject('conversation.hero.agentPreset', () => runtime.slots.register({ name: 'conversation.hero.agentPreset' }, (() => null) as never))

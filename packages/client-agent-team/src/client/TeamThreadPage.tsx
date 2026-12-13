@@ -89,7 +89,7 @@ export function TeamThreadPage(props: TeamThreadPageProps) {
   const [openCard, setOpenCard] = useState<AgentTeamMessageRef>()
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
   const mountedRef = useRef(false)
-  const supplementalRef = useRef<Promise<void>>()
+  const supplementalRef = useRef<Promise<void>>(undefined)
   const supplementalPendingRef = useRef(false)
 
   const memberName = (memberId: AgentTeamMemberId): string => {

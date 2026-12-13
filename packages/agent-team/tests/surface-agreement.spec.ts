@@ -1,6 +1,7 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { harness as bootHostHarness } from './helpers/host-harness.ts'
 import { agentTeamHumanActor } from '../src/ledger.ts'
@@ -45,7 +46,7 @@ async function addLiveMember(ctx: Context, projectRef: AgentTeamProjectRef): Pro
 /** One fake live Agent whose wake records what the Host really delivered. */
 function wakeSeam(): { readonly agent: Agent; readonly state: { readonly calls: UserMessage[] } } {
   const state = { calls: [] as UserMessage[] }
-  const session = Session.create(SessionId('session:agreement'))
+  const session = testSession(SessionId('session:agreement'))
   const wake = (message: UserMessage): void => { state.calls.push(message); session.append('user/message', message, { surfaceOp: 'append' }) }
   const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [], remove: () => {} }, steer: wake, followup: wake } as unknown as Agent
   return { agent, state }

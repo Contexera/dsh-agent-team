@@ -94,7 +94,7 @@ export function useThreadFollow(
   const [error, setError] = useState<string | undefined>()
   const [observationFloor, setObservationFloor] = useState(0)
   const inFlight = useRef(new Set<string>())
-  const activeOpen = useRef<FollowOpening>()
+  const activeOpen = useRef<FollowOpening>(undefined)
   // The requestId a lost answer retries with, keyed by action and Thread: the Host answers a repeated
   // id from its idempotency cache, so a retry converges instead of writing twice. An id that the Host
   // has answered is dropped — the next write is a new operation, not a replay of the last one.

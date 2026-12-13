@@ -60,7 +60,7 @@ async function bench(persisted: string | null = null) {
       },
     })),
   })
-  ctx.provide('remote.session', { modelCatalog: vi.fn(async () => ({ ok: true, value: { groups: [], failures: [] } })) })
+  ctx.provide('remote.models', { catalog: vi.fn(async () => ({ ok: true, value: { groups: [], failures: [] } })) })
   ctx.provide('conversation', { input: { for: () => ({ submit: vi.fn() }) } } as never)
   ctx.provide('sessions', {
     create: vi.fn(async () => { throw new Error('this slot bench does not create Sessions') }),

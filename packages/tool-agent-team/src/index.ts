@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { teamSubscription } from './subscription.ts'
-import { teamAttention, teamDm, teamInbox, teamMessage, teamReminder, teamTask, teamThread, teamView } from './member-tools.ts'
+import { teamAttention, teamDm, teamInbox, teamMessage, teamReminder, teamSwitchWorkspace, teamTask, teamThread, teamView } from './member-tools.ts'
 import { memberCreate, memberState, memberUpdate, memberWorkspace, projectCreate, projectOwner, projectUpdate, teamModels, teamOverview } from './manager-tools.ts'
 import { teamWorker } from './worker-tool.ts'
 
@@ -16,7 +16,7 @@ export interface Config {
 export function apply(ctx: Context, config: Config = {}): void {
   const tools = [
     teamInbox, teamReminder, teamThread, teamAttention, teamMessage, teamDm,
-    teamTask, teamView, teamOverview, teamModels, teamSubscription, teamWorker,
+    teamTask, teamView, teamOverview, teamModels, teamSubscription, teamWorker, teamSwitchWorkspace,
     memberCreate, projectCreate, projectOwner, projectUpdate, memberUpdate, memberState, memberWorkspace,
   ]
   if (config.only === undefined) {

@@ -1,6 +1,7 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { describe, expect, it, vi } from 'vitest'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { teamTools } from './render-text.ts'
 
 /**
@@ -262,7 +263,7 @@ function filledArgs(tool: ToolDefinition, baseline: Record<string, unknown>): Re
 }
 
 async function call(tool: ToolDefinition, args: Record<string, unknown>, host: Record<string, unknown>): Promise<unknown> {
-  const agent = { id: 'agent:matrix', options: {}, session: Session.create(SessionId('session:matrix')), ctx: { get: (name: string) => name === 'agentTeam' ? host : undefined } }
+  const agent = { id: 'agent:matrix', options: {}, session: testSession(SessionId('session:matrix')), ctx: { get: (name: string) => name === 'agentTeam' ? host : undefined } }
   return await tool.execute(args, { agent, callId: 'call:1', signal: SIGNAL } as never)
 }
 
@@ -295,11 +296,11 @@ describe('every action tolerates every optional slot filled with its neutral val
     })
   }
 
-  it('covers every registered tool that takes an argument, including tools without an action enum', () => {
-    // The exemption is derived, not a name list: a tool whose parameter pocket
-    // is empty has no optional slot to fill, so the matrix has no row to write
-    // for it. Everything else must have one.
-    const withParameters = [...teamTools()].filter(([, tool]) => Object.keys(parameterProperties(tool)).length > 0).map(([name]) => name)
+  it('covers every registered tool with optional arguments', () => {
+    const withParameters = [...teamTools()].filter(([, tool]) => {
+      const required = (tool.parameters as { required?: readonly string[] }).required ?? []
+      return Object.keys(parameterProperties(tool)).some(key => !required.includes(key))
+    }).map(([name]) => name)
     expect([...new Set(CASES.map(scenario => scenario.tool))].sort()).toEqual(withParameters.sort())
   })
 

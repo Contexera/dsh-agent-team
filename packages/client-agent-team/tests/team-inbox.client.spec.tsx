@@ -561,10 +561,14 @@ describe('Team Inbox surfaces', () => {
       b.runtime.ctx.teamNavigation.actions().selectThread('thread:derived' as never, 'project:engineering' as never, 'task:derived' as never, 2)
       await waitFor(() => expect(b.runtime.ctx.teamNavigation.getSnapshot().threadRef).toBe('thread:derived'))
       fireEvent.click(await b.view.findByRole('button', { name: '返回项目' }))
-      await waitFor(() => expect(b.view.container.querySelector('[data-team-panel="thread:1"]')).not.toBeNull())
+      // The panel can mount before its messages arrive. A second flash must fail immediately once the row appears.
+      const restored = await waitFor(() => {
+        const row = b.view.container.querySelector('[data-team-panel="thread:1"] [data-message-ref="message:addressed"]')
+        expect(row).not.toBeNull()
+        return row!
+      })
       expect(centred.filter(ref => ref === 'message:addressed')).toHaveLength(centredOnOpen)
-      const restored = b.view.container.querySelector('[data-team-panel="thread:1"] [data-message-ref="message:addressed"]')
-      expect(restored?.getAttribute('data-reply-flash')).toBeNull()
+      expect(restored.getAttribute('data-reply-flash')).toBeNull()
     } finally {
       if (original === undefined) Reflect.deleteProperty(window.HTMLElement.prototype, 'scrollIntoView')
       else window.HTMLElement.prototype.scrollIntoView = original

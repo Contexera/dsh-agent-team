@@ -366,7 +366,7 @@ describe('the anchors one run\'s ending carries', () => {
     ;(ctx.agentTeam['config'] as unknown as { worker: unknown }).worker =
       { get: () => ({ ...workerRow().worker, enabled: false }) }
     ctx.emit('loader/volatile-update', [])
-    await waitFor(() => ctx.tools.schemas(agent as never).some(tool => tool.name === 'team_worker') ? undefined : true)
+    await waitFor(() => ctx.tools.getAll(agent as never).some(tool => tool.name === 'team_worker') ? undefined : true)
 
     expect(executionOf(ctx.agentTeam, run.workerRef)?.state).toBe('running')
     const stopped = await ctx.agentTeam.workerStopForAgent(agent, { workerRef: run.workerRef })

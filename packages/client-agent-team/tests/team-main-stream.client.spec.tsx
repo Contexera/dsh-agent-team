@@ -153,8 +153,8 @@ describe('Team Main stream', () => {
         },
       },
     }] })
-    const block = b.view.container.querySelector('[data-main-entry="subscription-event"]')!
     expect(await b.view.findByText('main CI')).toBeTruthy()
+    const block = b.view.container.querySelector('[data-main-entry="subscription-event"]')!
     expect(b.view.getByText('CI failed on main: "fix: …" (#1234)')).toBeTruthy()
     expect(b.view.getByText('<b>不是 HTML</b>')).toBeTruthy()
     expect(block.querySelector('b')).toBeNull()

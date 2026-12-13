@@ -1,3 +1,4 @@
+import { testSession } from '../../../scripts/test-session.ts'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,8 +7,8 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, freezeMessage, type Message, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionMessageProjection } from '@deepseek-ai/dsh-session/surface'
+import { type Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionMessageProjection } from '@deepseek-ai/dsh-session'
 import * as memberContext from '../src/member-context.ts'
 
 declare module '@deepseek-ai/dsh-session/types' {
@@ -58,7 +59,7 @@ async function preStep(ctx: Context, agent: Agent): Promise<PreStepDecision> {
 
 /** An Agent over a real Session, so each step reads the surface it actually accumulated. */
 function surfaceAgent(ctx: Context): Agent {
-  return agentWithSession(ctx, Session.create(SessionId('session:member-context-surface')))
+  return agentWithSession(ctx, testSession(SessionId('session:member-context-surface')))
 }
 
 function agentWithSession(ctx: Context, session: Session): Agent {
@@ -200,7 +201,7 @@ describe('Team Member private memory composition', () => {
     const joined = await step(ctx, agent)
     expect(texts(joined)).toHaveLength(1)
     expect(texts(joined)[0]).toContain('workspace:other')
-    expect(texts(joined)[0]).toContain('working_directory({cd: <path>})')
+    expect(texts(joined)[0]).toContain('team_switch_workspace({workspace: <id>})')
     expect(texts(joined)[0]).not.toContain('Private memory')
 
     workspaces.pop()
@@ -418,7 +419,7 @@ describe('Team Member private memory composition', () => {
     const memoryFile = join(root, 'memory.md')
     await writeFile(memoryFile, 'index v1')
     const ctx = new Context()
-    const session = Session.create(SessionId('session:member-context-reload-source'))
+    const session = testSession(SessionId('session:member-context-reload-source'))
     const agent = agentWithSession(ctx, session)
     const members = new Set<Agent>([agent])
     ctx.provide('agentTeam', {
@@ -431,13 +432,7 @@ describe('Team Member private memory composition', () => {
     await mount(ctx)
     await step(ctx, agent)
 
-    const restored = Session.fromRestore(
-      session.id,
-      [...session.snapshotEvents()],
-      session.header,
-      session.inheritedEventCount,
-      'shared-frozen',
-    )
+    const restored = testSession(session.id, [], session)
     const reloaded = agentWithSession(ctx, restored)
     members.add(reloaded)
     expect(await step(ctx, reloaded)).toEqual([])
@@ -519,7 +514,7 @@ describe('Team Member private memory composition', () => {
     const memoryFile = join(root, 'memory.md')
     await writeFile(memoryFile, 'index v1')
     const ctx = new Context()
-    const session = Session.create(SessionId('session:member-context-projected'), undefined, undefined, undefined, [pruneMemberContext])
+    const session = testSession(SessionId('session:member-context-projected'), [pruneMemberContext])
     const agent = agentWithSession(ctx, session)
     ctx.provide('agentTeam', {
       memberForAgent: (subject: Agent) => subject === agent

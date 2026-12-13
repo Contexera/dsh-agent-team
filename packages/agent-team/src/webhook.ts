@@ -26,6 +26,8 @@ export const apply = (ctx: Context): void => {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: ROUTE_PATH,
+    // Provider callbacks carry the subscription token and never a browser Peer.
+    auth: 'anonymous',
     handler: (req, res) => handleWebhookRequest(ctx, req, res),
   }), 'agent-team.webhook.route')
 }

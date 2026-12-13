@@ -1,0 +1,143 @@
+--- a/packages/client-agent-team/src/client/TeamAgentImport.tsx
++++ b/packages/client-agent-team/src/client/TeamAgentImport.tsx
+@@ -19,7 +19,7 @@
+   const [loading, setLoading] = useState(true)
+   const [error, setError] = useState<string>()
+   const [pending, setPending] = useState<string>()
+-  const retry = useRef<AgentTeamJoinWorkspaceRequest>()
++  const retry = useRef<AgentTeamJoinWorkspaceRequest>(undefined)
+   const busy = useRef(false)
+   const generation = useRef(0)
+   const load = useCallback(async () => {
+--- a/packages/client-agent-team/src/client/TeamAgentsPanel.tsx
++++ b/packages/client-agent-team/src/client/TeamAgentsPanel.tsx
+@@ -343,7 +343,7 @@
+   const [archivePending, setArchivePending] = useState(false)
+   const rowRef = useRef<HTMLDivElement>(null)
+   const selectRef = useRef<HTMLButtonElement>(null)
+-  const archiveRequest = useRef<ReturnType<typeof mintRequestId>>()
++  const archiveRequest = useRef<ReturnType<typeof mintRequestId>>(undefined)
+   const withdrawing = workspaceId !== status.member.workspaceId
+   // The Host steers a live session, rebuilds an orphaned composition, or re-runs a failed activation.
+   const recover = async (): Promise<void> => {
+--- a/packages/client-agent-team/src/client/TeamMainStream.tsx
++++ b/packages/client-agent-team/src/client/TeamMainStream.tsx
+@@ -89,7 +89,7 @@
+   const [flashedMessage, setFlashedMessage] = useState<AgentTeamMessageRef>()
+   const draftKey: TeamDraftKey = `project:${projectRef}`
+   const sending = useRef(false)
+-  const activeOpen = useRef<symbol>()
++  const activeOpen = useRef<symbol>(undefined)
+   const uploads = useRef<readonly ComposerUpload[]>([])
+   const lastEntry = entries.at(-1)
+   const timeline = useTimelineScroll(`${entries.length}:${lastEntry === undefined ? '' : mainEntryKey(lastEntry)}`)
+--- a/packages/client-agent-team/src/client/TeamMessage.tsx
++++ b/packages/client-agent-team/src/client/TeamMessage.tsx
+@@ -355,7 +355,7 @@
+   readonly memberOf: ((ref: AgentTeamMemberId) => ResolvedMemberRef | undefined) | undefined
+   readonly t: TeamConversationProps['t'] | undefined
+ }): {
+-  readonly markdownRef: RefObject<HTMLDivElement>
++  readonly markdownRef: RefObject<HTMLDivElement | null>
+   readonly markdownLabels: MarkdownLabels
+   readonly taskLabel: (taskNumber: number) => string
+   readonly renderRefs: (text: string) => ReactNode
+--- a/packages/client-agent-team/src/client/TeamProjectOwners.tsx
++++ b/packages/client-agent-team/src/client/TeamProjectOwners.tsx
+@@ -61,7 +61,7 @@
+   // takes focus as it mounts, and closing the form returns it to that row's own Edit control once the row
+   // is interactive again — a committed save keeps the row disabled until its refresh lands.
+   const editButtons = useRef(new Map<AgentTeamMemberId, HTMLButtonElement>())
+-  const closedEdit = useRef<AgentTeamMemberId>()
++  const closedEdit = useRef<AgentTeamMemberId>(undefined)
+   useEffect(() => {
+     const closed = closedEdit.current
+     if (editing !== undefined || closed === undefined || pending !== undefined) return
+--- a/packages/client-agent-team/src/client/TeamThreadPage.tsx
++++ b/packages/client-agent-team/src/client/TeamThreadPage.tsx
+@@ -89,7 +89,7 @@
+   const [openCard, setOpenCard] = useState<AgentTeamMessageRef>()
+   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
+   const mountedRef = useRef(false)
+-  const supplementalRef = useRef<Promise<void>>()
++  const supplementalRef = useRef<Promise<void>>(undefined)
+   const supplementalPendingRef = useRef(false)
+ 
+   const memberName = (memberId: AgentTeamMemberId): string => {
+--- a/packages/client-agent-team/src/client/main-stream.ts
++++ b/packages/client-agent-team/src/client/main-stream.ts
+@@ -138,9 +138,9 @@
+   const [loadingOlder, setLoadingOlder] = useState(false)
+   const [error, setError] = useState<string>()
+   const mountedRef = useRef(false)
+-  const snapshotRef = useRef<MainStreamSnapshot>()
++  const snapshotRef = useRef<MainStreamSnapshot>(undefined)
+   const refreshSequenceRef = useRef(0)
+-  const attemptedReadRef = useRef<string>()
++  const attemptedReadRef = useRef<string>(undefined)
+ 
+   const apply = useCallback((update: (current: MainStreamSnapshot | undefined) => MainStreamSnapshot): void => {
+     const next = update(snapshotRef.current)
+--- a/packages/client-agent-team/src/client/team-dialog-save.ts
++++ b/packages/client-agent-team/src/client/team-dialog-save.ts
+@@ -15,7 +15,7 @@
+ } {
+   const [saving, setSaving] = useState(false)
+   const [error, setError] = useState<string>()
+-  const pendingRequest = useRef<Request>()
++  const pendingRequest = useRef<Request>(undefined)
+   const submit = async (build: (previous: Request | undefined) => Request): Promise<void> => {
+     const request = build(pendingRequest.current)
+     pendingRequest.current = request
+--- a/packages/client-agent-team/src/client/thread-actions.ts
++++ b/packages/client-agent-team/src/client/thread-actions.ts
+@@ -94,7 +94,7 @@
+   const [error, setError] = useState<string | undefined>()
+   const [observationFloor, setObservationFloor] = useState(0)
+   const inFlight = useRef(new Set<string>())
+-  const activeOpen = useRef<FollowOpening>()
++  const activeOpen = useRef<FollowOpening>(undefined)
+   // The requestId a lost answer retries with, keyed by action and Thread: the Host answers a repeated
+   // id from its idempotency cache, so a retry converges instead of writing twice. An id that the Host
+   // has answered is dropped — the next write is a new operation, not a replay of the last one.
+--- a/packages/client-agent-team/src/client/thread-controller-state.ts
++++ b/packages/client-agent-team/src/client/thread-controller-state.ts
+@@ -66,12 +66,12 @@
+   // The Message this opening lands on, held until its row exists: the jump is
+   // decided from the first read, and rows render a paint later.
+   const [pendingJump, setPendingJump] = useState<AgentTeamMessageRef>()
+-  const pulsedRef = useRef<AgentTeamMessageRef>()
++  const pulsedRef = useRef<AgentTeamMessageRef>(undefined)
+   const [pendingAction, setPendingAction] = useState<ThreadWriteAction>()
+   const [loading, setLoading] = useState(true)
+   const [error, setError] = useState<string>()
+   const [pendingFiles, setPendingFiles] = useState<readonly File[]>([])
+-  const activeGenerationRef = useRef<ThreadOpening>()
++  const activeGenerationRef = useRef<ThreadOpening>(undefined)
+   const mutationRequests = useRef(new Map<TaskWriteAction, AgentTeamRequestId>())
+   const writes = useRef(new Map<AgentTeamThreadRef, ThreadWriteAction>())
+   const uploads = useRef<readonly ComposerUpload[]>([])
+--- a/packages/client-agent-team/src/client/timeline-scroll.ts
++++ b/packages/client-agent-team/src/client/timeline-scroll.ts
+@@ -10,7 +10,7 @@
+ }
+ 
+ export interface TimelineScroll {
+-  readonly ref: React.RefObject<HTMLElement>
++  readonly ref: React.RefObject<HTMLElement | null>
+   onScroll: () => void
+   isPinned: () => boolean
+   scrollToBottom: () => void
+@@ -75,9 +75,9 @@
+ export function useTimelineScroll(contentKey: string): TimelineScroll {
+   const ref = useRef<HTMLElement>(null)
+   const pinnedRef = useRef(true)
+-  const anchorRef = useRef<Anchor>()
+-  const correctedTop = useRef<number>()
+-  const scrollFrameRef = useRef<number>()
++  const anchorRef = useRef<Anchor>(undefined)
++  const correctedTop = useRef<number>(undefined)
++  const scrollFrameRef = useRef<number>(undefined)
+ 
+   // A scroll event for a component-owned write may arrive after content grows. Remember an actual
+   // position change so that stale event cannot be mistaken for the reader leaving the tail.

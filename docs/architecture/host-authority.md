@@ -59,7 +59,7 @@ Team is one collaboration domain per DSH home. Its append-only SQLite ledger (`l
 
 ## Session persistence and replay
 
-- The bundle targets DSH `0.2.2-rc.2` Session persistence (Harness owns v0–V4 JSONL format migration). Team retains only narrow in-place normalization for legacy pre-receipt `team/thread-read` snapshots; never add custom Team Session migration or fallback storage paths.
+- The bundle targets DSH `0.3.0-rc.1` Session persistence (Harness owns v0–V4 JSONL format migration). Team retains only narrow in-place normalization for legacy pre-receipt `team/thread-read` snapshots; never add custom Team Session migration or fallback storage paths.
 
 ## Attention and Inbox authority
 
@@ -96,7 +96,7 @@ The `maxEvents` size ceiling outranks cache warmth (recycling regardless of idle
 ### Durable intent and turn-boundary effects
 
 - Member `capabilities` (`tools.allow`, `skills.allow`) are stored verbatim for forward replay compatibility; divergence surfaces as non-persisted `capabilityWarnings` and `capabilityState` (`applied` | `pending`). Edits are partial (`null` clears; omitted preserves).
-- Activation enforces `mount → restrict → validate` (`member-tool-policy.ts`). `tools.allow` only narrows the preset baseline (keeping Team tools and `working_directory`). Profile-wide `extraToolGrants` (`member-tool-grants.ts`) are frozen synchronously at `turn/start` and cannot reopen Team tools, `working_directory`, or `team_worker`.
+- Activation enforces `mount → restrict → validate` (`member-tool-policy.ts`). `tools.allow` only narrows the preset baseline (keeping Team tools). Profile-wide `extraToolGrants` (`member-tool-grants.ts`) are frozen synchronously at `turn/start` and cannot reopen Team tools, `working_directory`, or `team_worker`.
 - Host-side tool guards enforce capability boundaries directly: `team_subscription` writes require `bash`/`pwsh`; `team_message` Agent `attachments` require a file-read/shell capability and lexical + `realpath` confinement to the Agent's cwd.
 - Live edits swap at turn boundaries inside per-Member lifecycle queues (`wait-turn` / `wait-external` logs); shutdown releases waits without mutating retired contexts. Failed live applies never widen permissions (failed grant policies tighten to the no-grant baseline, or refuse pre-step).
 - Remote `updateMember` reports `effect` (`applied`, `already-applied`, `deferred:*`) and rejects failures with `model-apply`/`capability-apply` diagnostics; manager `member_update` returns `failed:*` effects alongside the committed receipt so models do not duplicate retries. Lifecycle replays converge to the row's current durable state.

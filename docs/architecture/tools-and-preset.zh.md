@@ -12,7 +12,7 @@
 
 ### 执行基线与额外许可
 
-- 每个 Member 启动即由 `member-tool-policy.ts` 限制为 preset 基线 + `working_directory`；`capabilities.tools.allow` 仅可收窄基线。
+- 每个 Member 启动即由 `member-tool-policy.ts` 限制为 包含 `team_switch_workspace` 的 preset 基线；`capabilities.tools.allow` 仅可收窄基线。
 - profile 级 `extraToolGrants`（`member-tool-grants.ts`）按精确注册名对全部 Member 开放已有外部工具，不挂载插件也不启用内置能力。Team 工具、`working_directory`、`team_worker` 及 DSH 四个树内任务板工具均保留/排除。
 - Host 在 `turn/start` 同步冻结授权并在 `agent/pre-step` 刷新步声明。继承工具经 `tools.restrict()` 隐藏；未授权的 Agent 作用域注册虽仍可见于 schema，但会在 `team:tool-availability` 中标禁并由权威执行守卫拦截。
 - 授权策略安装失败时收紧回无额外授权基线（绝不恢复旧授权）；基线亦失败则在 `agent/pre-step` 拒绝模型请求。
@@ -27,7 +27,7 @@
 
 | preset | Team 工具 |
 | --- | --- |
-| `team-member` | `team_view`、`team_inbox`、`team_thread`、`team_message`、`team_task`、`team_attention`、`team_dm`、`team_subscription`、`team_reminder`、`team_worker`（仅在 Host Worker 开关开启时声明） |
+| `team-member` | `team_view`、`team_inbox`、`team_thread`、`team_message`、`team_task`、`team_attention`、`team_dm`、`team_subscription`、`team_reminder`、`team_switch_workspace`、`team_worker`（仅在 Host Worker 开关开启时声明） |
 | `team-manager` | `team_overview`、`team_models`、`member_create`、`member_update`、`member_state`、`member_workspace`、`project_create`、`project_owner`、`project_update` |
 
 - `cordis.patch.yml` 中每行 `name:` 必须为宿主包名或本 bundle 自有导出子路径，绝不引用嵌套依赖（否则外部安装无法启动）。
@@ -48,7 +48,7 @@
 ### 当前 manager 授权
 
 - 9 个工具全部校验当前 manager Agent 精确身份（绝不用 `ownsSession`，因旧代仍满足血缘）。写入双重鉴权：工具入口与账本串行 `authorize` 钩子（`recover` 在 Member 生命周期临界区内复检）。
-- `manager-tool-policy.ts` 仅放行 `team-manager` preset 定义 + `working_directory`；`addMember` 仅接受 `team-member`。Client 隐藏 preset 选择器仅为展示层（见 [Client 边界](client-and-remote.zh.md#client-插件与-slot-组合)）。
+- `manager-tool-policy.ts` 仅放行 `team-manager` preset 定义，不提供目录切换；`addMember` 仅接受 `team-member`。Client 隐藏 preset 选择器仅为展示层（见 [Client 边界](client-and-remote.zh.md#client-插件与-slot-组合)）。
 
 ## Persona 与 core skills
 

@@ -1739,7 +1739,9 @@ describe('AgentTeam durable Thread Attention ledger', () => {
     test.ctx.emit('agent-team/committed', { receipt })
     await new Promise(resolve => setImmediate(resolve))
     expect(logError).toHaveBeenCalledWith(expect.stringContaining('diverged'))
-    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(/invariant violated/)
+    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.any(agentTeamInvariant.AgentTeamInvariantError)]),
+    }))
     logError.mockRestore()
   })
 
@@ -1897,7 +1899,9 @@ describe('AgentTeam durable Thread Attention ledger', () => {
     await table.put(id, { ...(operation as AgentTeamOperation), sequence: 2 })
     test.ctx.emit('agent-team/committed', { receipt })
     await settle()
-    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(/invariant violated/)
+    expect(() => test.ctx.emit('agent-team/committed', { receipt })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.any(agentTeamInvariant.AgentTeamInvariantError)]),
+    }))
     await table.put(id, operation)
     // Whatever the commit above did, the next replay reads the repaired ledger.
     try { test.ctx.emit('agent-team/committed', { receipt }) } catch { /* still latched */ }

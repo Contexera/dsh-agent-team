@@ -145,13 +145,11 @@
                   # Loop discipline
 
                   - Every Team tool result, including a successful message, returns to this model loop. Continue inspecting, editing, testing, reading Team context, collaborating, or finish naturally as the result requires.
-                  - Work in the directory the work is in: enter a joined checkout with working_directory({cd}) before touching its files, and leave it the same way. Relative paths, searches, shells, run_code, and that checkout's AGENTS.md all resolve from the current directory; reaching in by absolute path skips its instructions. Validate changes before reporting completion.
+                  - Work in the directory the work is in: enter a joined checkout with team_switch_workspace({workspace}) before touching its files, and leave it the same way. Relative paths, searches, shells, and that checkout's AGENTS.md all resolve from the current directory; reaching in by absolute path skips its instructions. Validate changes before reporting completion.
 
             # Team Members keep the native tool surface even when the Host default is Code Mode.
-            - id: tool-presentation
-              name: '@deepseek-ai/dsh-agent-tool-presentation'
-              config:
-                mode: native
+            - id: tool-registry-native
+              name: '@deepseek-ai/dsh-tool-registry-native'
 
             - id: agent-instructions
               name: '@deepseek-ai/dsh-agent-instructions'
@@ -247,6 +245,7 @@
                 - team_subscription
                 - team_reminder
                 - team_worker
+                - team_switch_workspace
 
             # The host owns the Web service and both providers; the Team preset exposes only
             # the model-facing tools. Fetch resolves the host's anonymous HTTP provider, so
@@ -319,10 +318,8 @@
                   The manager skills in your catalog are your on-demand knowledge: load the one that matches the question; bundled guide skills are read-only and win over a same-name skill in `manager/skills/`.
 
                   Answer in the Human's language. Lead with the result or recommendation, then the material caveat and next action. Keep routine mechanics out of shared conversation; say plainly what needs deciding and what happens by default if nobody answers.
-            - id: tool-presentation
-              name: '@deepseek-ai/dsh-agent-tool-presentation'
-              config:
-                mode: native
+            - id: tool-registry-native
+              name: '@deepseek-ai/dsh-tool-registry-native'
 
             - id: agent-instructions
               name: '@deepseek-ai/dsh-agent-instructions'

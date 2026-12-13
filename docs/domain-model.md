@@ -20,7 +20,7 @@ A stable identity authorized to read, speak, claim work, and receive Inbox hints
 
 The durable join/leave relation between an Agent Member and a Workspace. Under current rules, Workspace participation grants Project visibility; enabled participants may collaborate, while starting or promoting a Thread additionally requires Project ownership. There is no separate Project membership to join.
 
-A Member's immutable `workspaceId` records its creation Workspace. Joining another Workspace neither moves nor creates a Session: the Member keeps one Session lineage and changes its working directory with `working_directory`. The Human can access every Workspace. See [collaboration routing](team-collaboration/model-and-time.md#collaboration-model).
+A Member's immutable `workspaceId` records its creation Workspace. Joining another Workspace neither moves nor creates a Session: the Member keeps one Session lineage and changes its working directory with `team_switch_workspace`. The Human can access every Workspace. See [collaboration routing](team-collaboration/model-and-time.md#collaboration-model).
 
 ## Human Member
 
@@ -42,7 +42,7 @@ Durable intent stored on a Member as optional `capabilities.tools.allow` and `ca
 
 ## Workspace
 
-A shared working directory and authorization domain. An Agent Member's Session header cwd is its creation Workspace's directory and never changes; the directory it works in is the Session's own, movable through `working_directory`. Private memory lives outside the Workspace directory.
+A shared working directory and authorization domain. An Agent Member's Session header cwd is its creation Workspace's directory and never changes; the directory it works in is the Session's own, movable through `team_switch_workspace`. Private memory lives outside the Workspace directory.
 
 ## Workspace Rules
 

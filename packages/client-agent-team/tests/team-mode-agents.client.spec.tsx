@@ -432,6 +432,13 @@ describe('Team agent surfaces', () => {
     })) })
     // The renamed handle reaches the roster through the refreshed projection.
     expect(await b.view.findByText('architect')).toBeTruthy()
+    fireEvent.click(b.view.getByRole('button', { name: 'architect 的操作' }))
+    fireEvent.click(await b.view.findByRole('menuitem', { name: '编辑 Agent' }))
+    const again = b.view.getByRole('dialog', { name: '编辑 Agent' })
+    fireEvent.change(within(again).getByLabelText(/说明/), { target: { value: 'Updated profile' } })
+    fireEvent.click(within(again).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(b.updateMember).toHaveBeenCalledTimes(2))
+    expect(b.updateMember.mock.calls[1]![0]).not.toHaveProperty('model')
     fireEvent.keyDown(document, { key: 'Escape' })
   })
 
@@ -654,7 +661,7 @@ describe('Team archival surfaces', () => {
 })
 
 describe('Team member editor partial update payload', () => {
-  it('states the model explicitly and leaves capabilities alone', async () => {
+  it('omits absent model and capabilities from profile edits', async () => {
     const b = await runtimeWithTeam({ initialProjects: true })
     fireEvent.click(b.view.getByRole('button', { name: '团队' }))
     await b.view.findByText('builder')

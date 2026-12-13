@@ -19,7 +19,7 @@ export function TeamAgentImport({ workspaceId, loadMembers, joinWorkspace, onJoi
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState<string>()
-  const retry = useRef<AgentTeamJoinWorkspaceRequest>()
+  const retry = useRef<AgentTeamJoinWorkspaceRequest>(undefined)
   const busy = useRef(false)
   const generation = useRef(0)
   const load = useCallback(async () => {

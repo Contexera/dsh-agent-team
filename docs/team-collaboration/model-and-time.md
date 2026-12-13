@@ -33,7 +33,7 @@ Under current rules, Workspace participation permits Project reads and enabled p
 
 The `workspace` selector names a participated Workspace by exact id or unique prefix of at least 6 hex characters. An ambiguous prefix is refused with the candidates. Most tools require a selector when the Member participates in several Workspaces; `team_inbox` instead merges them by default and applies an optional filter before sorting and truncation.
 
-Inbox rows and notices identify their source Workspace; Thread reads state Workspace/Project provenance. Joining does not change Session cwd or load that checkout's instructions. Enter the joined checkout with `working_directory({cd})`; directory changes do not grant Team authority. See [tool contracts](tools.md) for each action's address and selector rules.
+Inbox rows and notices identify their source Workspace; Thread reads state Workspace/Project provenance. Joining does not change Session cwd or load that checkout's instructions. Enter the joined checkout with `team_switch_workspace({workspace})`; directory changes do not grant Team authority. See [tool contracts](tools.md) for each action's address and selector rules.
 
 ## Member time awareness
 

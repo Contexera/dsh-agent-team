@@ -33,7 +33,7 @@ Message 不可变。公开 Thread 时间线包含 Message、存在 Task 时的 T
 
 `workspace` 选择器接受已参与 Workspace 的完整 id，或至少 6 位十六进制的唯一前缀；前缀不唯一时拒绝并列出候选。参与多个 Workspace 时，大部分工具要求选择器；`team_inbox` 则默认合并，指定过滤条件时先过滤，再排序和截断。
 
-Inbox 行与通知标明来源 Workspace，Thread 读取标明 Workspace/Project。加入不会改变 Session cwd，也不会加载该 checkout 的指令。用 `working_directory({cd})` 进入已加入的 checkout；切换目录本身不授予 Team 权限。各动作的地址与选择器规则见[工具契约](tools.zh.md)。
+Inbox 行与通知标明来源 Workspace，Thread 读取标明 Workspace/Project。加入不会改变 Session cwd，也不会加载该 checkout 的指令。用 `team_switch_workspace({workspace})` 进入已加入的 checkout；切换目录本身不授予 Team 权限。各动作的地址与选择器规则见[工具契约](tools.zh.md)。
 
 ## Member 时间感知
 

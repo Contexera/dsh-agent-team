@@ -61,7 +61,7 @@ export function TeamProjectOwners({ project, members, ownerIds, responsibilities
   // takes focus as it mounts, and closing the form returns it to that row's own Edit control once the row
   // is interactive again — a committed save keeps the row disabled until its refresh lands.
   const editButtons = useRef(new Map<AgentTeamMemberId, HTMLButtonElement>())
-  const closedEdit = useRef<AgentTeamMemberId>()
+  const closedEdit = useRef<AgentTeamMemberId>(undefined)
   useEffect(() => {
     const closed = closedEdit.current
     if (editing !== undefined || closed === undefined || pending !== undefined) return

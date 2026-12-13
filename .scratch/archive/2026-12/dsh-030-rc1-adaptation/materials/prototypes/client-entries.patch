@@ -1,0 +1,34 @@
+--- a/scripts/audit-ui-parity.mjs
++++ b/scripts/audit-ui-parity.mjs
+@@ -261,7 +261,7 @@
+   return names
+ }
+ 
+-const primitivesBarrel = join(shippedDir, 'ui-primitives/src/index.ts')
++const primitivesBarrel = join(shippedDir, 'ui-primitives/src/client/index.ts')
+ const shippedPrimitives = collectExportedNames(primitivesBarrel)
+ if (shippedPrimitives.size === 0) {
+   note('error', 'shipped primitives', `cannot read exported names from ${primitivesBarrel} — re-verify the parity baseline`)
+@@ -269,7 +269,7 @@
+   const seen = new Set()
+   for (const file of readdirSync(clientDir).filter(name => name.endsWith('.tsx'))) {
+     const src = readFileSync(join(clientDir, file), 'utf8')
+-    for (const match of src.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+'@deepseek-ai\/dsh-client-ui-primitives'/g)) {
++    for (const match of src.matchAll(/import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+'@deepseek-ai\/dsh-client-ui-primitives(?:\/client)?'/g)) {
+       for (const entry of match[1].split(',')) {
+         const name = entry.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]?.trim()
+         if (!name || name === 'default' || seen.has(`${file}:${name}`)) continue
+--- a/scripts/sync-paths.mjs
++++ b/scripts/sync-paths.mjs
+@@ -56,6 +56,11 @@
+ for (const [key, value] of Object.entries(base.compilerOptions.paths)) {
+   harnessSrc[key] = (Array.isArray(value) ? value : [value])
+     .map(path => path.replace(/^\.\//, `../${HARNESS_NAME}/`))
++}
++// Browser imports share these Client entries with the published declarations.
++// The source package roots now load only the Host plugin under Node.
++for (const name of ['@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-slots']) {
++  harnessSrc[name] = harnessSrc[name + '/client']
+ }
+ // dsh-client-locale is the one client package whose source dictionaries are
+ // reachable only through its verified "./src/*" export (the test harness

@@ -53,8 +53,8 @@ async function openManager(ctx: Context): Promise<Agent> {
 
 /** The one catalog the manager's Member writes are validated against. */
 function provideModelCatalog(ctx: Context): void {
-  ctx.provide('sessionController', {
-    modelCatalog: async () => ({
+  ctx.provide('modelController', {
+    catalog: async () => ({
       default: { provider: 'mock', model: 'mock' },
       routableProviders: ['mock'],
       groups: [{ id: 'mock', name: 'Mock', models: [{ id: 'mock', name: 'Mock' }] }],
@@ -610,7 +610,7 @@ describe('Team manager Project adjustment', () => {
       if (refused.isError) expect(refused.error.message, name).toContain('team manager tool requires the live Team manager Session')
     }
     const memberAgent = ctx.agents.get(ctx.agentTeam.membersForClient({ workspaceId }).find(entry => entry.member.memberId === memberRef)!.member.sessionId)!
-    const memberTools = ctx.tools.schemas(memberAgent as never).map(schema => schema.name)
+    const memberTools = ctx.tools.getAll(memberAgent as never).map(schema => schema.name)
     for (const absent of ['project_update', 'project_owner']) expect(memberTools).not.toContain(absent)
   })
 })

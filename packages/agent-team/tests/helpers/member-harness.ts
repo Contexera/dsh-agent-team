@@ -30,7 +30,9 @@ import AgentPresetPlugin from '@deepseek-ai/dsh-agent-preset'
 import AgentPresetRegistry, { type AgentPreset, type PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import LlmRuntime, { LlmError, ToolCallId, createToolResultMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedData from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
 import SessionTitle from '@deepseek-ai/dsh-session-title'
@@ -41,7 +43,7 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { AgentTeamLedger } from '../../src/ledger.ts'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import AgentTeam, { AGENT_TEAM_HUMAN_MEMBER_ID, AGENT_TEAM_TOOL_NAMES, teamPresetScopeMismatchMessage } from '../../src/index.ts'
 import { AGENT_TEAM_PLUGIN_ID } from '../../src/context-source.ts'
@@ -364,6 +366,7 @@ export async function realHarness(
       // The shipped `team-member` tools row, verbatim: the exact Member surface.
       // `team_worker` stays declared and is withdrawn by the Host Worker switch,
       // exactly as in production.
+      { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' },
       { id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: MEMBER_TEAM_TOOLS } },
       ...options?.memberShellTool ? [{ id: 'shell-tool', name: pathToFileURL(shellToolStub).href }] : [],
       ...options?.memberReadTool !== undefined ? [{ id: 'read-tool', name: pathToFileURL(readToolStub).href }] : [],
@@ -381,6 +384,7 @@ export async function realHarness(
       // The shipped `team-manager` tools row, verbatim: the real tools plugin
       // narrowed to the manager's own tools. The manager's surface under test is
       // therefore the shipped one, not a stub.
+      { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' },
       { id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: MANAGER_TEAM_TOOLS } },
       TEAM_SKILLS_PRESET_ROW,
       { id: 'compaction', name: 'cordis:group', group: true, isolate: { compaction: true }, config: [
@@ -399,6 +403,7 @@ export async function realHarness(
     provideWorkingDirectoryFixture(ctx)
     await ctx.plugin(LlmRuntime)
     ctx.llm.registerAdapter(['mock'], adapter)
+    await ctx.plugin(PersistedData)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -410,7 +415,7 @@ export async function realHarness(
     // 0.2.2 moved tool execution behind a selected executor plugin, so a composition that runs tools must name one.
     await ctx.plugin(NativeToolExecutor)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
     const pressureState = { usageTokens: 0, bySession: new Map<string, number>(), failFor: new Set<string>() }
     ctx.provide('tokenMeter', { estimateMessage: () => 0, measure: (session: { id: string }): { totalTokens: number; nodes: { seq: number; tokens: number }[] } => {

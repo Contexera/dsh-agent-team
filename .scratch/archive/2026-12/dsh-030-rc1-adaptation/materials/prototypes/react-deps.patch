@@ -1,0 +1,28 @@
+--- a/package.json
++++ b/package.json
+@@ -88,12 +88,12 @@
+     "@testing-library/dom": "^10.4.1",
+     "@testing-library/react": "^16.3.2",
+     "@types/node": "^26.6.5",
+-    "@types/react": "~18.3.31",
+-    "@types/react-dom": "~18.3.7",
++    "@types/react": "19.3.2",
++    "@types/react-dom": "19.3.0",
+     "jscpd": "^5.0.16",
+     "jsdom": "^30.0.1",
+-    "react": "^18.3.1",
+-    "react-dom": "^18.3.1",
++    "react": "19.3.1",
++    "react-dom": "19.3.1",
+     "tsx": "^4.23.15",
+     "typescript": "^5.8.3",
+     "use-sync-external-store": "1.7.0",
+@@ -251,7 +251,7 @@
+     "@deepseek-ai/dsh-tools": ">=0.2.2-rc.2 <0.2.3",
+     "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.2 <0.2.3",
+     "@deepseek-ai/dsh-workspace": ">=0.2.2-rc.2 <0.2.3",
+-    "react": "^18.2.0"
++    "react": "^19.3.1"
+   },
+   "keywords": [
+     "agent-team",

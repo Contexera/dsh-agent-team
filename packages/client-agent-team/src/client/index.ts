@@ -97,7 +97,7 @@ export { TeamNavigation } from './navigation.ts'
 const NS = 'team'
 
 export const inject = [
-  'slots', 'workspaces', 'layout', 'locale', 'remote', 'remote.session', 'sessions', 'connection', 'conversation', 'uiWorkspace',
+  'slots', 'workspaces', 'layout', 'locale', 'remote', 'remote.models', 'sessions', 'connection', 'conversation', 'uiWorkspace',
   'configForms', 'remote.settings',
 ]
 
@@ -358,7 +358,7 @@ function teamSharedRemotes(
     joinWorkspace: (request: AgentTeamJoinWorkspaceRequest) => ctx.remote.agentTeam.joinWorkspace(request),
     leaveWorkspace: (request: AgentTeamLeaveWorkspaceRequest) => ctx.remote.agentTeam.leaveWorkspace(request),
     // The Host-scoped catalog needs no live Member, so suspended ones stay editable too.
-    loadModels: () => ctx.remote.session.modelCatalog(),
+    loadModels: () => ctx.remote.models.catalog(),
     openMemberSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], reportFailure?: (message: string) => void) => {
       openMemberSessionImpl(ctx, navigation, sessionId, reportFailure)
     },

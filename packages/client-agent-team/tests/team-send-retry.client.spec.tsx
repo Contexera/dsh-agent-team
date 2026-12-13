@@ -409,6 +409,7 @@ describe('Team send retry', () => {
       fireEvent.change(fileInput, { target: { files: [new File(['original file'], 'reply.txt', { type: 'text/plain' })] } })
       await within(panel()).findByRole('button', { name: '移除 reply.txt' })
     }
+    await waitFor(() => expect(within(panel()).getByRole('button', { name: '发送' }).hasAttribute('disabled')).toBe(false))
     fireEvent.click(within(panel()).getByRole('button', { name: '发送' }))
     await waitFor(() => { expect(runtime.reply).toHaveBeenCalledTimes(1) })
 

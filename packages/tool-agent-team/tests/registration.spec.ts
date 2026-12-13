@@ -12,7 +12,7 @@ describe('Team tool registration', () => {
     mount()
     expect(register.mock.calls.map(([tool]) => tool.name)).toEqual([
       'team_inbox', 'team_reminder', 'team_thread', 'team_attention', 'team_message', 'team_dm',
-      'team_task', 'team_view', 'team_overview', 'team_models', 'team_subscription', 'team_worker',
+      'team_task', 'team_view', 'team_overview', 'team_models', 'team_subscription', 'team_worker', 'team_switch_workspace',
       'member_create', 'project_create', 'project_owner', 'project_update', 'member_update',
       'member_state', 'member_workspace',
     ])

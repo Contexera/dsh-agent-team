@@ -39,13 +39,28 @@ describe('ModelPickerField catalog load', () => {
     expect(loadModels).toHaveBeenCalledTimes(1)
   })
 
+  it.each([true, false])('reports failed providers and retries the catalog (other routes available: %s)', async available => {
+    const loadModels = vi.fn(async () => catalogOk())
+    loadModels.mockResolvedValueOnce({ ok: true, value: {
+      groups: available ? CATALOG.groups : [],
+      failures: [{ id: 'offline', name: 'Offline Provider', message: 'timed out' }],
+    } })
+    renderPicker(loadModels)
+    expect((await screen.findByRole('alert')).textContent).toContain('Offline Provider')
+    expect(Boolean(screen.queryByRole('button', { name: '模型' }))).toBe(available)
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => expect(loadModels).toHaveBeenCalledTimes(2))
+    expect(await screen.findByRole('button', { name: '模型' })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
   it('turns a synchronously refused read into a retryable error instead of endless loading', async () => {
     const loadModels = vi.fn((): Promise<RemoteResult<TeamModelCatalog>> => {
-      throw new Error('remote.session is unavailable')
+      throw new Error('remote.models is unavailable')
     })
     renderPicker(loadModels)
     expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toContain('remote.session is unavailable')
+    expect(screen.getByRole('alert').textContent).toContain('remote.models is unavailable')
     expect(screen.queryByText('正在加载模型目录…')).toBeNull()
     expect(screen.queryByRole('button', { name: '模型' })).toBeNull()
   })
@@ -68,7 +83,7 @@ describe('ModelPickerField catalog load', () => {
     renderPicker(loadModels)
     await waitFor(() => { expect(loadModels).toHaveBeenCalledTimes(1) })
     resolveLoad(catalogOk())
-    expect(await screen.findAllByRole('button', { name: '模型' })).toHaveLength(2)
+    await waitFor(() => expect(screen.getAllByRole('button', { name: '模型' })).toHaveLength(2))
     expect(loadModels).toHaveBeenCalledTimes(1)
   })
 
