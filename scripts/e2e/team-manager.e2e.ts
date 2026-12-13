@@ -152,7 +152,7 @@ async function openManagerAndReadShippedConversation({ page, presetPicker, prese
   const managerToolNames = scaffold!.ctx.tools.getAll(firstAgent! as never).map(tool => tool.name)
   expect(managerToolNames).toEqual(expect.arrayContaining(['team_overview', 'team_models', 'member_create', 'project_create', 'project_owner', 'project_update', 'member_update', 'member_state', 'member_workspace']))
   expect(managerToolNames.filter(name => ['team_inbox', 'team_attention', 'team_thread', 'team_message', 'team_dm',
-    'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker'].includes(name))).toEqual([])
+    'team_task', 'team_view', 'team_subscription', 'team_reminder', 'team_worker', 'team_switch_workspace', 'working_directory'].includes(name))).toEqual([])
   const directSelectError = await scaffold!.ctx.agentPresets.select(firstAgent!, 'minimal').then(() => undefined, (error: unknown) => error)
   expect(directSelectError).toBeInstanceOf(Error)
   expect(String(directSelectError)).toContain('scope key is already bound')

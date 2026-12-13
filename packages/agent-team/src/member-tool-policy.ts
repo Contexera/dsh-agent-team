@@ -375,7 +375,12 @@ export class MemberToolPolicy {
       const grants = this.members.get(memberId)?.turnGrants
       if (!grants?.size) return
       for (const entry of current.declarations) {
-        if (grants.has(entry.name) && this.deps.ctx.tools.get(entry.name, scope) !== entry) withdrawn.add(entry.name)
+        if (!grants.has(entry.name)) continue
+        try {
+          if (this.deps.ctx.tools.get(entry.name, scope) !== entry) withdrawn.add(entry.name)
+        } catch {
+          withdrawn.add(entry.name)
+        }
       }
     })
     agentCtx.tools.guard(execution => {

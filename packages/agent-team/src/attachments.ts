@@ -375,4 +375,3 @@ export async function sweepAttachmentCache(root: string, isReferenced: (id: Agen
   }
   return removed
 }
-

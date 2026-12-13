@@ -1646,6 +1646,56 @@ describe('profile extra tool-name grants', () => {
     },
   )
 
+  it('fails closed without throwing when tools/change cannot read a granted declaration', async () => {
+    const adapter = new ScriptedAdapter()
+    useAdapter(adapter)
+    const { ctx, workspaceId } = shared
+    const calls: string[] = []
+    const definition = defineContentToolFixture({
+      name: 't26_change_throws', description: 'fragile change read', parameters: {},
+      execute: async () => {
+        calls.push('executed')
+        return [{ type: 'text', text: 'executed' }]
+      },
+    })
+    const unregister = ctx.tools.register(definition)
+    testCleanups.push(() => { unregister() })
+    useExtraToolGrants(ctx, ['t26_change_throws'])
+    const member = await addMember(ctx, workspaceId, 't26-change-throws')
+    const agent = liveAgent(ctx, member)
+
+    adapter.enqueue(stopResponse('granted'))
+    const idle = waitForIdle(ctx, agent)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'grant it' }], source: { kind: 'user' } }))
+    await idle
+    const signal = new AbortController().signal
+    const step = ToolStep.capture(ctx.tools, agent)
+    await ctx.systemPrompt.assemble({ scope: agent, toolStep: step })
+
+    const originalGet = ctx.tools.get.bind(ctx.tools)
+    const getSpy = vi.spyOn(ctx.tools, 'get').mockImplementation((name, scope) => {
+      if (name === 't26_change_throws') throw new Error('tool registry unavailable')
+      return originalGet(name, scope)
+    })
+    let unregisterTrigger: (() => void) | undefined
+    try {
+      expect(() => {
+        unregisterTrigger = ctx.tools.register(defineContentToolFixture({
+          name: 't26_change_trigger', description: 'trigger tools/change', parameters: {},
+          execute: async () => [{ type: 'text', text: 'ok' }],
+        }))
+      }).not.toThrow()
+    } finally {
+      getSpy.mockRestore()
+      unregisterTrigger?.()
+    }
+    const stale = await executeModelToolFixture(ctx, {
+      signal, callId: ToolCallId('t26-change-throws-stale'), name: 't26_change_throws', arguments: {}, agent, toolStep: step,
+    })
+    expect(stale.isError).toBe(true)
+    expect(calls).toEqual([])
+  })
+
   it('materializes a selected name registered after turn start into the next step declaration', async () => {
     const adapter = new ScriptedAdapter()
     useAdapter(adapter)
