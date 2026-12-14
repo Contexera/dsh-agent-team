@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Other**
+
+- Certified against DSH `0.3.0-rc.2` and widened `engines.dsh` and all 56 `@deepseek-ai/dsh-*` peer ranges from `>=0.3.0-rc.1 <0.3.0-rc.2` to `>=0.3.0-rc.1 <0.3.1`.
+
 ## [0.3.0] - 2026-12-13
 
 **Added**

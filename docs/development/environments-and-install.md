@@ -75,7 +75,7 @@ Profiles in the same `$DSH_HOME` share `storages/`. If a stable old version read
 
 Before opening Team on the new build, [back up `agent_team.sqlite`](../release-runbook.md#2-pre-flight) and upgrade every profile that shares it.
 
-The minimum compatible DSH version is `0.3.0-rc.1`, currently the only certified version for this build. Stop writes and back up the entire `$DSH_HOME` and any external storage before upgrading. DSH reads older sessions but ignores legacy directory changes. Select the joined Workspace again after restore. To roll back, restore the original DSH and Team versions together with the session and ledger backups.
+The minimum compatible DSH version is `0.3.0-rc.1` (certified through `0.3.0-rc.2` on this build). Stop writes and back up the entire `$DSH_HOME` and any external storage before upgrading. DSH reads older sessions but ignores legacy directory changes. Select the joined Workspace again after restore. To roll back, restore the original DSH and Team versions together with the session and ledger backups.
 
 ### Rewriting and pushing history
 

@@ -75,7 +75,7 @@ corepack pnpm dsh --profile web-dev
 
 在新构建中打开 Team 之前，先按[发布手册](../release-runbook.zh.md)备份 `agent_team.sqlite`，再升级共享该数据库的每个 profile。
 
-本 bundle 的最低兼容版本是 DSH `0.3.0-rc.1`，当前仅认证该版本。升级前停止写入，备份完整的 `$DSH_HOME` 和外置的存储目录。DSH 负责读取旧会话。旧版目录切换记录不再生效，恢复后需重新选择已加入的 Workspace。回退时同时恢复原版 DSH、Team、会话和账本备份。
+本 bundle 的最低兼容版本是 DSH `0.3.0-rc.1`（当前构建已认证至 `0.3.0-rc.2`）。升级前停止写入，备份完整的 `$DSH_HOME` 和外置的存储目录。DSH 负责读取旧会话。旧版目录切换记录不再生效，恢复后需重新选择已加入的 Workspace。回退时同时恢复原版 DSH、Team、会话和账本备份。
 
 ### 重写与推送历史
 

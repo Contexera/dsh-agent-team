@@ -187,7 +187,7 @@ Record candidate tag, symptom, affected interface, reproduction command, and nex
 
 The current certified baseline is DSH `0.3.0-rc.1`; the paragraphs below preserve the history that produced the preceding baselines.
 
-The DSH peers state exactly that certified line, `>=0.3.0-rc.1 <0.3.0-rc.2`. The same bounds apply to `engines.dsh`. Later builds require separate verification.
+The DSH peers state exactly that certified line, `>=0.3.0-rc.1 <0.3.1`. The same bounds apply to `engines.dsh`. Later builds require separate verification.
 
 The removed `@deepseek-ai/dsh-invariants` peer likewise left with the registry row it named when the invariant companion began validating on its own.
 
@@ -482,3 +482,19 @@ Certification ran on a clean copy replayed from Team `1c77205c`. Evidence: build
 A temporary profile booted the npm-installed artifacts end to end: Member creation, a simulated single-provider failure with retry recovering the model, Member restoration across restart, and returning to the ordinary surface. At certification time npm `latest` was still `0.2.2-rc.5` and `next` pointed at the candidate, so per §2.4 the new Team release goes to `next` first. Local evidence lives in the repository's `artifacts/dsh-030-rc1/acceptance/` (Git-ignored).
 
 DSH's own `latest` reached `0.3.0-rc.1` on 2026-12-14, and Agent Team `0.3.0` moved to `latest` the same day.
+
+### DSH 0.3.0-rc.2
+
+Certification of [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) (`3c8592f541`, published 2026-12-14) passed on 2026-12-14. Because `0.3.0` declared `<0.3.0-rc.2`, the candidate sat outside the declared range even though it introduced no breaking change on any surface this bundle consumes.
+
+The upper bound moves atomically across `engines.dsh` and all 56 `@deepseek-ai/dsh-*` peers from `>=0.3.0-rc.1 <0.3.0-rc.2` to `>=0.3.0-rc.1 <0.3.1`, restoring the `0.3.0` line convention while keeping the certified baseline lower bound at `0.3.0-rc.1`. No bundle source adaptation was needed.
+
+Tag `3c8592f541` carries 68 commits and 4,112 changed files against `dsh-v0.3.0-rc.1` (`bb6cdc3826`), mostly Computer Use (CUA) additions, README translations, and version bumps. Across all peered packages, `zod` stays `4.6.6` and Node stays `^24.22.3 || >=26.13.1`.
+
+Only four consumed packages carry non-version code changes: `dsh-app-boot` adds `migrateCuaBundle`, `agent-loop` relaxes deprecated `agents` config handling to a warning, `ui-session-panel` adjusts fold budgets, and `llm-deepseek` silences an unchanged-listing log. Session formats, message-source kinds, preset schemas, SQLite storage, and official Team packages have no breaking change, so §3.6 migration audit is not re-triggered.
+
+Published-bundle check (§3.6): `0.3.0-rc.2`'s `evaluatePluginCompatibility` refuses published Agent Team `0.3.0` because its `engines.dsh` ends at `<0.3.0-rc.2`; real-Chrome verification against `0.3.0-rc.2` with the old manifest confirms `app-boot` skips loading the plugin. At certification time npm `latest` still points at `0.3.0-rc.1` and `next` at `0.3.0-rc.2`, so default installs are unaffected until DSH promotes `0.3.0-rc.2` or a patch Team release ships.
+
+Evidence on an isolated worktree from `96efcce` against a clean `dsh-v0.3.0-rc.2` checkout (455 links, 742 path mappings): Typert output byte-identical, `npm run typecheck` (0 errors), `npm run build`, `npm run lint` (oxlint `1.76.0`, 0 errors, 2 warnings), `check:artifact` (661 entries, 180 runtime imports), `npm test` (248 files, 3223 passed, 1 skipped), and real-Chrome `test:browser -- --deep` (21/21 passed, 0 failed, 208 screenshots).
+
+§3.5 installed the packed candidate tarball (`>=0.3.0-rc.1 <0.3.1`) with `@deepseek-ai/dsh@0.3.0-rc.2` in an empty directory: 702 packages, 378 `@deepseek-ai/dsh*` packages all at `0.3.0-rc.2` (0 `0.3.0-rc.1`), 56/56 direct DSH peers satisfied, single Cordis `4.2.0` and React `19.3.1`, all five exported ESM entries importable, and `dsh@0.3.0-rc.2` `plugin add` + `--dump-config` composed cleanly.

@@ -248,7 +248,7 @@ Member 工具策略测试在 Member 激活前或激活后挂载真实的官方 T
 
 当前 Team bundle 的已认证基线是 DSH `0.3.0-rc.1`；以下几段保留产生前几条基线的历史。
 
-DSH peers 正好声明这条已认证线：`>=0.3.0-rc.1 <0.3.0-rc.2`。`engines.dsh` 与之相同。后续版本需要单独验证。
+DSH peers 正好声明这条已认证线：`>=0.3.0-rc.1 <0.3.1`。`engines.dsh` 与之相同。后续版本需要单独验证。
 
 被移除的 `@deepseek-ai/dsh-invariants` peer 同样随它指名的 registry row 一并删除：invariant companion 此后自持校验。
 
@@ -565,3 +565,27 @@ rc.4 上未通过的收件箱徽标旅程在这里已通过：对应的客户端
 临时 profile 用 npm 安装物实际启动：创建 Member、模拟单个提供方失败后重试选择恢复的模型、重启后成员恢复、退出回到普通会话。认证时 npm `latest` 仍是 `0.2.2-rc.5`、`next` 指向候选，按 §2.4 新版 Team 先发布到 `next`。本机证据在仓库的 `artifacts/dsh-030-rc1/acceptance/`（Git 忽略）。
 
 DSH 自己的 `latest` 在 2026-12-14 到达 `0.3.0-rc.1`，Agent Team `0.3.0` 同日切上 `latest`。
+
+### DSH 0.3.0-rc.2
+
+2026-12-14 认证通过 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)（`3c8592f541`，同日发布）。由于 `0.3.0` 声明的上界为 `<0.3.0-rc.2`，尽管候选版对本 bundle 消费的任何接口均无破坏性改动，仍落在了已声明区间之外。
+
+本轮将 `engines.dsh` 与全部 56 个 `@deepseek-ai/dsh-*` peers 的上界原子放宽：`>=0.3.0-rc.1 <0.3.0-rc.2` 移至 `>=0.3.0-rc.1 <0.3.1`，恢复 `0.3.0` 系列区间约定，同时保持已认证基线下界为 `0.3.0-rc.1`。bundle 源码无需任何适配改动。
+
+Tag `3c8592f541` 相对 `dsh-v0.3.0-rc.1`（`bb6cdc3826`）含 68 笔提交、4,112 个变更文件，主体为 Computer Use（CUA）能力、README 多语译文和版本号递增。所有 peer 包中 `zod` 维持 `4.6.6`，Node 维持 `^24.22.3 || >=26.13.1`。
+
+本 bundle 消费面内仅四个包有非版本号源码改动：`dsh-app-boot` 新增 `migrateCuaBundle`，`agent-loop` 将已废弃 `agents` 配置放宽为警告，`ui-session-panel` 调整折叠预算，`llm-deepseek` 静默未变更列表日志。
+
+Session 格式、message-source kind、preset schema、SQLite 存储与官方 Team 包均无破坏性变更，未重新触发 §3.6 历史迁移审计。
+
+已发布包可用性（§3.6）：`0.3.0-rc.2` 的 `evaluatePluginCompatibility` 因 `engines.dsh` 止于 `<0.3.0-rc.2` 而拒绝已发布的 Team `0.3.0`；旧 manifest 在 `0.3.0-rc.2` 上跑真实 Chrome 时 `app-boot` 跳过加载插件。
+
+认证时 npm `latest` 仍指向 `0.3.0-rc.1`、`next` 指向 `0.3.0-rc.2`，默认安装不受影响；是否发布补丁版由 Human 决定。
+
+隔离工作树（基于 `96efcce`）对接干净 `dsh-v0.3.0-rc.2` 检出（455 条包链接、742 条路径映射）验证通过：Typert 产物逐字节一致，`npm run typecheck` 0 错误，`npm run build` 与 `check:artifact`（661 个条目、180 条运行时导入）通过。
+
+其余自动与浏览器证据：`npm run lint`（oxlint `1.76.0`，0 错误、2 警告）、`npm test`（248 文件，3223 通过、1 跳过）、真实 Chrome `test:browser -- --deep`（21/21 通过、0 失败、208 张截图）。
+
+§3.5 空目录安装候选打包产物（`>=0.3.0-rc.1 <0.3.1`）与 `@deepseek-ai/dsh@0.3.0-rc.2`：共 702 个包，378 个 `@deepseek-ai/dsh*` 包均为 `0.3.0-rc.2`（0 个 `0.3.0-rc.1`），56/56 直接 peer 匹配。
+
+该安装中 Cordis `4.2.0` 与 React `19.3.1` 各一份，五个导出 ESM 入口均可导入，真实 `dsh@0.3.0-rc.2` 的 `plugin add` 与 `--dump-config` 组合通过。
