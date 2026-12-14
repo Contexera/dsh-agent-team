@@ -480,3 +480,5 @@ Certification ran on a clean copy replayed from Team `1c77205c`. Evidence: build
 §3.5 installed the candidate tarball in an empty directory: all 56 direct peers satisfied, all 380 DSH packages at `0.3.0-rc.1`, one copy each of Cordis `4.2.0` and React `19.3.1`, and the five entries importable. §3.6 reopened two-generation JSONL and SQLite data written by the published Team `0.2.9` under the candidate, with upgrade and rollback passing in both directions. Native and PTC modes each pass 126 permission-combination tests.
 
 A temporary profile booted the npm-installed artifacts end to end: Member creation, a simulated single-provider failure with retry recovering the model, Member restoration across restart, and returning to the ordinary surface. At certification time npm `latest` was still `0.2.2-rc.5` and `next` pointed at the candidate, so per §2.4 the new Team release goes to `next` first. Local evidence lives in the repository's `artifacts/dsh-030-rc1/acceptance/` (Git-ignored).
+
+DSH's own `latest` reached `0.3.0-rc.1` on 2026-12-14, and Agent Team `0.3.0` moved to `latest` the same day.
