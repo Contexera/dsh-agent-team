@@ -85,11 +85,11 @@ If you need to stay on an older DSH version:
 
 ### 2. Install and start the Web UI
 
-These commands install DSH `0.3.0-rc.1` and Team `0.3.0`. Use a separate environment and data directory from the source build.
+These commands install DSH `0.3.0-rc.1` and Team `0.3.1`. Use a separate environment and data directory from the source build.
 
 ```sh
 npm i -g @deepseek-ai/dsh@0.3.0-rc.1
-dsh plugin --profile web add @contexera/dsh-agent-team@0.3.0
+dsh plugin --profile web add @contexera/dsh-agent-team@0.3.1
 dsh web
 ```
 
