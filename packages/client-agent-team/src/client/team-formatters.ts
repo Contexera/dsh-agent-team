@@ -1,14 +1,29 @@
-import type { AgentTeamClientMemberStatus, AgentTeamInboxActor, AgentTeamMemberDiagnosticClass, AgentTeamMemberId, AgentTeamTask } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamClientMemberStatus, AgentTeamInboxActor, AgentTeamMemberDiagnosticClass, AgentTeamMemberId, AgentTeamTask, AgentTeamTaskResponsibility } from '@contexera/dsh-agent-team/types'
 import type { TeamKey } from './locales.ts'
 import type { TeamConversationProps } from './slots.ts'
 import type { TeamStateDotState } from './TeamStateDot.tsx'
+
+export function reviewLabel(reviewer: Pick<AgentTeamInboxActor, 'memberId' | 'name'>, t: TeamConversationProps['t'], humanMemberId?: AgentTeamMemberId): string {
+  if (reviewer.memberId === humanMemberId) return t('boardNeedsAcceptance')
+  return t('boardReviewBy', { name: reviewer.name.replace(/^@/, '') })
+}
+
+export function taskActionLabel(responsibility: AgentTeamTaskResponsibility | undefined, t: TeamConversationProps['t']): string | undefined {
+  if (!responsibility) return undefined
+  switch (responsibility.nextAction) {
+    case 'organize': return t('boardOrganize')
+    case 'execute': return t('boardExecute')
+    case 'accept': return t('boardNeedsAcceptance')
+  }
+  return responsibility.reviewRecipient ? reviewLabel(responsibility.reviewRecipient, t) : undefined
+}
 
 export function formatTaskStatus(status: AgentTeamTask['status'], t: TeamConversationProps['t']): string {
   return t(({
     todo: 'taskStatusTodo',
     in_progress: 'taskStatusInProgress',
     in_review: 'taskStatusInReview',
-    done: 'taskStatusDone',
+    done: 'taskStatusAccepted',
     closed: 'taskStatusClosed',
   } as const)[status])
 }
@@ -82,20 +97,25 @@ export function memberTag(name: string): string {
   return `@${name.replace(/^@/, '')}`
 }
 
-export function claimersLabel(owners: ReadonlyArray<{ readonly name: string }>, t: TeamConversationProps['t']): string {
-  return t('claimers', { names: owners.map(owner => memberTag(owner.name)).join(', ') })
+/** Only in review has every unreleased Claim on an open Task been delivered. */
+export function claimersLabel(owners: readonly AgentTeamInboxActor[], status: AgentTeamTask['status'] | undefined, t: TeamConversationProps['t']): string {
+  return t(status === 'in_review' ? 'deliveredBy' : 'claimers', { names: owners.map(owner => memberTag(owner.name)).join(', ') })
 }
 
-/**
- * The faces an executor group lists: the live Claim owners other than the accountable, whose face the seat beside the
- * group has already drawn. One person was otherwise drawn twice in one line — once as the owner, once as an executor —
- * which read as two roles disagreeing about who holds the Task rather than as one person doing both.
- */
-export function claimersBeyond<T extends { readonly memberId: AgentTeamMemberId }>(
-  owners: readonly T[],
-  accountable: AgentTeamMemberId | undefined,
-): readonly T[] {
-  return accountable === undefined ? owners : owners.filter(owner => owner.memberId !== accountable)
+/** Keep the accountable's face in one place and credit their delivery there. */
+export function taskClaimCredit(
+  owners: readonly AgentTeamInboxActor[],
+  status: AgentTeamTask['status'] | undefined,
+  t: TeamConversationProps['t'],
+  seated: AgentTeamMemberId | undefined,
+) {
+  const executors = seated === undefined ? owners : owners.filter(owner => owner.memberId !== seated)
+  return {
+    executors,
+    ownerDelivered: status === 'in_review' && owners.length > executors.length,
+    role: t(status === 'in_review' ? 'taskDeliveredRole' : 'taskClaimRole'),
+    label: executors.length ? claimersLabel(executors, status, t) : '',
+  }
 }
 
 /**

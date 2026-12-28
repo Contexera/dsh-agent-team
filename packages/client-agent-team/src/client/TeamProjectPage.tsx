@@ -222,7 +222,7 @@ export function TeamProjectPage({ workspaceId, projectRef, humanName, humanAvata
       <header className={css.headerRow}>
         <div className={css.headerCopy}>
           <div className={projectCss.headerIdentity}>
-            <h1>{project === undefined ? '# …' : `# ${project.name}`}</h1>
+            <h1 title={project?.name}>{project === undefined ? '# …' : `# ${project.name}`}</h1>
             {project !== undefined && project.description !== '' && <p className={projectCss.headerDescription} title={project.description}>{project.description}</p>}
           </div>
         </div>

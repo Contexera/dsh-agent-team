@@ -5,10 +5,14 @@ import { TeamStateDot } from './TeamStateDot.tsx'
 import type { TeamStateDotState } from './TeamStateDot.tsx'
 import css from './presence.module.css'
 
+export function presenceText(presence: AgentTeamClientMemberStatus['presence'], t: TeamSidebarProps['t']): string {
+  return presence === 'available' ? t('statusAvailable')
+    : presence === 'working' ? t('statusWorking')
+      : presence === 'error' ? t('statusError') : t('statusUnavailable')
+}
+
 export function presenceLabel(status: AgentTeamClientMemberStatus, t: TeamSidebarProps['t']): string {
-  const label = status.presence === 'available' ? t('statusAvailable')
-    : status.presence === 'working' ? t('statusWorking')
-      : status.presence === 'error' ? t('statusError') : t('statusUnavailable')
+  const label = presenceText(status.presence, t)
   return status.diagnostic === undefined ? label : `${label}: ${diagnosticText(status)}`
 }
 

@@ -54,7 +54,8 @@ export function warmModelCatalog(loadModels: TeamSidebarProps['loadModels']): vo
  * Shared provider/model dropdown for the create and edit forms. Mounts open with the warmed value and revalidate behind it;
  * a refused or failed read with no warmed value renders a retryable error rather than stranding the field on "loading".
  */
-export function ModelPickerField({ model, onModelChange, loadModels, disabled, t }: {
+export function ModelPickerField({ model, onModelChange, loadModels, disabled, label, t }: {
+  readonly label?: string
   readonly model: AgentTeamModelSelection | undefined
   readonly onModelChange: (choice: AgentTeamModelSelection | undefined) => void
   readonly loadModels: TeamSidebarProps['loadModels']
@@ -123,7 +124,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
 
   return <div className={createCss.modelFields}>
     <div className={createCss.field}>
-      <span>{t('memberModel')}</span>
+      <span>{label ?? t('memberModel')}</span>
       {groups === undefined && modelsError === undefined && <small className={css.editHint}>{t('modelsLoading')}</small>}
       {warning !== undefined && (
         <p className={css.editHint}>
@@ -140,7 +141,7 @@ export function ModelPickerField({ model, onModelChange, loadModels, disabled, t
         </p>
       )}
       {groups !== undefined && (groups.length > 0 || !failed) && <ModelMenu
-        label={t('memberModel')} value={triggerLabel} disabled={disabled}
+        label={label ?? t('memberModel')} value={triggerLabel} disabled={disabled}
         items={items} selectedId={selectedModelKey}
         onSelect={key => {
           const choice = byKey.get(key)

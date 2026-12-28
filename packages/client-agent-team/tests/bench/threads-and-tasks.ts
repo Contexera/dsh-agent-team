@@ -370,7 +370,7 @@ export function createThreadsAndTasksDouble(deps: {
       const message = item.message as { body: string; sequence: number }
       byTask.set(task.taskRef, {
         workspaceId: 'w1',
-        projectRef,
+        projectRef: projectRef ?? 'project:engineering',
         projectName: 'engineering',
         task,
         taskNumber: item.taskNumber ?? 1,
@@ -380,7 +380,10 @@ export function createThreadsAndTasksDouble(deps: {
         accountableOwner: { memberId: 'member:human', name: 'human' },
         lastActivitySequence: message.sequence,
         lastActivityAt: item.lastActivityAt,
-        relation: 'project-owner',
+        relation: 'accountable',
+        canAccept: !['done', 'closed'].includes(task.status),
+        ...(task.status === 'todo' ? { nextAction: 'organize' } : {}),
+        ...(task.status === 'in_review' ? { nextAction: 'accept', reviewRecipient: { memberId: 'member:human', name: 'human' } } : {}),
         needsAcceptance: task.status === 'in_review',
       })
     }

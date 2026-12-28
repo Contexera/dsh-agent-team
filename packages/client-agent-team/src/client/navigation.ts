@@ -31,7 +31,7 @@ export interface TeamNavigationSnapshot {
   /** A navigation fact, not an unread fact: selecting Inbox clears the Project/Thread faces, and a reload reopens the page. */
   inbox?: boolean
   board?: boolean
-  /** Home-level Team manager destination; persisted without the Host-resolved Session id. */
+  /** Workspace-scoped Team manager destination; persisted without the Host-resolved Session id. */
   manager?: boolean
   /** Runtime-only manager Session resolved by the Host for this opening; never persisted. */
   managerSessionId?: SessionId
@@ -121,10 +121,10 @@ export interface TeamNavigationActions {
   closeDiscussion: () => void
   selectInbox: () => void
   selectBoard: () => void
-  /** Open the manager destination; the Host resolves its current Session asynchronously. */
-  selectManager: (returnToSessionId?: SessionId) => void
+  /** Open the active Workspace's manager destination; the Host resolves its current Session asynchronously. */
+  selectManager: (returnToSessionId?: SessionId, workspaceId?: WorkspaceId) => void
   /** Publish only the Host-resolved runtime id for the active manager destination. */
-  resolveManagerSession: (sessionId: SessionId, returnToSessionId?: SessionId) => void
+  resolveManagerSession: (sessionId: SessionId, returnToSessionId?: SessionId, workspaceId?: WorkspaceId) => void
   exitManagerSession: () => void
   backToWorkspace: () => void
   /**
@@ -189,7 +189,14 @@ export class TeamNavigation {
         releasePanel()
         this.setMode('conversation')
       },
-      selectWorkspace: workspaceId => { this.clearSessionOverlay(); this.setWorkspace(workspaceId) },
+      selectWorkspace: workspaceId => {
+        if (this.snapshot.manager === true && this.snapshot.workspaceId !== workspaceId) {
+          this.switchManagerWorkspace(workspaceId)
+          return
+        }
+        this.clearSessionOverlay()
+        this.setWorkspace(workspaceId)
+      },
       selectProject: projectRef => { this.clearSessionOverlay(); this.setProject(projectRef) },
       selectThread: (threadRef, projectRef, taskRef, taskNumber, options) => { this.clearSessionOverlay(); this.setThread(threadRef, projectRef, taskRef, taskNumber, options) },
       selectDiscussion: (threadRef, projectRef, options) => { this.clearSessionOverlay(); this.setDiscussion(threadRef, projectRef, options) },
@@ -219,8 +226,8 @@ export class TeamNavigation {
       },
       enterMemberSession: (sessionId, returnToSessionId) => { this.setMemberSession(sessionId, returnToSessionId) },
       exitMemberSession: () => { this.clearSessionOverlay() },
-      selectManager: returnToSessionId => { this.setManager(returnToSessionId) },
-      resolveManagerSession: (sessionId, returnToSessionId) => { this.resolveManagerSession(sessionId, returnToSessionId) },
+      selectManager: (returnToSessionId, workspaceId) => { this.setManager(returnToSessionId, workspaceId) },
+      resolveManagerSession: (sessionId, returnToSessionId, workspaceId) => { this.resolveManagerSession(sessionId, returnToSessionId, workspaceId) },
       exitManagerSession: () => { this.clearSessionOverlay() },
     }
   }
@@ -250,8 +257,9 @@ export class TeamNavigation {
     this.commit()
   }
 
-  private setManager(returnToSessionId?: SessionId): void {
-    if (this.snapshot.manager === true) return
+  private setManager(returnToSessionId?: SessionId, workspaceId?: WorkspaceId): void {
+    const targetWorkspace = workspaceId ?? this.snapshot.workspaceId
+    if (this.snapshot.manager === true && this.snapshot.workspaceId === targetWorkspace) return
     const {
       memberSessionId: _memberSessionId, managerSessionId: _managerSessionId,
       ...base
@@ -260,17 +268,39 @@ export class TeamNavigation {
       ...base,
       mode: 'team',
       manager: true,
+      ...(targetWorkspace === undefined ? {} : { workspaceId: targetWorkspace }),
       ...(returnToSessionId === undefined ? {} : { returnToSessionId }),
     }
     this.commit()
   }
 
-  private resolveManagerSession(sessionId: SessionId, returnToSessionId?: SessionId): void {
+  /** Switching Workspaces while viewing Team manager immediately re-aims the gate at the new Workspace's manager Session. */
+  private switchManagerWorkspace(workspaceId: WorkspaceId): void {
+    const {
+      projectRef: _projectRef, taskRef: _taskRef, threadRef: _threadRef, taskNumber: _taskNumber,
+      discussionRef: _discussionRef, discussionAnchor: _discussionAnchor, inbox: _inbox, board: _board,
+      memberSessionId: _memberSessionId, managerSessionId: _managerSessionId,
+      ...base
+    } = this.snapshot
+    this.snapshot = {
+      ...base,
+      mode: 'team',
+      manager: true,
+      workspaceId,
+    }
+    this.commit()
+  }
+
+  private resolveManagerSession(sessionId: SessionId, returnToSessionId?: SessionId, workspaceId?: WorkspaceId): void {
     if (this.snapshot.manager !== true) return
-    if (this.snapshot.managerSessionId === sessionId && (returnToSessionId === undefined || this.snapshot.returnToSessionId === returnToSessionId)) return
+    const nextWorkspace = workspaceId ?? this.snapshot.workspaceId
+    if (this.snapshot.managerSessionId === sessionId
+      && this.snapshot.workspaceId === nextWorkspace
+      && (returnToSessionId === undefined || this.snapshot.returnToSessionId === returnToSessionId)) return
     this.snapshot = {
       ...this.snapshot,
       managerSessionId: sessionId,
+      ...(nextWorkspace === undefined ? {} : { workspaceId: nextWorkspace }),
       ...(returnToSessionId === undefined ? {} : { returnToSessionId }),
     }
     this.commit()
@@ -289,7 +319,8 @@ export class TeamNavigation {
   }
 
   private setWorkspace(workspaceId: WorkspaceId): void {
-    if (this.snapshot.workspaceId === workspaceId && this.snapshot.inbox !== true && this.snapshot.board !== true && this.snapshot.discussionRef === undefined) return
+    if (this.snapshot.workspaceId === workspaceId && this.snapshot.projectRef === undefined && this.snapshot.threadRef === undefined && this.snapshot.discussionRef === undefined
+      && this.snapshot.inbox !== true && this.snapshot.board !== true) return
     const { projectRef: _projectRef, taskRef: _taskRef, threadRef: _threadRef, taskNumber: _taskNumber, discussionRef: _discussionRef, discussionAnchor: _discussionAnchor, inbox: _inbox, board: _board, ...base } = this.snapshot
     this.snapshot = { ...base, workspaceId }
     this.commit()

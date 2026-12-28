@@ -95,7 +95,7 @@ describe('Team Main stream', () => {
     expect(b.view.getByText('human 指定 @builder 为项目负责人')).toBeTruthy()
     const discussion = b.view.getByRole('button', { name: '打开讨论：登录页改版 · 6 条回复 · 2 人' })
     // The card states who holds the Task between its status and its executors, and the accessible name says the same.
-    const task = b.view.getByRole('button', { name: '打开 Task #12：实现 API 网关 · 待验收 · 你负责 · 由 @builder 认领 · 2 条回复 · 未读' })
+    const task = b.view.getByRole('button', { name: '打开 Task #12：实现 API 网关 · 待验收 · 你负责 · @builder 已交付 · 2 条回复 · 未读' })
     expect(discussion.getAttribute('data-main-card')).toBe('discussion')
     expect(task.getAttribute('data-main-card')).toBe('task')
 
@@ -332,6 +332,106 @@ describe('Team Main stream', () => {
     expect(b.view.getByRole('button', { name: '讨论/任务' }).getAttribute('aria-pressed')).toBe('false')
   })
 
+  it('recovers an older source by its exact sequence without advancing the Main stream read cursor', async () => {
+    const b = await openProject({ seedTaskStatus: 'todo', seededMessages: [{ body: '按原话修改', occurredAt: agentMessage.occurredAt }],
+      mainStreamEntries: [seedEntries[0]!, ...Array.from({ length: 30 }, (_, index) => ({
+        ...seedEntries[0]!, sequence: index + 2, message: { ...agentMessage, messageRef: 'message:later-' + index, body: 'later', sequence: index + 2 },
+      }))] })
+    const read = b.readThread.getMockImplementation()!
+    b.readThread.mockImplementation(async request => {
+      const result = await read(request)
+      return !result.ok ? result : { ...result, value: { ...result.value,
+        sources: [{ kind: 'message', ref: agentMessage.messageRef, sequence: 1, preview: '配色' }] } }
+    })
+    fireEvent.click(b.view.getByRole('tab', { name: '看板' }))
+    fireEvent.click(await b.view.findByRole('button', { name: /^打开 Task #1/ }))
+    const button = await b.view.findByRole('button', { name: '查看来源（1）' })
+    const markCount = b.readMainStream.mock.calls.length
+    fireEvent.click(button)
+    const dialog = await b.view.findByRole('dialog', { name: '任务来源' })
+    expect(await within(dialog).findByText(agentMessage.body)).toBeTruthy()
+    expect(b.mainStreamHistory).toHaveBeenCalledWith(expect.objectContaining({ projectRef: 'project:engineering', beforeSequence: 2, limit: 1 }))
+    const history = b.mainStreamHistory.getMockImplementation()!
+    b.mainStreamHistory.mockImplementation(async request => {
+      const result = await history(request)
+      const taskCards = [{ sequence: 4, card: seedEntries[3]!.card }]
+      return { ...result, value: { ...result.value, entries: result.value.entries.map(entry => ({ ...entry, taskCards })) } }
+    })
+    b.publishProjectUpdate()
+    expect(await within(dialog).findByRole('button', { name: /#12：实现 API 网关/ })).toBeTruthy()
+    expect(b.readMainStream).toHaveBeenCalledTimes(markCount)
+    await b.runtime.dispose()
+  })
+
+  it('starts a linked Task from a Main message without quoting or notifying its author', async () => {
+    const b = await openProject()
+    typeDraft(b, '整理组件库')
+    fireEvent.click(await b.view.findByRole('button', { name: '从这条消息创建关联任务' }))
+    expect(b.view.getByRole('textbox', { name: '消息内容' })).toBe(document.activeElement)
+    expect(b.view.container.querySelector('[data-task-source-banner]')?.textContent).toContain(agentMessage.body)
+    expect(b.view.container.querySelector('[data-reply-banner]')).toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(b.startThread).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'task', body: '整理组件库', sourceMainRefs: [agentMessage.messageRef],
+    })))
+    expect(b.postMainMessage).not.toHaveBeenCalled()
+    expect(b.startThread.mock.calls[0]![0]).not.toHaveProperty('replyToMessageRef')
+    await b.runtime.dispose()
+  })
+
+  it('links the published event, keeps external text out of the draft and clears the link on a mode switch', async () => {
+    const occurredAt = agentMessage.occurredAt
+    const b = await openProject({ mainStreamEntries: [{
+      kind: 'subscription-event', sequence: 7, occurredAt, event: { eventRef: 'event:7', subscriptionName: 'CI',
+        event: { id: 'external:6', title: 'Build failed @builder' }, occurredAt, sequence: 7 },
+    }] })
+    const link = await b.view.findByRole('button', { name: '从这条事件创建关联任务' })
+    fireEvent.click(link)
+    const draft = b.view.getByRole('textbox', { name: '消息内容' }) as HTMLTextAreaElement
+    expect(draft.value).toBe('')
+    fireEvent.click(b.view.getByRole('checkbox', { name: '作为任务' }))
+    expect(b.view.container.querySelector('[data-task-source-banner]')).toBeNull()
+    fireEvent.click(link)
+    typeDraft(b, '查失败原因')
+    fireEvent.click(b.view.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(b.startThread).toHaveBeenCalledWith(expect.objectContaining({ kind: 'task', sourceMainRefs: ['event:7'] })))
+    await b.runtime.dispose()
+  })
+
+  it('shows a burst of linked Tasks once while keeping later or unread cards in the timeline', async () => {
+    const card = seedEntries[3]!.card as { task: object }
+    const rows = [2, 3, 4, 5].map(n => ({ ...seedEntries[3]!, sequence: n, unread: n === 4,
+      occurredAt: n === 5 ? '2026-10-20T08:25:00.000Z' : '2026-10-20T08:00:10.000Z',
+      card: { ...card, task: { ...card.task, taskNumber: n, taskRef: 'task:' + n } },
+    }))
+    const b = await openProject({ mainStreamEntries: [{ ...seedEntries[0]!, taskCards: rows }, ...rows] })
+    const links = await b.view.findByRole('group', { name: '关联任务 4' })
+    expect(within(links).getAllByRole('button')).toHaveLength(4)
+    expect(b.view.getAllByRole('button', { name: /打开 Task #2：/ })).toHaveLength(1)
+    expect(b.view.getAllByRole('button', { name: /打开 Task #3：/ })).toHaveLength(1)
+    expect(b.view.getAllByRole('button', { name: /打开 Task #4：/ })).toHaveLength(2)
+    expect(b.view.getAllByRole('button', { name: /打开 Task #5：/ })).toHaveLength(2)
+    expect(within(links).getByRole('button', { name: /打开 Task #2：/ }).textContent).toContain('你负责')
+    await b.runtime.dispose()
+  })
+
+  it('shows accepted and unaccepted work separately and opens the Task awaiting review from the original post', async () => {
+    const base = seedEntries[3]!.card as { task: object }
+    const card = (n: number, status: string, resolution: string) => ({ sequence: n, card: { ...base, threadRef: 'thread:' + n,
+      task: { ...base.task, taskNumber: n, taskRef: 'task:' + n, status, resolution,
+        ...(status === 'in_review' ? { reviewRecipient: n === 5 ? { memberId: 'member:human', name: 'human' } : { memberId: 'member:builder', name: 'builder' } } : {}) } } })
+    const b = await openProject({ mainStreamEntries: [{ ...seedEntries[0]!, taskCards: [
+      card(2, 'done', 'accepted'), card(3, 'closed', 'closed'), card(4, 'in_review', 'open'), card(5, 'in_review', 'open'),
+    ] }] })
+    const group = await b.view.findByRole('group', { name: '关联任务 4' })
+    expect(group.textContent).toContain('已验收')
+    expect(group.textContent).toContain('已关闭，未验收')
+    expect(within(group).getByRole('button', { name: /#5.*待你验收/ })).toBeTruthy()
+    fireEvent.click(within(group).getByRole('button', { name: /#4.*实现 API 网关.*待 @builder 验收/ }))
+    await waitFor(() => expect(b.readThread).toHaveBeenCalledWith(expect.objectContaining({ taskRef: 'task:4', threadRef: 'thread:4' })))
+    await b.runtime.dispose()
+  })
+
   it('starts a Task when 作为任务 is checked and moves to the board', async () => {
     const b = await openProject()
     await b.view.findByText('配色要不要跟设置页统一？')
@@ -340,7 +440,12 @@ describe('Team Main stream', () => {
     typeDraft(b, '整理组件库')
     fireEvent.click(b.view.getByRole('button', { name: '发送' }))
     await waitFor(() => { expect(b.startThread).toHaveBeenCalledWith(expect.objectContaining({ kind: 'task', body: '整理组件库' })) })
+    expect(b.startThread.mock.calls[0]![0]).not.toHaveProperty('sourceMainRefs')
     await waitFor(() => { expect(b.view.getByRole('tab', { name: '看板' }).getAttribute('aria-selected')).toBe('true') })
+    fireEvent.click(b.view.getByRole('tab', { name: '主对话' }))
+    const card = await b.view.findByRole('button', { name: /^打开 Task #\d+：整理组件库/ })
+    expect(card.getAttribute('data-main-card')).toBe('task')
+    expect(card.closest('[data-linked-tasks]')).toBeNull()
   })
 
   it('keeps the selected tab when a Task start settles after leaving the Main stream', async () => {

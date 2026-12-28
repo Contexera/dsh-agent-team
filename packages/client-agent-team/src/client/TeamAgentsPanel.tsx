@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AgentTeamAddMemberRequest,
   AgentTeamClientMemberStatus,
+  AgentTeamMemberCapabilities,
   AgentTeamModelSelection,
 } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { Button, IconArchiveOutlineRegular, IconEditOutlineRegular, IconPlayOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Modal, SegmentedControl, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamSidebarProps } from './slots.ts'
+import type { TeamWorkspaceChoice } from './TeamWorkspaceSelector.tsx'
 import { TeamMemberIdentity } from './TeamMemberRow.tsx'
 import { SortableRow, useSidebarRowDrag } from './sidebar-drag.tsx'
 import { moveSidebarItem, useSidebarOrder } from './sidebar-order.ts'
@@ -15,14 +17,17 @@ import { mintRequestId } from './requests.ts'
 import { diagnosticText, restartOffered } from './TeamPresenceDot.tsx'
 import { TeamRowMenu } from './TeamRowMenu.tsx'
 import { TeamSidebarSection } from './TeamSidebarSection.tsx'
+import { TeamMemberImpactNotice } from './TeamMemberImpactNotice.tsx'
 import { AgentEditorDialog } from './TeamMemberEditor.tsx'
 import { ModelPickerField, sameModel, warmModelCatalog } from './MemberModelPicker.tsx'
-import { TeamAgentImport } from './TeamAgentImport.tsx'
+import { formatMemberWorkspaces, TeamAgentImport } from './TeamAgentImport.tsx'
 import { TeamEditorDialog, TeamEditorFields } from './TeamEditorDialog.tsx'
 import createCss from './create.module.css'
 import css from './sidebar.module.css'
 
-interface TeamAgentsPanelProps {  readonly workspaceId: WorkspaceId
+interface TeamAgentsPanelProps {
+  readonly workspaceId: WorkspaceId
+  readonly workspaces: readonly TeamWorkspaceChoice[]
   readonly loadMembers: TeamSidebarProps['loadMembers']
   readonly subscribeChanges: TeamSidebarProps['subscribeChanges']
   readonly addMember: TeamSidebarProps['addMember']
@@ -31,6 +36,7 @@ interface TeamAgentsPanelProps {  readonly workspaceId: WorkspaceId
   readonly recycleMember: TeamSidebarProps['recycleMember']
   readonly archiveMember: TeamSidebarProps['archiveMember']
   readonly joinWorkspace: TeamSidebarProps['joinWorkspace']
+  readonly loadMemberImpact: TeamSidebarProps['loadMemberImpact']
   readonly leaveWorkspace: TeamSidebarProps['leaveWorkspace']
   readonly loadModels: TeamSidebarProps['loadModels']
   /** Member detail's reminder surface: read the Member's own reminders, withdraw one on its behalf. */
@@ -96,7 +102,7 @@ function useMemberSessionFollow(
   }, [])
 }
 
-export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, addMember, updateMember, recoverMember, recycleMember, archiveMember, joinWorkspace, leaveWorkspace, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, memberSessionId, openMemberSession, onCreatingChange, t }: TeamAgentsPanelProps) {
+export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscribeChanges, addMember, updateMember, recoverMember, recycleMember, archiveMember, joinWorkspace, leaveWorkspace, loadMemberImpact, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, memberSessionId, openMemberSession, onCreatingChange, t }: TeamAgentsPanelProps) {
   const [members, setMembers] = useState<readonly AgentTeamClientMemberStatus[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
@@ -106,9 +112,12 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
   const [handle, setHandle] = useState('')
   const [description, setDescription] = useState('')
   const [model, setModel] = useState<AgentTeamModelSelection | undefined>(undefined)
+  const [capabilities, setCapabilities] = useState<AgentTeamMemberCapabilities | undefined>(undefined)
+  const [copiedFrom, setCopiedFrom] = useState<{ readonly handle: string; readonly workspace: string; readonly conflict: boolean }>()
   const [creating, setCreating] = useState(false)
   const [retryRequest, setRetryRequest] = useState<AgentTeamAddMemberRequest>()
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const existingHandles = useMemo(() => new Set(members.map(status => status.member.handle.replace(/^@/, '').normalize('NFKC').trim().toLowerCase())), [members])
   const agentRefs = useMemo(() => members.map(status => status.member.memberId), [members])
   const orderedAgentRefs = useSidebarOrder(workspaceId, 'agents', agentRefs)
   const orderedMembers = useMemo(() => {
@@ -191,6 +200,13 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
 
   const closeForm = () => {
     if (creating) return
+    if (retryRequest === undefined && copiedFrom !== undefined) {
+      setHandle('')
+      setDescription('')
+      setModel(undefined)
+      setCapabilities(undefined)
+      setCopiedFrom(undefined)
+    }
     setFormOpen(false)
     queueMicrotask(() => { triggerRef.current?.focus() })
   }
@@ -212,6 +228,8 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
         setHandle('')
         setDescription('')
         setModel(undefined)
+        setCapabilities(undefined)
+        setCopiedFrom(undefined)
         setFormOpen(false)
         if (result.value.status.presence === 'unavailable') {
           setError(diagnosticText(result.value.status) || t('statusUnavailable'))
@@ -240,6 +258,7 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
     const sameRequest = retryRequest !== undefined && retryRequest.workspaceId === workspaceId
       && retryRequest.handle === normalizedHandle && retryRequest.description === normalizedDescription
       && sameModel(retryRequest.model, model)
+      && JSON.stringify(retryRequest.capabilities) === JSON.stringify(capabilities)
       && retryRequest.projectRefs.length === 0
     void provision(sameRequest ? retryRequest : {
       requestId: mintRequestId(),
@@ -250,6 +269,24 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
       // No initial Projects: the Member joins later from the Project side, reachable through its DM view meanwhile.
       projectRefs: [],
       model,
+      ...(capabilities === undefined ? {} : { capabilities }),
+    })
+  }
+
+  const copySetupFrom = (source: AgentTeamClientMemberStatus): void => {
+    const sourceHandle = source.member.handle.replace(/^@/, '')
+    const conflict = existingHandles.has(sourceHandle.normalize('NFKC').trim().toLowerCase())
+    const sourceWorkspace = workspaces.find(item => item.workspaceId === source.member.workspaceId)?.title ?? source.member.workspaceId
+    setHandle(conflict ? '' : sourceHandle)
+    setDescription(source.member.description)
+    setModel(source.member.model)
+    setCapabilities(source.member.capabilities)
+    setCopiedFrom({ handle: sourceHandle, workspace: sourceWorkspace, conflict })
+    setRetryRequest(undefined)
+    setError(undefined)
+    setImporting(false)
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>('#team-agent-create-form input')?.focus()
     })
   }
 
@@ -279,6 +316,17 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
         />
         <div role="tabpanel" id="team-agent-mode-create-panel" aria-labelledby="team-agent-mode-create" hidden={importing}>
           <form id="team-agent-create-form" className={createCss.form} onSubmit={submit}>
+            {copiedFrom !== undefined && (
+              <div className={createCss.copiedBanner} role="status">
+                <p className={createCss.notice}>{t(copiedFrom.conflict ? 'copiedAgentBannerConflict' : 'copiedAgentBanner', { name: copiedFrom.handle, workspace: copiedFrom.workspace })}</p>
+                {capabilities !== undefined && (
+                  <div className={createCss.copiedMeta}>
+                    <span className={createCss.state}>{t('copiedAgentCapabilitiesNote')}</span>
+                    <button type="button" className={css.textButton} disabled={creating} onClick={() => { setCapabilities(undefined); setRetryRequest(undefined) }}>{t('copiedAgentClearCapabilities')}</button>
+                  </div>
+                )}
+              </div>
+            )}
             <TeamEditorFields kind="agent" name={handle} description={description} disabled={creating} t={t}
               onNameChange={value => { setHandle(value); setRetryRequest(undefined) }}
               onDescriptionChange={value => { setDescription(value); setRetryRequest(undefined) }} />
@@ -286,7 +334,7 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
           </form>
         </div>
         <div role="tabpanel" id="team-agent-mode-import-panel" aria-labelledby="team-agent-mode-import" hidden={!importing}>
-          {importing && <TeamAgentImport workspaceId={workspaceId} loadMembers={loadMembers} joinWorkspace={joinWorkspace} onPending={setCreating} onJoined={async () => { await refresh(); setFormOpen(false); queueMicrotask(() => { triggerRef.current?.focus() }) }} t={t} />}
+          {importing && <TeamAgentImport workspaceId={workspaceId} workspaces={workspaces} existingHandles={existingHandles} loadMembers={loadMembers} joinWorkspace={joinWorkspace} onCopySetup={copySetupFrom} onPending={setCreating} onJoined={async () => { await refresh(); setFormOpen(false); queueMicrotask(() => { triggerRef.current?.focus() }) }} t={t} />}
         </div>
       </TeamEditorDialog>
       <TeamSidebarSection
@@ -306,7 +354,7 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
         <div className={css.agentList}>
           {orderedMembers.map(status => (
             <SortableRow key={status.member.memberId} drag={drag} orderKey={status.member.memberId}>
-              <AgentRow workspaceId={workspaceId} leaveWorkspace={leaveWorkspace} status={status} {...(memberSessionId === undefined ? {} : { current: status.member.sessionId === memberSessionId })} updateMember={updateMember} recoverMember={recoverMember} recycleMember={recycleMember} archiveMember={archiveMember} loadModels={loadModels} loadMemberReminders={loadMemberReminders} cancelMemberReminder={cancelMemberReminder} loadWorkerRuns={loadWorkerRuns} stopWorker={stopWorker} inspectWorker={inspectWorker} openMemberSession={openMemberSession} onUpdated={refresh} onEditCommitted={refreshAfterCommit} t={t} />
+              <AgentRow workspaceId={workspaceId} workspaces={workspaces} loadMembers={loadMembers} joinWorkspace={joinWorkspace} leaveWorkspace={leaveWorkspace} loadMemberImpact={loadMemberImpact} status={status} {...(memberSessionId === undefined ? {} : { current: status.member.sessionId === memberSessionId })} updateMember={updateMember} recoverMember={recoverMember} recycleMember={recycleMember} archiveMember={archiveMember} loadModels={loadModels} loadMemberReminders={loadMemberReminders} cancelMemberReminder={cancelMemberReminder} loadWorkerRuns={loadWorkerRuns} stopWorker={stopWorker} inspectWorker={inspectWorker} openMemberSession={openMemberSession} onUpdated={refresh} onEditCommitted={refreshAfterCommit} t={t} />
             </SortableRow>
           ))}
         </div>
@@ -324,8 +372,12 @@ export function TeamAgentsPanel({ workspaceId, loadMembers, subscribeChanges, ad
   )
 }
 
-function AgentRow({ workspaceId, leaveWorkspace, status, current, updateMember, recoverMember, recycleMember, archiveMember, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, openMemberSession, onUpdated, onEditCommitted, t }: {
+function AgentRow({ workspaceId, workspaces, loadMembers, joinWorkspace, leaveWorkspace, loadMemberImpact, status, current, updateMember, recoverMember, recycleMember, archiveMember, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, openMemberSession, onUpdated, onEditCommitted, t }: {
   readonly workspaceId: WorkspaceId
+  readonly workspaces: readonly TeamWorkspaceChoice[]
+  readonly loadMembers: TeamSidebarProps['loadMembers']
+  readonly joinWorkspace: TeamSidebarProps['joinWorkspace']
+  readonly loadMemberImpact: TeamSidebarProps['loadMemberImpact']
   readonly leaveWorkspace: TeamSidebarProps['leaveWorkspace']
   readonly status: AgentTeamClientMemberStatus
   /** This Member's Session is the one embedded in the conversation seat. */
@@ -409,6 +461,15 @@ function AgentRow({ workspaceId, leaveWorkspace, status, current, updateMember, 
         }}>
           <TeamMemberIdentity status={status} name={status.member.handle.replace(/^@/, '')} className={css.agentCopy} t={t} />
         </button>
+        {status.workspaceIds.length > 1 && (
+          <span
+            className={css.sharedWorkspaceChip}
+            data-team-shared-workspaces
+            title={formatMemberWorkspaces(status, workspaces, t)}
+          >
+            {t('agentSharedWorkspacesBadge', { count: status.workspaceIds.length })}
+          </span>
+        )}
         <span className={css.rowMenu}>
           <TeamRowMenu
             label={t('actionsAgent', { name: status.member.handle })}
@@ -446,12 +507,19 @@ function AgentRow({ workspaceId, leaveWorkspace, status, current, updateMember, 
         >
           <p className={createCss.error}>{t(withdrawing ? 'withdrawAgentNotice' : 'archiveAgentNotice', { name: status.member.handle })}</p>
           {!withdrawing && status.workspaceIds.length > 1 && <p>{t('archiveOtherWorkspaces', { count: status.workspaceIds.length - 1 })}</p>}
+          <TeamMemberImpactNotice memberId={status.member.memberId} loadMemberImpact={loadMemberImpact}
+            workspaces={workspaces} workspaceId={withdrawing ? workspaceId : undefined} t={t} />
           {rowAlert !== undefined && <p className={createCss.error} role="alert">{rowAlert}</p>}
         </Modal>
       )}
       {editing && (
         <AgentEditorDialog
           status={status}
+          workspaces={workspaces}
+          loadMembers={loadMembers}
+          joinWorkspace={joinWorkspace}
+          leaveWorkspace={leaveWorkspace}
+          loadMemberImpact={loadMemberImpact}
           updateMember={updateMember}
           recycleMember={recycleMember}
           loadModels={loadModels}

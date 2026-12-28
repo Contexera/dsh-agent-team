@@ -130,15 +130,28 @@ export async function createClientBench(options?: ClientTestBenchOptions) {
       wakeAll: inboxAndStream.wakeAll,
     })
     const settingsAndSubscriptions = createSettingsAndSubscriptionsDouble(options)
-    let currentManagerSessionId = 'manager-session'
-    const managerSession = vi.fn(async () => ({ ok: true as const, value: { status: 'ready' as const, sessionId: currentManagerSessionId, workspaceId: 'w1' } }))
-    const newManagerSession = vi.fn(async ({ expectedSessionId }: { expectedSessionId: string }) => {
-      if (expectedSessionId === currentManagerSessionId) currentManagerSessionId = 'manager-session-2'
-      return { ok: true as const, value: { status: 'ready' as const, sessionId: currentManagerSessionId, workspaceId: 'w1' } }
+    const currentManagerByWorkspace = new Map<string, string>([
+      ['w1', 'manager-session'],
+      ['w2', 'manager-session-w2'],
+    ])
+    const managerSession = vi.fn(async (request?: { workspaceId?: string }) => {
+      const workspaceId = request?.workspaceId ?? 'w1'
+      const sessionId = currentManagerByWorkspace.get(workspaceId) ?? 'manager-session'
+      return { ok: true as const, value: { status: 'ready' as const, sessionId, workspaceId } }
+    })
+    const newManagerSession = vi.fn(async ({ expectedSessionId, workspaceId }: { expectedSessionId: string; workspaceId?: string }) => {
+      const targetWorkspace = workspaceId
+        ?? [...currentManagerByWorkspace.entries()].find(([, id]) => id === expectedSessionId)?.[0]
+        ?? 'w1'
+      const current = currentManagerByWorkspace.get(targetWorkspace) ?? 'manager-session'
+      if (expectedSessionId === current) {
+        currentManagerByWorkspace.set(targetWorkspace, targetWorkspace === 'w2' ? 'manager-session-w2-2' : 'manager-session-2')
+      }
+      return { ok: true as const, value: { status: 'ready' as const, sessionId: currentManagerByWorkspace.get(targetWorkspace)!, workspaceId: targetWorkspace } }
     })
     const sessionOwnership = vi.fn(async ({ sessionIds }: { sessionIds: readonly string[] }) => ({
       ok: true as const,
-      value: sessionIds.filter(id => id === currentManagerSessionId || id === 'manager-session' || id === 'manager-session-2')
+      value: sessionIds.filter(id => id === 'manager-session' || id === 'manager-session-2' || id === 'manager-session-w2' || id === 'manager-session-w2-2')
         .map(id => ({ sessionId: id, kind: 'manager' as const })),
     }))
 
@@ -151,6 +164,7 @@ export async function createClientBench(options?: ClientTestBenchOptions) {
       agentTeam: {
         members: projectsAndMembers.members,
         joinWorkspace: projectsAndMembers.joinWorkspace,
+        memberImpact: projectsAndMembers.memberImpact,
         leaveWorkspace: projectsAndMembers.leaveWorkspace,
         addMember: projectsAndMembers.addMember,
         toolCatalog: settingsAndSubscriptions.toolCatalog,

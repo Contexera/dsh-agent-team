@@ -90,7 +90,7 @@ export function useThreadWritePhase({
     const generation = activeGenerationRef.current
     if (generation === undefined) return
     setProjection(current => current === undefined ? current
-      : { ...current, task: committed.task, thread: committed.thread, ...(committed.claims === undefined ? {} : { claims: committed.claims }) })
+      : { ...current, responsibility: undefined, task: committed.task, thread: committed.thread, ...(committed.claims === undefined ? {} : { claims: committed.claims }) })
     setCurrentFacts(current => mergeFacts(current, [{ kind: 'activity', sequence: committed.activity.sequence, activity: committed.activity, occurredAt: committed.receipt.occurredAt }]))
     await readCurrent(true)
     if (isCurrentOpen(generation)) await options.afterWrite?.()

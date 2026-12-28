@@ -2,7 +2,7 @@ import type { AgentTeamMemberId, AgentTeamTaskBoardItem } from '@contexera/dsh-a
 import type { TeamConversationProps } from './slots.ts'
 import { namedAvatarOwners, TeamAvatarStack, type TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { TeamOwnerSeat } from './TeamOwnerSeat.tsx'
-import { claimersBeyond, claimersLabel } from './team-formatters.ts'
+import { taskClaimCredit } from './team-formatters.ts'
 import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
 import css from './project.module.css'
 
@@ -23,14 +23,14 @@ export function BoardCardFoot({ item, human, humanMemberId, t }: {
   const task = item.task
   const resolved = task.status === 'done' || task.status === 'closed'
   const claimers = namedAvatarOwners(item.liveClaimOwners, human)
-  const executors = claimersBeyond(claimers, task.accountable)
+  const credit = taskClaimCredit(claimers, task.status, t, task.accountable)
   return <span className={css.boardCardFoot}>
-    <TeamOwnerSeat owner={item.accountableOwner} human={human} humanMemberId={humanMemberId} t={t} />
+    <TeamOwnerSeat owner={item.accountableOwner} delivered={credit.ownerDelivered} human={human} humanMemberId={humanMemberId} t={t} />
     {!resolved && (claimers.length === 0
       ? <span className={css.boardCardAwaiting}>{t('taskAwaitingClaim')}</span>
-      : executors.length > 0 && <span className={css.boardCardExecutor}>
-        <TeamAvatarStack owners={executors} label={claimersLabel(executors, t)} human={human} />
-        <span className={css.boardCardRole}>{t('taskClaimRole')}</span>
+      : credit.executors.length > 0 && <span className={css.boardCardExecutor}>
+        <TeamAvatarStack owners={credit.executors} label={credit.label} human={human} />
+        <span className={css.boardCardRole}>{credit.role}</span>
       </span>)}
     <time dateTime={item.lastActivityAt} title={formatAbsoluteTime(item.lastActivityAt)}>{formatInboxTime(item.lastActivityAt, t)}</time>
   </span>

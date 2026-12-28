@@ -10,14 +10,20 @@
 /* One line always: the band's height must not depend on the description; the full text stays on the element's `title`. */
 .headerIdentity .headerDescription {
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   margin: 0;
 }
 
 /* A `#` name is one unbreakable token, so the description gives up width first. */
-.headerIdentity h1 { flex: none; }
+.headerIdentity h1 {
+  flex: none;
+  max-width: 100%;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Shares the header's flush-left edge: the strip and title are one band. */
 .tabs {
@@ -77,6 +83,15 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px clamp(18px, 3vw, 36px) 24px;
+}
+
+.boardFilters {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 auto 12px;
+  max-width: 1240px;
 }
 
 .boardColumns {
@@ -158,6 +173,7 @@
 
 .boardCardNum {
   align-items: center;
+  flex-wrap: wrap;
   color: var(--dsw-alias-label-caption);
   display: flex;
   font-size: 11px;
@@ -195,6 +211,11 @@
    moves the whole "who claimed it" reading to a second line instead of splitting the word from its faces. */
 .boardCardExecutor { align-items: center; display: inline-flex; flex: none; gap: 4px; }
 .boardCardRole { color: var(--dsw-alias-label-caption); }
+.boardReviewBy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+}
 .boardAcceptBadge {
   flex: none;
   margin-left: 6px;

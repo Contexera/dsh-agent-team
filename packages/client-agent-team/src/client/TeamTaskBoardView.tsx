@@ -2,12 +2,12 @@ import type { ReactNode, Ref } from 'react'
 import type { AgentTeamMemberId, AgentTeamTaskBoard, AgentTeamTaskBoardItem, AgentTeamThreadRef } from '@contexera/dsh-agent-team/types'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamConversationProps } from './slots.ts'
-import type { TeamAvatarHuman } from './TeamAvatarStack.tsx'
+import { namedAvatarOwners, type TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { BoardCardFoot } from './BoardCardFoot.tsx'
 import { TeamCountBadge } from './TeamCountBadge.tsx'
 import { TeamStateDot } from './TeamStateDot.tsx'
 import { plainGist } from './text-gist.ts'
-import { taskStatusDot } from './team-formatters.ts'
+import { claimersLabel, formatTaskStatus, taskActionLabel, taskStatusDot } from './team-formatters.ts'
 import projectCss from './project.module.css'
 import css from './conversation.module.css'
 
@@ -19,7 +19,7 @@ const OPEN_COLUMNS = [
   ['in_review', 'taskStatusInReview'],
 ] as const
 
-const FINISHED_COLUMN = 'taskStatusDone'
+const FINISHED_COLUMN = 'boardFinished'
 
 interface TaskBoardColumn {
   readonly label: (typeof OPEN_COLUMNS)[number][1] | typeof FINISHED_COLUMN
@@ -50,9 +50,10 @@ export function TaskBoardColumns({ columns, renderCard, finishedAction, t }: {
   </div>
 }
 
-export function TaskBoardCard({ item, project, humanMemberId, t, onOpen }: {
+export function TaskBoardCard({ item, project, workspaceTitle, humanMemberId, t, onOpen }: {
   readonly item: AgentTeamTaskBoardItem
   readonly project?: { readonly unread: number; readonly human: TeamAvatarHuman | undefined }
+  readonly workspaceTitle?: string | undefined
   readonly humanMemberId: AgentTeamMemberId | undefined
   readonly t: Translate
   readonly onOpen: () => void
@@ -60,23 +61,31 @@ export function TaskBoardCard({ item, project, humanMemberId, t, onOpen }: {
   const number = project === undefined ? item.taskNumber : item.taskNumber ?? 0
   const subject = plainGist(item.subject)
   const unread = project?.unread ?? 0
+  const outcome = isResolved(item) ? formatTaskStatus(item.task.status, t) : undefined
+  const action = outcome ?? taskActionLabel(item, t)
   const label = project === undefined ? undefined
-    : `${unread > 0 ? t('openTaskUnread', { number, count: unread }) : t('openTask', { number })}${item.needsAcceptance ? ` · ${t('boardNeedsAcceptance')}` : ''}`
+    : `${unread > 0 ? t('openTaskUnread', { number, count: unread }) : t('openTask', { number })}${(item.reviewRecipient || outcome) && action ? ` · ${action}` : ''}`
+  const description = project === undefined ? undefined : [
+    item.reviewRecipient || outcome ? undefined : action,
+    item.liveClaimOwners.length ? claimersLabel(namedAvatarOwners(item.liveClaimOwners, project.human), item.task.status, t) : undefined,
+  ].filter(Boolean).join(' · ') || undefined
+  const scopePrefix = workspaceTitle === undefined ? item.projectName : `${workspaceTitle} / ${item.projectName}`
   return <button
     type="button"
     className={projectCss.boardCard}
     data-team-task-ref={project === undefined ? undefined : item.task.taskRef}
     data-resolved={project !== undefined && isResolved(item) ? '' : undefined}
     aria-label={label}
+    aria-description={description}
     onClick={onOpen}
   >
     <span className={projectCss.boardCardNum}>
       <TeamStateDot size={8} state={taskStatusDot(item.task.status)} />
       {t('taskLabel', { number })}
-      {item.needsAcceptance && <span className={projectCss.boardAcceptBadge}>{t('boardNeedsAcceptance')}</span>}
+      {action && <span className={item.nextAction ? projectCss.boardAcceptBadge : projectCss.boardReviewBy}>{action}</span>}
       {project !== undefined && <TeamCountBadge count={unread} />}
     </span>
-    <span className={projectCss.boardCardTitle}>{project === undefined ? `${item.projectName}: ${subject}` : subject}</span>
+    <span className={projectCss.boardCardTitle}>{project === undefined ? `${scopePrefix}: ${subject}` : subject}</span>
     <BoardCardFoot item={item} human={project?.human} humanMemberId={humanMemberId} t={t} />
   </button>
 }

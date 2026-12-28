@@ -11,6 +11,15 @@ function mainViewSessionId(b: Awaited<ReturnType<typeof runtimeWithTeam>>): stri
 
 usePinnedBrowserLanguages('zh-CN')
 
+const impact = { ok: true as const, value: { suspended: false, projects: [
+  { workspaceId: 'w1', projectRef: 'project:a', projectName: 'Core', lastOwner: true, returningTaskNumbers: [11], subscriptions: [] },
+  { workspaceId: 'w2', projectRef: 'project:b', projectName: 'Deploy', lastOwner: false, returningTaskNumbers: [3, 7], subscriptions: [
+    { subscriptionRef: 'subscription:one', name: 'Main CI', remaining: 'none' },
+    { subscriptionRef: 'subscription:two', name: 'Daily', remaining: 'suspended' },
+    { subscriptionRef: 'subscription:three', name: 'Weekly', remaining: 'human' },
+  ] },
+] } }
+
 describe('Team agent surfaces', () => {
   it('imports a global Member without copying it, retries the same join, and withdraws only here', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w2' })
@@ -20,6 +29,9 @@ describe('Team agent surfaces', () => {
     fireEvent.click(b.view.getByRole('tab', { name: '引入已有 Agent' }))
     const dialog = await b.view.findByRole('dialog', { name: '添加 Agent' })
     const worker = (await within(dialog).findByText('@worker')).closest('[data-team-member-row]') as HTMLElement
+    expect(dialog.textContent).toContain('查看并参与这个工作区的所有项目')
+    // Provenance names the source Workspace (marking its creation Workspace) so duplicate handles across Workspaces stay distinguishable.
+    expect(worker.textContent).toContain('来自：Alpha（在此创建）')
     expect(within(dialog).getAllByRole('button', { name: '引入' })).toHaveLength(4)
     const held = Promise.withResolvers<Awaited<ReturnType<typeof b.joinWorkspace>>>()
     b.joinWorkspace.mockReturnValueOnce(held.promise)
@@ -37,15 +49,91 @@ describe('Team agent surfaces', () => {
     expect(b.addMember).not.toHaveBeenCalled()
     await waitFor(() => expect(document.activeElement).toBe(trigger))
     fireEvent.click(b.view.getByRole('button', { name: 'worker 的操作' }))
-    fireEvent.click(await within(document.body).findByRole('menuitem', { name: '从此 Workspace 撤回' }))
-    const confirmation = await b.view.findByRole('dialog', { name: '撤回 worker？' })
-    expect(confirmation.textContent).toContain('其他 Workspace 的工作')
+    b.memberImpact.mockResolvedValueOnce(impact)
+    fireEvent.click(await within(document.body).findByRole('menuitem', { name: '退出此工作区' }))
+    const confirmation = await b.view.findByRole('dialog', { name: '让 worker 退出此工作区？' })
+    expect(confirmation.textContent).toContain('其他工作区的工作')
+    expect(await within(confirmation).findByText(/Main CI.*无其他收件人/)).toBeTruthy()
+    expect(confirmation.textContent).toContain('Deploy')
+    expect(confirmation.textContent).not.toContain('Core')
+    expect(confirmation.textContent).toMatch(/Daily.*暂停/)
+    expect(confirmation.textContent).toMatch(/Weekly.*你/)
+    expect(confirmation.textContent).toContain('2 项任务将交给你负责')
+    expect(confirmation.textContent).toContain('#3、#7')
+    expect(confirmation.textContent).not.toContain('#11')
     expect(b.leaveWorkspace).not.toHaveBeenCalled()
-    fireEvent.click(within(confirmation).getByRole('button', { name: '从此 Workspace 撤回' }))
+    fireEvent.click(within(confirmation).getByRole('button', { name: '退出此工作区' }))
     await waitFor(() => expect(b.view.queryByText('worker')).toBeNull())
     expect(b.leaveWorkspace).toHaveBeenCalledWith(expect.objectContaining({ memberId: 'member:worker', workspaceId: 'w2' }))
     expect(b.archiveMember).not.toHaveBeenCalled()
     expect((await b.members({ workspaceId: 'w1' })).value.some(row => row.member.memberId === 'member:worker')).toBe(true)
+  })
+
+  it('flags handle conflicts before join, copies setup into an independent new Agent, and lists Member Workspaces in the editor', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w2' })
+    await b.view.findByText('builder')
+    // Seed a member in w1 whose handle collides with w2's existing 'builder' and carries capabilities + model.
+    const sourceWithCaps = {
+      ...b.status('member:source-builder', 'w1', 'builder', 'available'),
+      workspaceIds: ['w1'],
+    }
+    Object.assign(sourceWithCaps.member, {
+      description: '专注构建与发布',
+      model: { provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'high' },
+      capabilities: { tools: { allow: ['read', 'edit'] } },
+    })
+    const sourceClean = {
+      ...b.status('member:source-analyst', 'w1', 'analyst', 'available'),
+      workspaceIds: ['w1'],
+    }
+    Object.assign(sourceClean.member, {
+      description: '深度调研分析',
+      model: { provider: 'deepseek-official', model: 'deepseek-reasoner' },
+    })
+    b.members.mockImplementation(async (request?: { workspaceId?: string }) => {
+      if (request?.workspaceId === 'w2') return { ok: true, value: [b.status('member:w2-builder', 'w2', 'builder', 'available')] } as never
+      return { ok: true, value: [sourceWithCaps, sourceClean] } as never
+    })
+
+    fireEvent.click(b.view.getByRole('button', { name: '添加 Agent' }))
+    fireEvent.click(b.view.getByRole('tab', { name: '引入已有 Agent' }))
+    const dialog = await b.view.findByRole('dialog', { name: '添加 Agent' })
+    const collidingRow = (await within(dialog).findByText('@builder')).closest('[data-team-member-row]') as HTMLElement
+    // Upfront handle-collision guard disables join and guides the reader to copy setup with a new name.
+    expect(collidingRow.textContent).toContain('当前工作区已有同名 @builder')
+    expect(within(collidingRow).getByRole('button', { name: '引入' }).hasAttribute('disabled')).toBe(true)
+
+    // Copying setup from a colliding Agent switches to the Create tab with blank name, copied description/model/capabilities, and clear-limits action.
+    fireEvent.click(within(collidingRow).getByRole('button', { name: '复制 @builder 的配置以创建新 Agent' }))
+    expect((within(dialog).getByLabelText('名称') as HTMLInputElement).value).toBe('')
+    expect((within(dialog).getByLabelText(/说明/) as HTMLTextAreaElement).value).toBe('专注构建与发布')
+    expect(dialog.textContent).toContain('已从 @builder（Alpha）复制配置')
+    expect(dialog.textContent).toContain('已带入原成员的工具/技能范围限制。')
+    fireEvent.change(within(dialog).getByLabelText('名称'), { target: { value: 'video-builder' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '创建 Agent' }))
+    await waitFor(() => expect(b.addMember).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: 'w2',
+      handle: 'video-builder',
+      description: '专注构建与发布',
+      model: { provider: 'deepseek-official', model: 'deepseek-chat', reasoningEffort: 'high' },
+      capabilities: { tools: { allow: ['read', 'edit'] } },
+    })))
+    expect(b.joinWorkspace).not.toHaveBeenCalled()
+
+    // Editing a multi-Workspace Member shows its participating Workspaces with the creation Workspace marked.
+    const shared = { ...b.status('member:shared', 'w1', 'shared-agent', 'available'), workspaceIds: ['w1', 'w2'] }
+    b.members.mockResolvedValue({ ok: true, value: [shared] } as never)
+    fireEvent.click(b.view.getByRole('button', { name: '工作区，Beta' }))
+    fireEvent.click(await b.view.findByRole('menuitem', { name: 'Alpha' }))
+    await b.view.findByText('shared-agent')
+    fireEvent.click(b.view.getByRole('button', { name: 'shared-agent 的操作' }))
+    fireEvent.click(await within(document.body).findByRole('menuitem', { name: '编辑 Agent' }))
+    const editDialog = await b.view.findByRole('dialog', { name: '编辑 Agent' })
+    const workspacesGroup = within(editDialog).getByRole('group', { name: '所属工作区' })
+    expect(workspacesGroup.textContent).toContain('Alpha')
+    expect(workspacesGroup.textContent).toContain('在此创建')
+    expect(workspacesGroup.textContent).toContain('Beta')
+    expect(workspacesGroup.textContent).toContain('沿用同一段会话和自己的记忆')
   })
 
   it('shows import loading, read failure with retry, and a truthful empty state', async () => {
@@ -76,14 +164,58 @@ describe('Team agent surfaces', () => {
     await waitFor(() => expect(b.view.queryByRole('dialog')).toBeNull())
   })
 
+  it('retries a failed editor preview without changing membership and shows only withdrawable Workspaces', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
+    await Promise.all(['w2', 'w3'].map(workspaceId => b.joinWorkspace({ memberId: 'member:worker', workspaceId })))
+    const other = { ...impact.value.projects[0]!, workspaceId: 'w3', projectRef: 'project:c', projectName: 'On-call' }
+    b.memberImpact.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      ok: true, value: { ...impact.value, projects: [...impact.value.projects, other] },
+    })
+    await b.view.findByText('worker')
+    fireEvent.click(b.view.getByRole('button', { name: 'worker 的操作' }))
+    fireEvent.click(await within(document.body).findByRole('menuitem', { name: '编辑 Agent' }))
+    const editor = await b.view.findByRole('dialog', { name: '编辑 Agent' })
+    const group = within(editor).getByRole('group', { name: '所属工作区' })
+    expect(b.memberImpact).not.toHaveBeenCalled()
+    const beta = within(group).getByText('Beta').closest('li')!
+    fireEvent.click(within(beta).getByRole('button', { name: '退出' }))
+    expect(await within(group).findByText(/暂时无法检查变更影响/)).toBeTruthy()
+    fireEvent.click(within(group).getByRole('button', { name: '重试' }))
+    expect(await within(group).findByText(/Main CI.*无其他收件人/)).toBeTruthy()
+    expect(group.textContent).not.toContain('Core')
+    expect(group.textContent).not.toContain('On-call')
+    fireEvent.click(within(group).getByRole('button', { name: '取消' }))
+    expect(group.textContent).not.toContain('Main CI')
+    expect(b.leaveWorkspace).not.toHaveBeenCalled()
+    b.memberImpact.mockResolvedValue({
+      ok: true, value: { ...impact.value, projects: [{ ...impact.value.projects[1]!, projectName: 'Deploy live' }, other] },
+    })
+    fireEvent.click(within(beta).getByRole('button', { name: '退出' }))
+    expect(await within(group).findByText(/Deploy live/)).toBeTruthy()
+    expect(group.textContent).not.toContain('On-call')
+    expect(b.leaveWorkspace).not.toHaveBeenCalled()
+    fireEvent.click(within(group).getByRole('button', { name: '确认退出' }))
+    await waitFor(() => expect(group.textContent).not.toContain('Main CI'))
+    expect(group.textContent).not.toContain('On-call')
+    expect(b.leaveWorkspace).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'w2', memberId: 'member:worker' }))
+    await b.runtime.dispose()
+  })
+
   it('warns about other participations before global archive and preserves the dialog on failure', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
     await b.joinWorkspace({ memberId: 'member:worker', workspaceId: 'w2' })
+    b.memberImpact.mockResolvedValueOnce(impact)
     await b.view.findByText('worker')
     fireEvent.click(b.view.getByRole('button', { name: 'worker 的操作' }))
     fireEvent.click(await within(document.body).findByRole('menuitem', { name: '归档' }))
     const dialog = await b.view.findByRole('dialog', { name: '归档 Agent：worker' })
-    expect(dialog.textContent).toContain('其他 1 个 Workspace')
+    expect(dialog.textContent).toContain('其他 1 个工作区')
+    expect(await within(dialog).findByText(/Core.*最后一位/)).toBeTruthy()
+    expect(dialog.textContent).toContain('Main CI')
+    expect(dialog.textContent).toContain('#11')
+    expect(dialog.textContent).toContain('#3、#7')
+    expect(b.memberImpact).toHaveBeenCalledWith({ memberId: 'member:worker' })
+    expect(b.archiveMember).not.toHaveBeenCalled()
     b.archiveMember.mockResolvedValueOnce({ ok: false, error: { message: 'archive offline' } } as never)
     fireEvent.click(within(dialog).getByRole('button', { name: '归档' }))
     expect((await within(dialog).findByRole('alert')).textContent).toContain('archive offline')
@@ -109,7 +241,7 @@ describe('Team agent surfaces', () => {
     fireEvent.click(b.view.getByRole('button', { name: '团队' }))
     await waitFor(() => expect(document.documentElement.dataset.agentTeamMode).toBe('team'))
     expect(mainViewSessionId(b)).toBe('ordinary-session')
-    expect(await b.view.findByRole('heading', { name: '项目' })).toBeTruthy()
+    expect(await b.view.findByRole('heading', { name: 'Alpha' })).toBeTruthy()
     expect(b.view.getAllByText('Alpha')).toHaveLength(2)
     // The mode shadows the browser seat only: the shipped Settings row keeps the
     // footer in both modes, and the Team's own exit rides the browser seat.
@@ -133,7 +265,7 @@ describe('Team agent surfaces', () => {
   it('loads Workspace Agents and creates a durable Member without optimistic rows', async () => {
     const b = await runtimeWithTeam({ initialProjects: true })
     fireEvent.click(b.view.getByRole('button', { name: '团队' }))
-    expect(await b.view.findByText('从左侧选择一个项目开始协作')).toBeTruthy()
+    expect(await waitFor(() => b.view.container.querySelector('[data-team-workspace-overview]'))).toBeTruthy()
 
     expect(await b.view.findByText('builder')).toBeTruthy()
     expect(b.view.getByRole('img', { name: '可用' })).toBeTruthy()
@@ -186,7 +318,7 @@ describe('Team agent surfaces', () => {
     fireEvent.click(b.view.getByRole('button', { name: '添加 Agent' }))
     fireEvent.change(b.view.getByLabelText('名称'), { target: { value: 'bare' } })
     // Description stays optional; the hint shows an example instead of saying so.
-    expect(b.view.getByPlaceholderText('例如：负责后端接口与数据模型')).toBeTruthy()
+    expect(b.view.getByPlaceholderText('例如：遇到不确定的地方会先核实，做完会说明怎么检查。')).toBeTruthy()
     // Pick a model through the capped menu; pinning reveals the effort row.
     fireEvent.click(await b.view.findByRole('button', { name: '模型' }))
     fireEvent.click(await within(document.body).findByRole('menuitem', { name: 'DeepSeek Chat' }))

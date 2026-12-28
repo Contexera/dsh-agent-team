@@ -34,7 +34,7 @@ function item(status: AgentTeamTaskBoardItem['task']['status'], executors: reado
     lastActivityAt: '2026-10-28T06:00:00.000Z',
     accountableOwner: member('lead'),
     relation: 'project-owner',
-    needsAcceptance: false,
+    needsAcceptance: false, canAccept: true,
   }
 }
 
@@ -71,6 +71,14 @@ describe('Task card foot', () => {
     expect(alone.textContent).not.toContain('认领')
     expect(alone.textContent).not.toContain('待认领')
     expect(alone.querySelector('[class*="boardCardExecutor"]')).toBeNull()
+  })
+
+  it('credits delivered work separately from acceptance, including the accountable without a second avatar', () => {
+    const { container } = render(<BoardCardFoot item={item('in_review', ['lead', 'ana'])} human={undefined} humanMemberId={humanMemberId} t={t} />)
+    expect(container.querySelector('[data-team-owner]')?.getAttribute('aria-label')).toBe('负责人 @lead · 已交付')
+    expect(container.querySelector('[class*="boardCardExecutor"] [role="img"]')?.getAttribute('aria-label')).toBe('@ana 已交付')
+    expect(container.querySelector('[class*="boardCardExecutor"]')?.textContent).toContain('已交付')
+    expect(container.textContent).not.toContain('已验收')
   })
 
   it('drops the executor slot once the Task is resolved instead of saying nobody is on it', () => {

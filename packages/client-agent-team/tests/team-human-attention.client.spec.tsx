@@ -99,9 +99,43 @@ describe('Team Human Attention and Task transfer controls', () => {
     const following = await within(threadGroup! as HTMLElement).findByRole('button', { name: '取消关注此 Thread' })
     expect(following.getAttribute('aria-pressed')).toBe('true')
     expect(hasClass(following, 'toggleOn')).toBe(true)
-    // The band's only primary is the one that resolves the Task.
-    expect(hasClass(within(lifecycleGroup! as HTMLElement).getByRole('button', { name: '验收' }), 'primary')).toBe(true)
+    // A Human can resolve work early, but no review has been requested on this unclaimed Task.
+    expect(hasClass(within(lifecycleGroup! as HTMLElement).getByRole('button', { name: '验收' }), 'primary')).toBe(false)
     expect(hasClass(following, 'primary')).toBe(false)
+  })
+
+  it('highlights acceptance only for the current reviewer, including a change without new messages', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1', initialProjects: true, seedTaskStatus: 'in_review',
+      seededMessages: [{ body: '比对复现结果', occurredAt: '2026-10-14T09:00:00.000Z' }] })
+    let mine = false
+    const responsibility = () => mine
+      ? { nextAction: 'accept', reviewRecipient: { memberId: 'member:human', name: 'human' }, canAccept: true }
+      : { reviewRecipient: { memberId: 'member:builder', name: 'builder' }, canAccept: true }
+    const read = b.readThread.getMockImplementation()!
+    b.readThread.mockImplementation(async request => {
+      const result = await read(request)
+      return result.ok ? { ...result, value: { ...result.value, responsibility: responsibility() } } : result
+    })
+    const history = b.loadThreadHistory.getMockImplementation()!
+    b.loadThreadHistory.mockImplementation(async request => {
+      const result = await history(request)
+      return result.ok ? { ...result, value: { ...result.value, responsibility: responsibility() } } : result
+    })
+    fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
+    fireEvent.click(await b.view.findByRole('button', { name: /^打开 Task #1：/ }))
+    await b.view.findByRole('heading', { name: 'Task #1' })
+    const accept = () => b.view.getByRole('button', { name: '验收' })
+    expect(await b.view.findByText('待 @builder 验收')).toBeTruthy()
+    expect(hasClass(accept(), 'primary')).toBe(false)
+    mine = true
+    await b.changeSubscriptionsReady()
+    b.publishProjectUpdate()
+    expect(await b.view.findByText('待你验收')).toBeTruthy()
+    expect(hasClass(accept(), 'primary')).toBe(true)
+    mine = false
+    b.publishProjectUpdate()
+    expect(await b.view.findByText('待 @builder 验收')).toBeTruthy()
+    expect(hasClass(accept(), 'primary')).toBe(false)
   })
 
   it('states a committed transfer where the control stands and retires the receipt on the next move', async () => {

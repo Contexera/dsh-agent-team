@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, waitFor, within } from '@testing-library/react'
 import { usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { failNext, runtimeWithTeam } from './harness.tsx'
 
@@ -186,8 +186,28 @@ describe('Team Project discussion panel', () => {
     const page = b.view.container.querySelector<HTMLElement>('[data-team-thread]')!
     const onPage = await within(page).findByRole('button', { name: /^打开 Task #2：/ })
     expect(onPage.getAttribute('aria-label')).toBe(panelLabel)
-    // A card is a door: it opens the Task's own page rather than the discussion it came from.
-    fireEvent.click(onPage)
+    // Source revisions stay put when only a derived Task changes. A slower earlier
+    // history response must not put the card back into the in-progress state.
+    const stalled = Promise.withResolvers<void>()
+    const answered = Promise.withResolvers<void>()
+    let updates = 0
+    b.loadThreadHistory.mockImplementation(async request => {
+      const first = ++updates === 1
+      const result = await baseHistory(request)
+      if (first) {
+        await stalled.promise
+        answered.resolve()
+      }
+      const task = first ? derived.card.task : { ...derived.card.task, resolution: 'accepted', status: 'done', liveClaimOwners: [] }
+      const taskCards = [{ ...derived, card: { ...derived.card, task } }]
+      return result.ok ? { ok: true as const, value: { ...result.value, taskCards } } : result
+    })
+    b.publishProjectUpdate()
+    await waitFor(() => expect(updates).toBe(1))
+    b.publishProjectUpdate()
+    await within(page).findByRole('button', { name: /^打开 Task #2：.*已验收/ })
+    await act(async () => { stalled.resolve(); await answered.promise })
+    fireEvent.click(within(page).getByRole('button', { name: /^打开 Task #2：.*已验收/ }))
     await waitFor(() => expect(b.runtime.ctx.teamNavigation.getSnapshot().threadRef).toBe('thread:derived'))
   })
 

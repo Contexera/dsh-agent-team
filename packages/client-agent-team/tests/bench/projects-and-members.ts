@@ -44,37 +44,55 @@ export function createProjectsAndMembersDouble(options?: { readonly initialProje
   }))
 
   const joinWorkspace = vi.fn(async (request: { memberId: string; workspaceId: string }) => {
-    const member = memberRows.find(entry => entry.member.memberId === request.memberId)!
-    if (!member.workspaceIds.includes(request.workspaceId)) member.workspaceIds.push(request.workspaceId)
-    return { ok: true as const, value: {} }
+    memberRows = memberRows.map(entry => entry.member.memberId === request.memberId
+      ? { ...entry, workspaceIds: entry.workspaceIds.includes(request.workspaceId) ? [...entry.workspaceIds] : [...entry.workspaceIds, request.workspaceId] }
+      : entry)
+    return { ok: true as const, value: { memberId: request.memberId, workspaceId: request.workspaceId } }
   })
 
+  const memberImpact = vi.fn(async (_request: { memberId: string }) => ({
+    ok: true as const, value: { suspended: false, projects: [] as { workspaceId: string; projectRef: string; projectName: string; lastOwner: boolean; returningTaskNumbers: number[];
+      subscriptions: { subscriptionRef: string; name: string; remaining: string }[] }[] },
+  }))
   const leaveWorkspace = vi.fn(async (request: { memberId: string; workspaceId: string }) => {
-    const member = memberRows.find(entry => entry.member.memberId === request.memberId)!
-    member.workspaceIds = member.workspaceIds.filter(id => id !== request.workspaceId)
-    return { ok: true as const, value: {} }
+    memberRows = memberRows.map(entry => entry.member.memberId === request.memberId
+      ? { ...entry, workspaceIds: entry.workspaceIds.filter(id => id !== request.workspaceId) }
+      : entry)
+    return { ok: true as const, value: { memberId: request.memberId, workspaceId: request.workspaceId, releasedClaims: [], removedAttention: [] } }
   })
 
-  const addMember = vi.fn(async (request: AgentTeamAddMemberRequest) => ({
-    ok: true,
-    value: {
-      receipt: {},
-      status: {
-        member: {
-          memberId: 'member:new',
-          workspaceId: request.workspaceId,
-          handle: request.handle,
-          description: request.description,
-          presetId: request.presetId,
-          state: 'enabled',
-          sessionId: 'session:new',
-        },
-        availability: 'active',
-        presence: 'available',
+  let addedCount = 0
+  const addMember = vi.fn(async (request: AgentTeamAddMemberRequest) => {
+    addedCount += 1
+    const memberId = addedCount === 1 ? 'member:new' : `member:new-${addedCount}`
+    const created = {
+      member: {
+        memberId,
+        workspaceId: request.workspaceId,
+        handle: request.handle,
+        description: request.description,
+        presetId: request.presetId,
+        state: 'enabled',
+        sessionId: `session:${memberId}`,
       },
       workspaceIds: [request.workspaceId],
-    },
-  }))
+      availability: 'active' as const,
+      presence: 'available' as const,
+    }
+    memberRows = [...memberRows, created]
+    return {
+      ok: true,
+      value: {
+        receipt: {},
+        status: {
+          member: created.member,
+          availability: created.availability,
+          presence: created.presence,
+        },
+        workspaceIds: [request.workspaceId],
+      },
+    }
+  })
 
   let projects: Array<Record<string, unknown>> = options?.initialProjects === true
     ? [{ projectRef: 'project:engineering', workspaceId: 'w1', name: 'engineering', description: 'Engineering work', createdAtSequence: 1 }]
@@ -215,6 +233,7 @@ export function createProjectsAndMembersDouble(options?: { readonly initialProje
     status,
     members,
     joinWorkspace,
+    memberImpact,
     leaveWorkspace,
     addMember,
     updateMember,

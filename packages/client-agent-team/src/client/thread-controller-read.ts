@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type { AgentTeamMemberId } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamMemberId, AgentTeamThreadTaskCard } from '@contexera/dsh-agent-team/types'
 import { mintRequestId } from './requests.ts'
 import { factKey, mergeFacts } from './thread-facts.ts'
 import type { TeamThreadControllerOptions } from './thread-controller.ts'
@@ -37,6 +37,8 @@ export function useThreadReadPhase({
   const { workspaceId, threadRef, taskRef, readThread, loadThreadHistory, threadObservations, subscribeChanges } = options
   const request = { threadRef, ...(taskRef === undefined ? {} : { taskRef }) }
   const sequenceRef = useRef(0)
+  const historySequence = useRef(0)
+  const appliedHistory = useRef(0)
   const { activeGenerationRef, isCurrentOpen } = lifetime
   const { setProjection, projectionRef, setCurrentFacts, currentFactsRef, setTaskCards, setReadFacts, setWorkerStates, updateProjection } = facts
   const { setOlderFacts, setHistoryCursor, setHistoryHasMore } = history
@@ -84,13 +86,22 @@ export function useThreadReadPhase({
     }
   }
 
+  // Changes to a linked Task do not advance the source Thread's revision.
+  // Use request order within this opening so late snapshots cannot roll back its cards.
+  const applyHistoryCards = (sequence: number, cards: readonly AgentTeamThreadTaskCard[] | undefined): boolean => {
+    if (sequence <= appliedHistory.current) return false
+    appliedHistory.current = sequence
+    setTaskCards(cards ?? [])
+    return true
+  }
+
   const refreshPassiveFacts = async (): Promise<void> => {
     const generation = activeGenerationRef.current
     if (generation === undefined) return
+    const sequence = ++historySequence.current
     try {
       const result = await loadThreadHistory({ workspaceId, ...request, limit: 100 })
-      if (!isCurrentOpen(generation) || !result.ok) return
-      setTaskCards(result.value.taskCards ?? [])
+      if (!isCurrentOpen(generation) || !result.ok || !applyHistoryCards(sequence, result.value.taskCards)) return
       const incoming = result.value.facts
       const shown = currentFactsRef.current
       if (shown.length === 0) return
@@ -99,7 +110,9 @@ export function useThreadReadPhase({
       const newestShown = shown.reduce((maximum, fact) => Math.max(maximum, fact.sequence), 0)
       const additions = incoming.filter(fact => !known.has(factKey(fact)) && fact.sequence > newestShown)
       setCurrentFacts(current => mergeFacts(current, incoming))
-      setProjection(current => current === undefined ? current : { ...current, ...(result.value.task === undefined ? {} : { task: result.value.task }), thread: result.value.thread, claims: result.value.claims })
+      setProjection(current => current === undefined || current.thread.revision > result.value.thread.revision ? current : {
+        ...current, responsibility: result.value.responsibility, ...(result.value.task === undefined ? {} : { task: result.value.task }),
+        ...(result.value.sources === undefined ? {} : { sources: result.value.sources }), thread: result.value.thread, claims: result.value.claims })
       if (additions.length === 0) return
       // Every arrival while the Thread is open is acknowledged durably. The count only feeds the
       // jump hint for a reader away from the tail.
@@ -156,6 +169,7 @@ export function useThreadReadPhase({
     const sequence = sequenceRef.current + 1
     sequenceRef.current = sequence
     const followerSequence = ++followerReadSequenceRef.current
+    const openingHistory = ++historySequence.current
     setLoading(true)
     void (async () => {
       const [read, history, observations] = await Promise.all([
@@ -164,7 +178,7 @@ export function useThreadReadPhase({
         threadObservations({ workspaceId, ...request }).catch(() => undefined),
       ])
       if (!isCurrentOpen(generation) || sequence !== sequenceRef.current) return
-      if (history !== undefined && history.ok) setTaskCards(history.value.taskCards ?? [])
+      if (history?.ok) applyHistoryCards(openingHistory, history.value.taskCards)
       if (!read.ok) {
         setError(read.error.message)
         setLoading(false)

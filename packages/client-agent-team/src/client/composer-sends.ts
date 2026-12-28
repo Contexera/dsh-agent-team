@@ -8,6 +8,7 @@ import type {
   AgentTeamPutAttachmentResult,
   AgentTeamReplyRequest,
   AgentTeamRequestId,
+  AgentTeamTaskMainRef,
 } from '@contexera/dsh-agent-team/types'
 import type { TeamDraftKey, TeamDraftState, TeamDraftStore } from './drafts.ts'
 import { isUncertainRemoteFailure, mintRequestId, uploadComposerFiles, type ComposerUpload } from './requests.ts'
@@ -28,9 +29,16 @@ export interface ProjectReply extends ReplyTarget {
   readonly messageRef: AgentTeamMessageRef
 }
 
+/** Kept with a retry, independent of the loaded window. The preview is never sent as a Message or mention. */
+export interface ProjectTaskSource {
+  readonly ref: AgentTeamTaskMainRef
+  readonly preview: string
+}
+
 export type ProjectAddress = Omit<AgentTeamPostMainMessageRequest, SubmissionFields | 'replyToMessageRef'> & {
   readonly mode: ProjectSendMode
   readonly replyTo?: ProjectReply
+  readonly taskSource?: ProjectTaskSource
 }
 
 type SendAddress = { readonly workspaceId: AgentTeamPutAttachmentRequest['workspaceId'] }

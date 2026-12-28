@@ -18,12 +18,13 @@ import type { TeamDraftStore } from './drafts.ts'
 import { TeamComposer } from './TeamComposer.tsx'
 import { diagnosticText, TeamPresenceDot } from './TeamPresenceDot.tsx'
 import { TeamMessage } from './TeamMessage.tsx'
-import { firstSentence, formatRiskClass, formatTaskStatus, taskStatusDot } from './team-formatters.ts'
+import { firstSentence, formatRiskClass, formatTaskStatus, taskActionLabel, taskStatusDot } from './team-formatters.ts'
 import { formatActivity } from './activity-copy.ts'
 import { plainGist } from './text-gist.ts'
 import { TeamStateDot } from './TeamStateDot.tsx'
 import { TeamOwnerSeat } from './TeamOwnerSeat.tsx'
 import { TeamThreadCard } from './TeamThreadCard.tsx'
+import { TeamTaskSources } from './TeamTaskSources.tsx'
 import { TeamTaskEarlyAcceptDialog, TeamTaskTransferDialog } from './TeamTaskDialogs.tsx'
 import type { TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { daySeparatorLabel, localDateKey } from './team-separators.ts'
@@ -48,6 +49,7 @@ interface TeamThreadPageProps {
   readonly backToWorkspace: TeamConversationProps['backToWorkspace']
   readonly loadProjects: TeamConversationProps['loadProjects']
   readonly readThread: TeamConversationProps['readThread']
+  readonly mainStreamHistory: TeamConversationProps['mainStreamHistory']
   readonly loadThreadHistory: TeamConversationProps['loadThreadHistory']
   readonly threadObservations: TeamConversationProps['threadObservations']
   readonly subscribeChanges: TeamConversationProps['subscribeChanges']
@@ -79,7 +81,7 @@ function readMeta(facts: readonly AgentTeamThreadReadFact[]): ReadonlyMap<Thread
 export function TeamThreadPage(props: TeamThreadPageProps) {
   const {
     workspaceId, humanName, humanAvatarUrl, projectRef, taskRef, threadRef, taskNumber, backToWorkspace, selectProject, selectThread, selectDiscussion, resolveTaskRefs, resolveThreadRefs, openMemberSession, putAttachment,
-    loadProjects, readThread, loadThreadHistory, threadObservations,
+    loadProjects, readThread, mainStreamHistory, loadThreadHistory, threadObservations,
     subscribeChanges, loadMembers, drafts, getAttachment, openAttachment, loadAttachmentApplications, reply, changeAttention, transferTask, changeTask, promoteThread, resolveMessageRefs, t,
   } = props
   const threadRequest = { threadRef, ...(taskRef === undefined ? {} : { taskRef }) }
@@ -479,7 +481,9 @@ export function TeamThreadPage(props: TeamThreadPageProps) {
   // Accepting early closes Claims with the Task, so it asks first; a todo Task's work finished outside
   // the ledger, so there is nothing to confirm and no Claims to list.
   const earlyAccept = task?.resolution === 'open' && task.status === 'in_progress' && activeClaimCount > 0
-  const canAccept = task?.resolution === 'open' && (task.status === 'in_review' || task.status === 'todo' || earlyAccept)
+  const review = task?.status === 'in_review' ? activeProjection?.responsibility : undefined
+  const hostCanAccept = activeProjection?.responsibility?.canAccept ?? (task?.resolution === 'open')
+  const canAccept = hostCanAccept && task !== undefined && (task.status === 'in_review' || task.status === 'todo' || earlyAccept)
   // Closed Tasks offer reopen in the composer slot, so the action band needs no lifecycle group or divider.
   const showLifecycleGroup = task === undefined || task.resolution !== 'closed'
   // The transfer receipt stands only while the Host still shows the Task where the write put it, so a later
@@ -492,12 +496,24 @@ export function TeamThreadPage(props: TeamThreadPageProps) {
 
   return <main className={css.surface} data-team-thread={threadRef}>
     <div className={`${css.surfaceHeader} ${css.surfaceHeaderStacked}`}>
-      <div className={css.backRow}><Button size="sm" icon={<IconChevronLeftOutlineRegular />} onClick={backToWorkspace}>{backLabel}</Button></div>
+      <div className={`${css.backRow} ${threadCss.sourceRow}`}>
+        <Button size="sm" icon={<IconChevronLeftOutlineRegular />} onClick={backToWorkspace}>{backLabel}</Button>
+        {task && activeProjection?.sources?.length ? <TeamTaskSources
+          key={task.taskRef} task={task} sources={activeProjection.sources} members={members} humanName={humanName}
+          {...(humanAvatarUrl === undefined ? {} : { humanAvatarUrl })}
+          mentionHandlesMap={mentionHandlesMap} onOpenRef={openRef} onResolveTaskRefs={lookupTaskRefs}
+          onResolveThreadRefs={lookupThreadRefs} projectNameOf={projectNameOf} memberOf={memberOf}
+          onOpenMemberSession={openMemberSession}
+          workspaceId={workspaceId} mainStreamHistory={mainStreamHistory} subscribeChanges={subscribeChanges}
+          openThread={openThreadRef} memberName={memberName} humanMemberId={projectView?.humanMemberId}
+          getAttachment={getAttachment} openAttachment={openAttachment} loadAttachmentApplications={loadAttachmentApplications} t={t}
+        /> : null}
+      </div>
       <header className={css.headerRow}>
         <div className={css.headerCopy}>
           <div className={threadCss.titleLine}>
             <h1>{task === undefined ? t('threadLabel') : t('taskLabel', { number: resolvedTaskNumber ?? '…' })}</h1>
-            {task !== undefined && <Pill><TeamStateDot size={8} state={taskStatusDot(task.status)} />{formatTaskStatus(task.status, t)}</Pill>}
+            {task !== undefined && <Pill><TeamStateDot size={8} state={taskStatusDot(task.status)} />{taskActionLabel(review, t) ?? formatTaskStatus(task.status, t)}</Pill>}
             {/* Identity beside status, so a transfer's receipt can retire without taking the answer with it. */}
             {task !== undefined && <TeamOwnerSeat
               owner={rosterAccountableOwner(members, projectView?.humanMemberId, humanName, task.accountable)}
@@ -535,7 +551,7 @@ export function TeamThreadPage(props: TeamThreadPageProps) {
               : task.resolution === 'open'
                 ? <>
                   {canAccept && <Tooltip label={t('acceptHint')} side="bottom" delayMs={500} portal maxWidth={260}>
-                    <Button size="sm" variant="primary" disabled={pending}
+                    <Button size="sm" variant={review?.nextAction === 'accept' ? 'primary' : 'outline'} disabled={pending}
                       onClick={() => { if (earlyAccept) { setConfirmingAccept(true) } else { void mutateTask('accept') } }}>{t('acceptTask')}</Button>
                   </Tooltip>}
                   <Tooltip label={t('closeHint')} side="bottom" delayMs={500} portal maxWidth={260}>

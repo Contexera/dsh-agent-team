@@ -1,12 +1,53 @@
-import type { AgentTeamInboxActor, AgentTeamMainThreadCard, AgentTeamMemberId } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamClientMemberStatus, AgentTeamInboxActor, AgentTeamMainThreadCard, AgentTeamMemberId, AgentTeamTaskRef, AgentTeamThreadRef, AgentTeamThreadTaskCard } from '@contexera/dsh-agent-team/types'
 import type { TeamConversationProps } from './slots.ts'
 import { TeamAvatarStack, namedAvatarOwners, type TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { TeamOwnerSeat } from './TeamOwnerSeat.tsx'
 import { TeamStateDot } from './TeamStateDot.tsx'
-import { accountableLabel, claimersBeyond, claimersLabel, formatTaskStatus, taskStatusDot } from './team-formatters.ts'
+import { accountableLabel, claimersLabel, formatTaskStatus, reviewLabel, taskClaimCredit, taskStatusDot } from './team-formatters.ts'
 import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
+import { rosterAccountableOwner } from './refs.ts'
 import { plainGist } from './text-gist.ts'
 import streamCss from './main-stream.module.css'
+
+function taskCardStatus(task: NonNullable<AgentTeamMainThreadCard['task']>, humanMemberId: AgentTeamMemberId | undefined, t: TeamConversationProps['t']): string {
+  return task.reviewRecipient ? reviewLabel(task.reviewRecipient, t, humanMemberId) : formatTaskStatus(task.status, t)
+}
+
+/** One compact row per linked Task. Only the source can carry an unread mark. */
+export function TeamLinkedTasks({ cards, onOpenTask, roster, t }: {
+  readonly roster: {
+    readonly members: readonly AgentTeamClientMemberStatus[]
+    readonly humanMemberId: AgentTeamMemberId | undefined
+    readonly humanName: string
+  }
+  readonly cards: readonly AgentTeamThreadTaskCard[] | undefined
+  readonly onOpenTask: (threadRef: AgentTeamThreadRef, taskRef: AgentTeamTaskRef, taskNumber: number) => void
+  readonly t: TeamConversationProps['t']
+}) {
+  if (!cards?.length) return null
+  const label = t('linkedTasks', { count: cards.length })
+  return <div role="group" aria-label={label} className={streamCss.linkedTasks} data-linked-tasks="">
+    <span className={streamCss.linkedHeading}>{label}</span>
+    {cards.map(({ card }) => {
+      const { task } = card
+      const title = plainGist(card.anchor.preview)
+      const status = taskCardStatus(task, roster.humanMemberId, t)
+      const actor = rosterAccountableOwner(roster.members, roster.humanMemberId, roster.humanName, task.accountable)
+      const owner = accountableLabel(actor, roster.humanMemberId, t)
+      return <button key={task.taskRef} type="button" className={streamCss.linkedTask}
+        aria-label={`${t('openTaskCard', { number: task.taskNumber, title })} · ${status} · ${owner}`}
+        onClick={() => { onOpenTask(card.threadRef, task.taskRef, task.taskNumber) }}>
+        <TeamStateDot size={8} state={taskStatusDot(task.status)} />
+        <span>#{task.taskNumber}</span>
+        <span className={streamCss.linkedCopy}>
+          <span className={streamCss.linkedTitle}>{title}</span>
+          <span className={streamCss.linkedOwner}>{owner}</span>
+        </span>
+        <span className={streamCss.linkedStatus}>{status}</span>
+      </button>
+    })}
+  </div>
+}
 
 /**
  * One Thread as a card: the current state of the Thread at the place its anchor was written, rebuilt from the Host's
@@ -27,18 +68,19 @@ export function TeamThreadCard({ card, unread, human, humanMemberId, accountable
   readonly onOpen: () => void
 }) {
   const task = card.task
+  const status = task && taskCardStatus(task, humanMemberId, t)
   const title = plainGist(card.anchor.preview)
   const resolved = task?.status === 'done' || task?.status === 'closed'
   const owners = namedAvatarOwners(task?.liveClaimOwners ?? [], human)
   // Only a seat that was actually drawn stands for its person; an unresolved owner keeps their face in the group.
-  const executors = claimersBeyond(owners, accountableOwner === undefined ? undefined : task?.accountable)
+  const credit = taskClaimCredit(owners, task?.status, t, accountableOwner?.memberId)
   const replies = t('cardReplies', { count: card.replyCount })
   const people = card.participants.length === 0 || task !== undefined ? undefined : t('cardParticipants', { count: card.participants.length })
   const label = [
     task === undefined ? t('openDiscussionCard', { title }) : t('openTaskCard', { number: task.taskNumber, title }),
-    task === undefined ? undefined : formatTaskStatus(task.status, t),
+    status,
     accountableOwner === undefined ? undefined : accountableLabel(accountableOwner, humanMemberId, t),
-    task === undefined || resolved ? undefined : owners.length === 0 ? t('taskAwaitingClaim') : claimersLabel(owners, t),
+    task === undefined || resolved ? undefined : owners.length === 0 ? t('taskAwaitingClaim') : claimersLabel(owners, task.status, t),
     replies,
     people,
     unread ? t('cardUnread') : undefined,
@@ -58,12 +100,12 @@ export function TeamThreadCard({ card, unread, human, humanMemberId, accountable
           {t('taskLabel', { number: task.taskNumber })}
         </>}
       </span>
-      {task !== undefined && <span className={streamCss.cardStatus}>{formatTaskStatus(task.status, t)}</span>}
-      {accountableOwner !== undefined && <TeamOwnerSeat owner={accountableOwner} human={human} humanMemberId={humanMemberId} t={t} />}
+      {task !== undefined && <span className={streamCss.cardStatus}>{status}</span>}
+      {accountableOwner !== undefined && <TeamOwnerSeat owner={accountableOwner} delivered={credit.ownerDelivered} human={human} humanMemberId={humanMemberId} t={t} />}
       {task !== undefined && !resolved && owners.length === 0 && <span>{t('taskAwaitingClaim')}</span>}
-      {task !== undefined && !resolved && executors.length > 0 && <span className={streamCss.cardExecutor}>
-        <TeamAvatarStack owners={executors} label={claimersLabel(executors, t)} human={human} />
-        <span>{t('taskClaimRole')}</span>
+      {task !== undefined && !resolved && credit.executors.length > 0 && <span className={streamCss.cardExecutor}>
+        <TeamAvatarStack owners={credit.executors} label={credit.label} human={human} />
+        <span>{credit.role}</span>
       </span>}
       <span className={streamCss.cardMeta}>
         <span>{replies}</span>

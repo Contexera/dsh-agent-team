@@ -134,6 +134,21 @@ describe('Team Inbox surfaces', () => {
     await waitFor(() => expect(card.getAttribute('aria-current')).toBe('page'))
   })
 
+  it('shows the person expected to review even when the Human may also accept', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
+    const card = await b.view.findByRole('button', { name: '收件箱' })
+    await b.changeSubscriptionsReady()
+    b.seedInbox([inboxRow('w1', 'thread:review', {
+      task: { taskRef: 'task:1', projectRef: 'project:engineering', threadRef: 'thread:review', status: 'in_review', resolution: 'open', accountable: 'member:iris' },
+      liveClaimOwners: [{ memberId: 'member:builder', name: 'builder' }],
+      responsibility: { canAccept: true, reviewRecipient: { memberId: 'member:iris', name: 'Iris' } },
+    })])
+    await waitForEntryUnread(card, 1)
+    fireEvent.click(card)
+    const row = await b.view.findByRole('button', { name: /待 @Iris 验收/ })
+    expect(row.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('@builder 已交付')
+  })
+
   it('shows a private Task reminder as a direct notification without calling it a mention', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
     const card = await b.view.findByRole('button', { name: '收件箱' })
@@ -158,8 +173,8 @@ describe('Team Inbox surfaces', () => {
       ['待处理', 'todo'],
       ['进行中', 'in_progress'],
       ['待验收', 'in_review'],
-      ['已完成', 'done'],
-      ['已关闭', 'closed'],
+      ['已验收', 'done'],
+      ['已关闭，未验收', 'closed'],
     ] as const
     // One row per Task status plus the taskless control: the standing is the
     // Task's own fact, so no row may borrow its neighbour's, and a Thread that
@@ -168,7 +183,7 @@ describe('Team Inbox surfaces', () => {
       projectName: status,
       previewText: `${status} row`,
       taskNumber: index + 1,
-      task: { taskRef: `task:${index + 1}`, projectRef: 'project:engineering', threadRef: `thread:${status}`, status, resolution: 'open', accountable: 'member:human' },
+      task: { taskRef: `task:${index + 1}`, projectRef: 'project:engineering', threadRef: `thread:${status}`, status, resolution: status === 'done' ? 'accepted' : status === 'closed' ? 'closed' : 'open', accountable: 'member:human' },
     }))
     const tasklessRow = (): ReturnType<typeof inboxRow> => inboxRow('w1', 'thread:taskless', { projectName: 'taskless', previewText: 'taskless row', task: undefined, taskNumber: undefined })
     await b.changeSubscriptionsReady()

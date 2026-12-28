@@ -9,14 +9,15 @@ import css from './conversation.module.css'
 
 export interface TeamManagerGateProps extends PropsLocale<'team'> {
   readonly navigation: TeamNavigationSource
+  readonly workspaceId?: WorkspaceId | undefined
   readonly loadManagerSession: (request: AgentTeamManagerSessionRequest) => Promise<RemoteResult<AgentTeamManagerSessionResult>>
   readonly openResolvedManagerSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], workspaceId: WorkspaceId) => Promise<AgentTeamClientMemberStatus['member']['sessionId'] | undefined>
-  readonly resolveManagerSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], returnToSessionId?: AgentTeamClientMemberStatus['member']['sessionId']) => void
+  readonly resolveManagerSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], returnToSessionId?: AgentTeamClientMemberStatus['member']['sessionId'], workspaceId?: WorkspaceId) => void
   readonly showManagerWorkspaceEmpty: () => void
 }
 
-/** Resolves the Host-owned manager id before yielding the main seat to the shipped Conversation. */
-export function TeamManagerGate({ navigation, loadManagerSession, openResolvedManagerSession, resolveManagerSession, showManagerWorkspaceEmpty, t }: TeamManagerGateProps) {
+/** Resolves the active Workspace's Host-owned manager id before yielding the main seat to the shipped Conversation. */
+export function TeamManagerGate({ navigation, workspaceId, loadManagerSession, openResolvedManagerSession, resolveManagerSession, showManagerWorkspaceEmpty, t }: TeamManagerGateProps) {
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<string>()
@@ -27,8 +28,10 @@ export function TeamManagerGate({ navigation, loadManagerSession, openResolvedMa
     setFailure(undefined)
     void (async () => {
       try {
-        const response = await loadManagerSession({})
-        if (!active || navigation.getSnapshot().manager !== true) return
+        const response = await loadManagerSession(workspaceId === undefined ? {} : { workspaceId })
+        const snapshot = navigation.getSnapshot()
+        if (!active || snapshot.manager !== true) return
+        if (workspaceId !== undefined && snapshot.workspaceId !== undefined && snapshot.workspaceId !== workspaceId) return
         if (!response.ok) {
           setFailure(response.error.message)
           return
@@ -43,8 +46,10 @@ export function TeamManagerGate({ navigation, loadManagerSession, openResolvedMa
           return
         }
         const returnTo = await openResolvedManagerSession(result.sessionId, result.workspaceId)
-        if (!active || navigation.getSnapshot().manager !== true) return
-        resolveManagerSession(result.sessionId, returnTo)
+        const afterOpen = navigation.getSnapshot()
+        if (!active || afterOpen.manager !== true) return
+        if (workspaceId !== undefined && afterOpen.workspaceId !== undefined && afterOpen.workspaceId !== workspaceId) return
+        resolveManagerSession(result.sessionId, returnTo, result.workspaceId)
         requestAnimationFrame(() => {
           if (active && navigation.getSnapshot().managerSessionId === result.sessionId) {
             document.querySelector<HTMLElement>('[data-composer-input][contenteditable="true"]')?.focus()
@@ -57,7 +62,7 @@ export function TeamManagerGate({ navigation, loadManagerSession, openResolvedMa
       }
     })()
     return () => { active = false }
-  }, [attempt, loadManagerSession, navigation, openResolvedManagerSession, resolveManagerSession, showManagerWorkspaceEmpty])
+  }, [attempt, workspaceId, loadManagerSession, navigation, openResolvedManagerSession, resolveManagerSession, showManagerWorkspaceEmpty])
 
   return <main className={css.welcomeSurface} data-team-manager-gate>
     <div className={css.welcome}>

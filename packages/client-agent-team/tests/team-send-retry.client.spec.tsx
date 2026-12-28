@@ -163,7 +163,7 @@ describe('Team send retry', () => {
     runtime.publishAgentReply()
     const fresherReads = runtime.loadThreadHistory.mock.calls.length
     await waitFor(() => { expect(runtime.loadThreadHistory.mock.calls.length).toBeGreaterThan(fresherReads) })
-    expect(await runtime.view.findByText('已完成')).toBeTruthy()
+    expect(await runtime.view.findByText('已验收')).toBeTruthy()
 
     fireEvent.click(await waitForSend(runtime))
     await waitFor(() => { expect(runtime.reply).toHaveBeenCalledTimes(2) })
@@ -173,7 +173,7 @@ describe('Team send retry', () => {
     expect(second).toEqual(first)
     expect(second).toMatchObject({ baseRevision: 2, attachments: ['attachment:1'] })
     expect(runtime.putAttachment).toHaveBeenCalledTimes(1)
-    expect(await runtime.view.findByText('已完成')).toBeTruthy()
+    expect(await runtime.view.findByText('已验收')).toBeTruthy()
   })
 
   it('starts a new Main request after the draft changes', async () => {

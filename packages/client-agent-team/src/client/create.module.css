@@ -73,8 +73,11 @@
 
 .editorActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  justify-content: flex-end;
   margin-inline-start: auto;
+  min-width: 0;
 }
 
 @media (max-width: 540px), (max-height: 540px) {
@@ -223,6 +226,201 @@
 .roster {
   display: grid;
   gap: 2px;
+}
+
+/* One importable Member row: identity + dual actions (copy setup vs shared bring-in) + origin Workspace provenance. */
+.importRow {
+  align-items: center;
+  border-radius: var(--dsw-radius-md, 12px);
+  box-sizing: border-box;
+  display: grid;
+  gap: 2px 10px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  padding: 8px 10px;
+}
+
+@media (hover: hover) {
+  .importRow:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.importActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.importOrigin {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  grid-column: 2 / -1;
+  line-height: 16px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.importConflict {
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 11px;
+  grid-column: 2 / -1;
+  line-height: 16px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 380px) {
+  .importRow {
+    align-items: start;
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .importActions {
+    grid-column: 2;
+    grid-row: auto;
+    justify-self: start;
+    margin-top: 6px;
+  }
+}
+
+.copiedBanner {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: var(--dsw-radius-md, 12px);
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.copiedMeta {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workspaceList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.workspaceItem {
+  align-items: center;
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: var(--dsw-radius-sm, 8px);
+  color: var(--dsw-alias-label-primary);
+  display: inline-flex;
+  font-size: 12px;
+  gap: 6px;
+  line-height: 18px;
+  max-width: 100%;
+  padding: 3px 8px;
+}
+
+.workspaceName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaceHomeBadge {
+  color: var(--dsw-alias-label-tertiary);
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.workspaceAction {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 4px);
+  color: var(--dsw-alias-link);
+  cursor: pointer;
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 2px;
+}
+
+.workspaceAction:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.workspaceAction:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .workspaceAction:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+}
+
+.joinableGroup {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.joinableLabel {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.joinableList {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.joinableRow {
+  align-items: center;
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: var(--dsw-radius-sm, 8px);
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+
+.leaveConfirm {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirmActions {
+  justify-content: flex-end;
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.joinableCopy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.joinableConflict {
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 /* One Agent owner = identity row + indented responsibility block. The block aligns with the
@@ -641,3 +839,20 @@
     max-height: calc(100vh - 180px);
   }
 }
+
+.memberImpact {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-primary);
+  display: grid;
+  font-size: 13px;
+  gap: 8px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+}
+
+.dialogContent > .error + .memberImpact { margin-block-start: 12px; }
+.memberImpact p { margin: 0; }
+.memberImpact ul { margin: 2px 0 0; padding-inline-start: 18px; }
+.memberImpact > span { color: var(--dsw-alias-label-secondary); font-size: 12px; }

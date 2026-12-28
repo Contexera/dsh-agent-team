@@ -49,7 +49,7 @@ describe('Team Project board', () => {
     expect(b.view.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(boardTab.id)
     // The board is a full-content switch: the composer leaves with the feed.
     expect(b.view.queryByRole('textbox', { name: '消息内容' })).toBeNull()
-    for (const column of ['待处理', '进行中', '待验收', '已完成']) expect(b.view.getByText(column)).toBeTruthy()
+    for (const column of ['待处理', '进行中', '待验收', '已结束']) expect(b.view.getByText(column)).toBeTruthy()
     // The seeded Task sits in its state column with the entry row's facts
     // re-dealt for scanning: number, the opener's first line, nobody on it.
     const card = b.view.getByRole('button', { name: '打开 Task #1' })
@@ -62,7 +62,7 @@ describe('Team Project board', () => {
     expect(card.querySelector('time')?.getAttribute('dateTime')).toBe('2026-10-14T09:00:00.000Z')
     // An empty column still states its heading and its own zero; it does not
     // print a second placeholder row inside a column the count already closed.
-    const columns = b.view.getAllByText(/^(待处理|进行中|待验收|已完成)$/).map(head => head.parentElement)
+    const columns = b.view.getAllByText(/^(待处理|进行中|待验收|已结束)$/).map(head => head.parentElement)
     expect(columns).toHaveLength(4)
     expect(within(columns[1]!).queryByRole('button')).toBeNull()
 
@@ -248,7 +248,7 @@ describe('Team Project board', () => {
     // Seven resolved Tasks: more than the Host's default page of five.
     const finished = Array.from({ length: 7 }, (_unused, index) => ({
       workspaceId: 'w1', projectRef: 'project:engineering', projectName: 'engineering', threadRef: `thread:${index + 1}`,
-      task: { taskRef: `task:${index + 1}`, projectRef: 'project:engineering', threadRef: `thread:${index + 1}`, status: 'done', resolution: 'open', accountable: 'member:human' },
+      task: { taskRef: `task:${index + 1}`, projectRef: 'project:engineering', threadRef: `thread:${index + 1}`, status: index === 6 ? 'closed' : 'done', resolution: index === 6 ? 'closed' : 'accepted', accountable: 'member:human' },
       taskNumber: index + 1, subject: `已完成 ${index + 1}`, liveClaimOwners: [], accountableOwner: { memberId: 'member:human', name: 'human' },
       lastActivitySequence: index + 1, lastActivityAt: '2026-10-14T09:00:00.000Z', relation: 'project-owner', needsAcceptance: false,
     }))
@@ -262,13 +262,15 @@ describe('Team Project board', () => {
     fireEvent.click(await b.view.getByRole('tab', { name: '看板' }))
     // The column opens on the Host's page, so the oldest work is still hidden.
     expect(await b.view.findByText('已完成 7')).toBeTruthy()
+    expect(b.view.getByRole('button', { name: /Task #7.*已关闭，未验收/ })).toBeTruthy()
+    expect(b.view.getByRole('button', { name: /Task #6.*已验收/ })).toBeTruthy()
     expect(b.view.queryByText('已完成 1')).toBeNull()
-    fireEvent.click(b.view.getByRole('button', { name: '展开全部已完成' }))
+    fireEvent.click(b.view.getByRole('button', { name: '展开全部已结束任务' }))
     // Expanding asks for a deeper slice rather than re-deriving the old one.
     await waitFor(() => expect(b.view.getByText('已完成 1')).toBeTruthy())
     expect(b.loadTaskBoard.mock.calls.at(-1)?.[0]).toMatchObject({ finishedLimit: 100 })
     // The control retires once the column shows everything.
-    expect(b.view.queryByRole('button', { name: '展开全部已完成' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: '展开全部已结束任务' })).toBeNull()
     // A change event refreshes the board with whatever the reader had asked for:
     // the expanded page must survive it, or the column silently collapses under them.
     const beforeRefresh = b.loadTaskBoard.mock.calls.length
@@ -299,7 +301,7 @@ describe('Team Project board', () => {
     fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
     fireEvent.click(await b.view.getByRole('tab', { name: '看板' }))
     expect(await b.view.findByText('已完成 5')).toBeTruthy()
-    expect(b.view.queryByRole('button', { name: '展开全部已完成' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: '展开全部已结束任务' })).toBeNull()
   })
 
   it('retires the expand control at the deepest page the Host accepts', async () => {
@@ -321,11 +323,11 @@ describe('Team Project board', () => {
     fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
     fireEvent.click(await b.view.getByRole('tab', { name: '看板' }))
     expect(await b.view.findByText('已完成 101')).toBeTruthy()
-    fireEvent.click(b.view.getByRole('button', { name: '展开全部已完成' }))
+    fireEvent.click(b.view.getByRole('button', { name: '展开全部已结束任务' }))
     await waitFor(() => expect(b.view.getByText('已完成 2')).toBeTruthy())
     expect(b.loadTaskBoard.mock.calls.at(-1)?.[0]).toMatchObject({ finishedLimit: 100 })
     // Still truncated, but there is no deeper page to ask for.
-    expect(b.view.queryByRole('button', { name: '展开全部已完成' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: '展开全部已结束任务' })).toBeNull()
   })
 
   it('keeps the expanded finished column when an earlier default-page refresh finishes late', async () => {
@@ -343,7 +345,7 @@ describe('Team Project board', () => {
     b.loadTaskBoard.mockImplementation(async request => page(request.finishedLimit === 100))
     fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
     fireEvent.click(await b.view.findByRole('tab', { name: '看板' }))
-    const expand = await b.view.findByRole('button', { name: '展开全部已完成' })
+    const expand = await b.view.findByRole('button', { name: '展开全部已结束任务' })
 
     const pending = Promise.withResolvers<ReturnType<typeof page>>()
     b.loadTaskBoard.mockReturnValueOnce(pending.promise)
@@ -357,6 +359,6 @@ describe('Team Project board', () => {
     await act(async () => { pending.resolve(page(false)) })
 
     expect(b.view.getByText('Resolved task 1')).toBeTruthy()
-    expect(b.view.queryByRole('button', { name: '展开全部已完成' })).toBeNull()
+    expect(b.view.queryByRole('button', { name: '展开全部已结束任务' })).toBeNull()
   })
 })

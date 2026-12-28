@@ -212,3 +212,43 @@
   .activityRow { padding-inline: 0; }
   .newUpdates { max-width: calc(100% - 16px); }
 }
+
+.sourceRow {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+}
+
+.sourceList {
+  display: grid;
+  gap: 4px;
+  margin-block-end: 12px;
+}
+
+.sourceList button {
+  align-items: baseline;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px;
+  text-align: start;
+}
+
+.sourceList button span:first-child { color: var(--dsw-alias-label-secondary); flex: none; font-size: 12px; }
+.sourceList button span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.sourceList button[aria-pressed="true"] { background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) {
+  .sourceList button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.sourceList button:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+.originalEntry { min-width: 0; overflow-wrap: anywhere; }

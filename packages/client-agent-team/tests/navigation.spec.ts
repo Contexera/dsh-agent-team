@@ -63,6 +63,18 @@ describe('TeamNavigation', () => {
     })
   })
 
+  it.each([
+    ['a Project', (navigation: TeamNavigation) => { navigation.actions().selectProject('project:1' as never) }],
+    ['a Thread', (navigation: TeamNavigation) => { navigation.actions().selectThread('thread:1' as never, 'project:1' as never) }],
+  ])('returns from %s to the overview when the current Workspace is picked again', (_name, open) => {
+    const navigation = new TeamNavigation()
+    navigation.actions().selectWorkspace('workspace:one' as never)
+    navigation.actions().enterTeam()
+    open(navigation)
+    navigation.actions().selectWorkspace('workspace:one' as never)
+    expect(navigation.getSnapshot()).toEqual({ mode: 'team', workspaceId: 'workspace:one' })
+  })
+
   it('persists a taskless Thread with threadRef as the stable key', () => {
     const navigation = new TeamNavigation()
     navigation.actions().selectWorkspace('workspace:one' as never)
@@ -345,6 +357,25 @@ describe('TeamNavigation', () => {
 
     expect(navigation.getSnapshot()).toEqual({ mode: 'team', inbox: true })
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '')).toEqual({ mode: 'team', inbox: true })
+  })
+
+  it('switches to the new Workspace manager Session when changing Workspace while in manager mode', () => {
+    const navigation = new TeamNavigation()
+    navigation.actions().enterTeam()
+    navigation.actions().selectWorkspace('w1' as never)
+    navigation.actions().selectManager('session:return' as never)
+    navigation.actions().resolveManagerSession('session:manager-w1' as never, undefined, 'w1' as never)
+
+    // Switching to another Workspace keeps manager mode and the original return target, clearing only the old Session id.
+    navigation.actions().selectWorkspace('w2' as never)
+    expect(navigation.getSnapshot()).toEqual({
+      mode: 'team', workspaceId: 'w2', manager: true, returnToSessionId: 'session:return',
+    })
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '')).toEqual({ mode: 'team', workspaceId: 'w2', manager: true })
+
+    // Re-selecting the same Workspace exits manager mode to show that Workspace's overview.
+    navigation.actions().selectWorkspace('w2' as never)
+    expect(navigation.getSnapshot()).toEqual({ mode: 'team', workspaceId: 'w2' })
   })
 
   it('re-resolves the runtime manager Session after Back and Forward', () => {

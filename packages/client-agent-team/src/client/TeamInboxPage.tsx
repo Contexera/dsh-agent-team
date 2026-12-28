@@ -5,7 +5,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamConversationProps } from './slots.ts'
 import { mergeInboxRows, rowKey, type InboxSlice, type TeamMainInboxRow, type TeamQueueRow, type TeamThreadInboxRow } from './inbox-rows.ts'
-import { claimersLabel, formatTaskStatus, taskStatusDot } from './team-formatters.ts'
+import { claimersLabel, formatTaskStatus, taskActionLabel, taskStatusDot } from './team-formatters.ts'
 import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
 import { plainGist } from './text-gist.ts'
 import { namedAvatarOwners, TeamAvatarStack, type TeamAvatarHuman } from './TeamAvatarStack.tsx'
@@ -218,7 +218,7 @@ function InboxQueueRow({ row, t, showWorkspace, human, onOpen }: {
     showWorkspace={showWorkspace}
     // Match the Thread entry: who is on the work takes precedence over who last moved it.
     actor={owners.length > 0
-      ? <TeamAvatarStack owners={owners} label={claimersLabel(owners, t)} human={human} />
+      ? <TeamAvatarStack owners={owners} label={claimersLabel(owners, item.task?.status, t)} human={human} />
       : <InboxNewestActor actor={item.newestActor} human={human} reminder={reminder !== undefined} t={t} />}
     crumbEnd={<>
       {' '}
@@ -227,7 +227,7 @@ function InboxQueueRow({ row, t, showWorkspace, human, onOpen }: {
         {' '}
         <span className={inboxCss.rowTaskState} data-team-task-state={item.task.status}>
           <TeamStateDot size={8} state={taskStatusDot(item.task.status)} />
-          {formatTaskStatus(item.task.status, t)}
+          {taskActionLabel(item.responsibility, t) ?? formatTaskStatus(item.task.status, t)}
         </span>
       </>}
     </>}

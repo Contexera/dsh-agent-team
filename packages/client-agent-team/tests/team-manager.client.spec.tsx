@@ -21,10 +21,17 @@ describe('Team manager Session entry', () => {
 
     await waitFor(() => { expect(b.openSession).toHaveBeenCalledWith('manager-session') })
     await waitFor(() => { expect(b.view.container.querySelector('[data-phase]')).toBeTruthy() })
-    expect(b.managerSession).toHaveBeenCalledWith({})
-    expect(b.runtime.ctx.teamNavigation.getSnapshot()).toMatchObject({ manager: true, managerSessionId: 'manager-session' })
+    expect(b.managerSession).toHaveBeenCalledWith({ workspaceId: 'w1' })
+    expect(b.runtime.ctx.teamNavigation.getSnapshot()).toMatchObject({ manager: true, workspaceId: 'w1', managerSessionId: 'manager-session' })
     expect(entry.getAttribute('aria-current')).toBe('page')
     expect(b.view.container.querySelector('[data-team-manager-gate]')).toBeNull()
+    // Team manager sits below the Workspace selector inside the Workspace scope, separated from global Inbox and Task board.
+    const browser = b.view.container.querySelector('[data-slot="sidebar.workspaces"]')!
+    const buttons = [...browser.querySelectorAll('button')]
+    const triggerIndex = buttons.findIndex(button => button.hasAttribute('data-team-workspace-trigger'))
+    const managerIndex = buttons.findIndex(button => button.getAttribute('data-team-action') === 'manager')
+    expect(triggerIndex).toBeGreaterThan(-1)
+    expect(managerIndex).toBeGreaterThan(triggerIndex)
 
     fireEvent.click(b.view.getByRole('button', { name: '# engineering' }))
     await waitFor(() => { expect(b.view.container.querySelector('[data-team-project]')).toBeTruthy() })
@@ -81,10 +88,11 @@ describe('Team manager Session entry', () => {
 
     fireEvent.click(await b.view.findByRole('button', { name: '新开对话' }))
     await waitFor(() => { expect(b.openSession).toHaveBeenCalledWith('manager-session-2') })
-    expect(b.newManagerSession).toHaveBeenCalledWith({ expectedSessionId: 'manager-session' })
+    expect(b.newManagerSession).toHaveBeenCalledWith({ expectedSessionId: 'manager-session', workspaceId: 'w1' })
     expect(b.runtime.ctx.teamNavigation.getSnapshot().managerSessionId).toBe('manager-session-2')
     await waitFor(() => {
       expect(b.runtime.slots.entriesOfSlot('conversation.hero.agentPreset').map(entry => entry.options.priority)).toEqual([-200])
+      expect(b.runtime.slots.entriesOfSlot('conversation.hero.workspace').map(entry => entry.options.priority)).toEqual([-200])
       expect(b.runtime.slots.entriesOfSlot('conversation.input.permission').map(entry => entry.options.priority)).toEqual([-200])
       expect(b.runtime.slots.entriesOfSlot('conversation.session.header.actions').map(entry => entry.options.id)).toEqual(['agent-preset'])
     })
@@ -94,6 +102,7 @@ describe('Team manager Session entry', () => {
     expect(mainViewSessionId(b)).toBe('ordinary-session')
     await waitFor(() => {
       expect(b.runtime.slots.entriesOfSlot('conversation.hero.agentPreset')).toHaveLength(1)
+      expect(b.runtime.slots.entriesOfSlot('conversation.hero.workspace')).toHaveLength(1)
       expect(b.runtime.slots.entriesOfSlot('conversation.input.permission')).toHaveLength(1)
       expect(b.runtime.slots.entriesOfSlot('conversation.session.header.actions')).toHaveLength(1)
     })
@@ -253,6 +262,37 @@ describe('Team manager Session entry', () => {
     expect(refresh).toHaveBeenCalledTimes(2)
     expect(b.openSession).toHaveBeenCalledTimes(3)
     expect(b.runtime.ctx.teamNavigation.getSnapshot().managerSessionId).toBe('manager-session')
+    await b.runtime.dispose()
+  })
+
+  it('switches seamlessly between per-Workspace manager Sessions and preserves the ordinary return target', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
+    fireEvent.click(b.view.getByRole('button', { name: '团队管理' }))
+    await waitFor(() => { expect(b.openSession).toHaveBeenCalledWith('manager-session') })
+    expect(b.managerSession).toHaveBeenLastCalledWith({ workspaceId: 'w1' })
+
+    // Switch Workspace from Alpha (w1) to Beta (w2) while in Team manager: opens Beta's manager Session directly.
+    fireEvent.click(b.view.getByRole('button', { name: '工作区，Alpha' }))
+    fireEvent.click(await b.view.findByRole('menuitem', { name: 'Beta' }))
+    await waitFor(() => { expect(b.openSession).toHaveBeenCalledWith('manager-session-w2') })
+    expect(b.managerSession).toHaveBeenLastCalledWith({ workspaceId: 'w2' })
+    expect(b.runtime.ctx.teamNavigation.getSnapshot()).toMatchObject({
+      manager: true, workspaceId: 'w2', managerSessionId: 'manager-session-w2', returnToSessionId: 'ordinary-session',
+    })
+
+    // Starting a new conversation in Beta replaces only Beta's manager Session.
+    fireEvent.click(await b.view.findByRole('button', { name: '新开对话' }))
+    await waitFor(() => { expect(b.openSession).toHaveBeenCalledWith('manager-session-w2-2') })
+    expect(b.newManagerSession).toHaveBeenCalledWith({ expectedSessionId: 'manager-session-w2', workspaceId: 'w2' })
+
+    // Switching back to Alpha resumes Alpha's untouched manager Session.
+    fireEvent.click(b.view.getByRole('button', { name: '工作区，Beta' }))
+    fireEvent.click(await b.view.findByRole('menuitem', { name: 'Alpha' }))
+    await waitFor(() => { expect(mainViewSessionId(b)).toBe('manager-session') })
+
+    // Leaving Team restores the original ordinary Session captured before the first manager visit.
+    fireEvent.click(b.view.getByRole('button', { name: '对话' }))
+    await waitFor(() => { expect(mainViewSessionId(b)).toBe('ordinary-session') })
     await b.runtime.dispose()
   })
 

@@ -39,6 +39,7 @@ export interface TeamMessageProps {
   /** Resolved quote context from the Host, never the body, so a quote cannot drift from the Message it points at. */
   readonly replyTo?: { readonly senderName: string; readonly excerpt: string; readonly messageRef: AgentTeamMessageRef } | undefined
   /** Pass the ref as an argument so every memoized row can share one stable quote callback. */
+  readonly onLinkTask?: ((messageRef: AgentTeamMessageRef) => void) | undefined
   readonly onReply?: ((messageRef: AgentTeamMessageRef) => void) | undefined
   /** Jumps to the Message this one quotes, which travels as the argument; absent keeps the quote inert. */
   readonly onOpenReplyTo?: ((messageRef: AgentTeamMessageRef) => void) | undefined
@@ -128,7 +129,7 @@ function areMessagePropsEqual(previous: TeamMessageProps, next: TeamMessageProps
  * Ref-cache subscriptions live in the memoized row so cache updates can render it independently.
  * Callers must keep mention names and ref callbacks identity-stable.
  */
-export const TeamMessage = memo(function TeamMessage({ senderName, memberId, human, avatarUrl, body, occurredAt, mentionNames, senderTitle, grouped, readerName, replyTo, onReply, onOpenReplyTo, rowActions, messageRef, replyTarget, replyFlash, showGroupedTime, cardOpen, onToggleCard, attachments, loadAttachment, openAttachment, loadAttachmentApplications, t, onOpenRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf, onOpenMemberSession, children }: TeamMessageProps) {
+export const TeamMessage = memo(function TeamMessage({ senderName, memberId, human, avatarUrl, body, occurredAt, mentionNames, senderTitle, grouped, readerName, replyTo, onReply, onLinkTask, onOpenReplyTo, rowActions, messageRef, replyTarget, replyFlash, showGroupedTime, cardOpen, onToggleCard, attachments, loadAttachment, openAttachment, loadAttachmentApplications, t, onOpenRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf, onOpenMemberSession, children }: TeamMessageProps) {
   const avatarStyle = human ? undefined : { '--team-avatar-hue': memberHue(memberId) } as CSSProperties
   const identityImage = useAvatarImage(human ? avatarUrl : undefined)
   // Chat style is a local reading preference: it turns off run grouping so every Message
@@ -299,6 +300,10 @@ export const TeamMessage = memo(function TeamMessage({ senderName, memberId, hum
         {onReply !== undefined && <button type="button" className={css.cardAction} data-quote-message="" onClick={() => { if (messageRef !== undefined) onReply(messageRef) }}
           aria-label={t?.('replyToMessage') ?? 'Quote this message'}>
           {t?.('replyMessage') ?? 'Quote'}
+        </button>}
+        {onLinkTask !== undefined && messageRef !== undefined && <button type="button" className={css.cardAction} data-link-task=""
+          onClick={() => { onLinkTask(messageRef) }} aria-label={t?.('linkMessageTask')}>
+          {t?.('linkTask')}
         </button>}
         <span className={css.cardStatus} role="status" aria-live="polite">{copyState === 'idle' ? '' : copyLabel}</span>
       </div>}

@@ -153,6 +153,8 @@ export async function createBenchRuntime(
       await runtime.sessions.add({ id: 'ordinary-session', summary: { title: 'Ordinary', cwd: '/work/alpha' } })
       await runtime.sessions.add({ id: 'manager-session', summary: { title: '团队管理', cwd: '/work/alpha' } })
       await runtime.sessions.add({ id: 'manager-session-2', summary: { title: '团队管理', cwd: '/work/alpha' } })
+      await runtime.sessions.add({ id: 'manager-session-w2', summary: { title: '团队管理', cwd: '/work/beta' } })
+      await runtime.sessions.add({ id: 'manager-session-w2-2', summary: { title: '团队管理', cwd: '/work/beta' } })
       // The workspace service restores the Human's saved selection at boot; the
       // bench seeds the same `mainView` retention so return-target captures see
       // a live selection.
@@ -163,7 +165,7 @@ export async function createBenchRuntime(
           { workspaceId: 'w1' as WorkspaceId, title: 'Alpha', path: '/work/alpha', sessionIds: managerCurrent
             ? ['ordinary-session', 'manager-session-2']
             : ['ordinary-session', 'manager-session', 'manager-session-2'], createdAt: '', updatedAt: '' },
-          { workspaceId: 'w2' as WorkspaceId, title: 'Beta', path: '/work/beta', sessionIds: [], createdAt: '', updatedAt: '' },
+          { workspaceId: 'w2' as WorkspaceId, title: 'Beta', path: '/work/beta', sessionIds: ['manager-session-w2', 'manager-session-w2-2'], createdAt: '', updatedAt: '' },
         ] as never
       })
       await runtime.root.declare({
@@ -180,6 +182,7 @@ export async function createBenchRuntime(
       // The manager fixture mounts the Conversation but not the optional preset
       // plugins. Keep their public seats present so shadow release is observable.
       runtime.slots.inject('conversation.hero.agentPreset', () => runtime.slots.register({ name: 'conversation.hero.agentPreset' }, (() => null) as never))
+      runtime.slots.inject('conversation.hero.workspace', () => runtime.slots.register({ name: 'conversation.hero.workspace' }, (() => null) as never))
       runtime.slots.inject('conversation.input.permission', () => runtime.slots.register({ name: 'conversation.input.permission' }, (() => null) as never))
       runtime.slots.inject('conversation.session.header.actions', () => runtime.slots.register({ name: 'conversation.session.header.actions', id: 'agent-preset', order: -10 }, (() => null) as never))
       const disposeWorkspace = runtime.slots.register({ name: 'sidebar.workspaces', priority: 0 }, BaselineWorkspace as never)

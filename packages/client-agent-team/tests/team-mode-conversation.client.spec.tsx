@@ -845,7 +845,7 @@ describe('Team conversation surfaces', () => {
 
   it('restores persisted Team mode, reconciles a stale Workspace, renders the rail, and unloads cleanly', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'stale' })
-    expect(await b.view.findByRole('heading', { name: '项目' })).toBeTruthy()
+    expect(await b.view.findByRole('heading', { name: 'Alpha' })).toBeTruthy()
     await vi.waitFor(() => expect(b.runtime.ctx.teamNavigation.getSnapshot().workspaceId).toBe('w1'))
 
     fireEvent.click(b.view.getByRole('button', { name: 'Toggle fixture sidebar' }))
@@ -864,7 +864,7 @@ describe('Team conversation surfaces', () => {
 
   it('states the current Workspace on one line and switches through its menu', async () => {
     const b = await runtimeWithTeam({ mode: 'team' })
-    expect(await b.view.findByRole('heading', { name: '项目' })).toBeTruthy()
+    expect(await b.view.findByRole('heading', { name: 'Alpha' })).toBeTruthy()
     // The selector renders in the wide sidebar only, and collapsing the fixture
     // keeps that wide surface mounted for another 150ms (SidebarRoot's collapse
     // settle) before the rail replaces it. Every assertion below reads the wide

@@ -71,6 +71,7 @@ export function TeamWorkspaceSidebarLayout({
           <IconChecklistOutlineRegular size={16} />
         </button>
       </Tooltip>
+      <span className={css.railDivider} aria-hidden="true" />
       <Tooltip label={t('teamManager')} side="right">
         <button type="button" className={css.railButton} aria-label={t('teamManager')} aria-current={managerIsCurrent ? 'page' : undefined} data-team-action="manager" onClick={() => { selectManager() }}>
           <IconSlidersTwoOutlineRegular size={16} />
@@ -102,10 +103,12 @@ export function TeamWorkspaceSidebarLayout({
       <InboxMark unread={inboxTotal} />
       <span className={css.inboxCardLabel}>{t('inboxTitle')}</span>
     </button>
-    {/* The Task board crosses Workspaces like the Inbox, so it stands beside it above the selector rather than inside its scope. */}
+    {/* The Task board crosses Workspaces like the Inbox, so both stand above the scope divider. */}
     <button type="button" className={css.taskBoardCard} aria-label={t('taskBoard')} aria-current={boardIsCurrent ? 'page' : undefined} onClick={selectBoard}><span className={css.taskBoardGlyph}><IconChecklistOutlineRegular size={16} /></span><span className={css.inboxCardLabel}>{t('taskBoard')}</span></button>
-    <button type="button" className={css.taskBoardCard} aria-label={t('teamManager')} aria-current={managerIsCurrent ? 'page' : undefined} data-team-action="manager" onClick={() => { selectManager() }}><span className={css.taskBoardGlyph}><IconSlidersTwoOutlineRegular size={16} /></span><span className={css.inboxCardLabel}>{t('teamManager')}</span></button>
+    <div className={css.scopeDivider} aria-hidden="true" />
     {workspaceSelector}
+    {/* Team manager belongs to the selected Workspace: each Workspace keeps its own management Session, cwd, and rules. */}
+    <button type="button" className={css.taskBoardCard} aria-label={t('teamManager')} aria-current={managerIsCurrent ? 'page' : undefined} data-team-action="manager" onClick={() => { selectManager() }}><span className={css.taskBoardGlyph}><IconSlidersTwoOutlineRegular size={16} /></span><span className={css.inboxCardLabel}>{t('teamManager')}</span></button>
     {panels !== undefined && <div className={css.workspaceSection}>
       <div ref={panels.projectsRef}>
         <SidebarEditorContext.Provider value={projects.onOpen}>{panels.projects}</SidebarEditorContext.Provider>

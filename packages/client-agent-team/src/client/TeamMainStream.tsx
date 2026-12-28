@@ -7,10 +7,10 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamConversationProps } from './slots.ts'
 import type { TeamDraftKey, TeamDraftStore } from './drafts.ts'
-import type { ProjectReply, ProjectSendMode } from './composer-sends.ts'
+import type { ProjectReply, ProjectSendMode, ProjectTaskSource } from './composer-sends.ts'
 import { mergeSettledComposerUploads, reconcileComposerUploads, type ComposerUpload } from './requests.ts'
 import { mainEntryKey, useMainStream } from './main-stream.ts'
-import { renderMainStreamEntry } from './main-stream-entries.tsx'
+import { mainTimelineRows, renderMainStreamEntry } from './main-stream-entries.tsx'
 import { TeamComposer } from './TeamComposer.tsx'
 import { TeamThreadStartControls } from './TeamThreadStartControls.tsx'
 import type { TeamMessageProps } from './TeamMessage.tsx'
@@ -84,6 +84,7 @@ export function TeamMainStream({
   const [mode, setMode] = useState<ProjectSendMode>('main')
   const startingThread = mode !== 'main'
   const asTask = mode === 'task'
+  const [taskSource, setTaskSource] = useState<ProjectTaskSource>()
   const [reply, setReply] = useState<ProjectReply>()
   const [openCard, setOpenCard] = useState<AgentTeamMessageRef>()
   const [flashedMessage, setFlashedMessage] = useState<AgentTeamMessageRef>()
@@ -98,6 +99,7 @@ export function TeamMainStream({
   const clearSelection = (): void => {
     uploads.current = []
     setPendingFiles([])
+    setTaskSource(undefined)
     setReply(undefined)
     setMode('main')
   }
@@ -109,6 +111,7 @@ export function TeamMainStream({
     setPendingFiles(uploads.current.map(upload => upload.file))
     setMode(previous?.address.mode ?? 'main')
     setReply(previous?.address.replyTo)
+    setTaskSource(previous?.address.taskSource)
     void previous?.pending?.then(settled => {
       if (activeOpen.current === open && settled.kind === 'answered' && settled.clearedDraft && drafts.getSnapshot(draftKey).draft === '') {
         clearSelection()
@@ -138,9 +141,23 @@ export function TeamMainStream({
   }, [drafts, draftKey])
   const entriesRef = useRef(entries)
   entriesRef.current = entries
+  const changeSource = useCallback((source?: ProjectTaskSource): void => {
+    if (sending.current) return
+    drafts.projectSends.changeSelection(draftKey)
+    clearSendFeedback()
+    setTaskSource(source)
+    setOpenCard(undefined)
+    setReply(undefined)
+    setMode('task')
+  }, [drafts, draftKey, clearSendFeedback])
+  const handleLinkTask = useCallback((ref: AgentTeamMessageRef): void => {
+    const entry = findMessageEntry(entriesRef.current, ref)
+    if (entry) changeSource({ ref, preview: plainGist(entry.message.body) })
+  }, [changeSource])
   const handleReply = useCallback((messageRef: AgentTeamMessageRef | undefined): void => {
     drafts.projectSends.changeSelection(draftKey)
     setMode('main')
+    setTaskSource(undefined)
     if (messageRef === undefined) {
       setReply(undefined)
       return
@@ -173,11 +190,13 @@ export function TeamMainStream({
   const handleOpenReplyTo = useCallback((messageRef: AgentTeamMessageRef): void => { jumpToMessage(messageRef) }, [jumpToMessage])
   const toggleThreadStart = (open: boolean): void => {
     drafts.projectSends.changeSelection(draftKey)
+    setTaskSource(undefined)
     setMode(open ? 'discussion' : 'main')
     if (open) setReply(undefined)
   }
   const changeAsTask = (next: boolean): void => {
     drafts.projectSends.changeSelection(draftKey)
+    if (!next) setTaskSource(undefined)
     setMode(next ? 'task' : 'discussion')
   }
 
@@ -196,12 +215,13 @@ export function TeamMainStream({
       uploads.current = reconcileComposerUploads(pendingFiles, uploads.current)
       const settled = await drafts.projectSends.send(draftKey, {
         workspaceId, projectRef, mode, body: draft.trim(),
+        ...(asTask && taskSource ? { taskSource } : {}),
         ...(mode !== 'main' || reply === undefined ? {} : { replyTo: reply }),
       }, uploads.current, {
         putAttachment,
-        submit: ({ mode: kind, replyTo: replySnapshot, ...request }) => kind === 'main'
+        submit: ({ mode: kind, replyTo: replySnapshot, taskSource: origin, ...request }) => kind === 'main'
           ? postMainMessage({ ...request, ...(replySnapshot === undefined ? {} : { replyToMessageRef: replySnapshot.messageRef }) })
-          : startThread({ ...request, kind }),
+          : startThread({ ...request, kind, ...(kind === 'task' && origin ? { sourceMainRefs: [origin.ref] } : {}) }),
       })
       if (activeOpen.current !== open) return
       uploads.current = mergeSettledComposerUploads(uploads.current, settled.uploads)
@@ -232,19 +252,20 @@ export function TeamMainStream({
 
   const entryContext = {
     marked: stream.marked, t, nameOf, members, handleByMember, human, humanMemberId, humanName,
-    openCard, replyTarget, flashedMessage, onOpenDiscussion, onOpenTask,
+    openCard, replyTarget, flashedMessage, onOpenDiscussion, onOpenTask, onLinkEvent: pending ? undefined : changeSource,
     messageProps: {
       ...(humanAvatarUrl === undefined ? {} : { avatarUrl: humanAvatarUrl }),
       loadAttachment: getAttachment,
       ...(openAttachment === undefined ? {} : { openAttachment }),
       ...(loadAttachmentApplications === undefined ? {} : { loadAttachmentApplications }),
       onOpenRef: openRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf,
+      onLinkTask: pending ? undefined : handleLinkTask,
       onOpenMemberSession: openMemberSession, onToggleCard: handleToggleCard, onReply: handleReply, onOpenReplyTo: handleOpenReplyTo,
     },
   }
 
   const blocks = chunkRunsWithDays(
-    entries,
+    mainTimelineRows(entries),
     entry => entry.kind === 'message' ? entry.message.sender : mainEntryKey(entry),
     entry => entry.occurredAt,
   )
@@ -287,6 +308,8 @@ export function TeamMainStream({
         replyTo,
         onCancelReply: () => { handleReply(undefined) },
       })}
+      taskSource={taskSource}
+      onCancelSource={() => { changeSource() }}
       toolbarExtra={<TeamThreadStartControls open={startingThread} asTask={asTask} pending={pending} onOpenChange={toggleThreadStart} onAsTaskChange={changeAsTask} t={t} />}
       t={t}
     />

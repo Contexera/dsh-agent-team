@@ -3,13 +3,14 @@ import type {
   AgentTeamClientMemberStatus, AgentTeamMainTimelineEntry, AgentTeamMemberId, AgentTeamMessageRef,
   AgentTeamOwnerActivity, AgentTeamSubscriptionActivity, AgentTeamTaskRef, AgentTeamThreadRef,
 } from '@contexera/dsh-agent-team/types'
+import type { ProjectTaskSource } from './composer-sends.ts'
 import type { TeamKey } from './locales.ts'
 import type { TeamConversationProps } from './slots.ts'
 import { mainEntryKey } from './main-stream.ts'
 import type { TeamAvatarHuman } from './TeamAvatarStack.tsx'
 import { TeamMessage, type TeamMessageProps } from './TeamMessage.tsx'
 import { TeamRunDivider } from './TeamRunDivider.tsx'
-import { TeamThreadCard } from './TeamThreadCard.tsx'
+import { TeamThreadCard, TeamLinkedTasks } from './TeamThreadCard.tsx'
 import { rosterAccountableOwner } from './refs.ts'
 import { formatAbsoluteTime, formatInboxTime } from './team-time.ts'
 import { memberTag } from './team-formatters.ts'
@@ -34,12 +35,13 @@ interface EntryContext {
   readonly openCard: AgentTeamMessageRef | undefined
   readonly replyTarget: AgentTeamMessageRef | undefined
   readonly flashedMessage: AgentTeamMessageRef | undefined
+  readonly onLinkEvent: ((source: ProjectTaskSource) => void) | undefined
   readonly onOpenDiscussion: (threadRef: AgentTeamThreadRef) => void
   readonly onOpenTask: (threadRef: AgentTeamThreadRef, taskRef: AgentTeamTaskRef, taskNumber: number) => void
   readonly messageProps: Pick<TeamMessageProps,
     'avatarUrl' | 'loadAttachment' | 'openAttachment' | 'loadAttachmentApplications' | 'onOpenRef'
     | 'onResolveTaskRefs' | 'onResolveThreadRefs' | 'projectNameOf' | 'memberOf' | 'onOpenMemberSession'
-    | 'onToggleCard' | 'onReply' | 'onOpenReplyTo'>
+    | 'onToggleCard' | 'onReply' | 'onLinkTask' | 'onOpenReplyTo'>
 }
 
 const SUBSCRIPTION_ACTIVITY_KEYS = {
@@ -82,7 +84,11 @@ function renderActivityRow(entry: EntryOf<'activity'>, key: string, unread: stri
   </div>
 }
 
-function renderSubscriptionEvent(entry: EntryOf<'subscription-event'>, key: string, unread: string | undefined, t: Translate) {
+export function SubscriptionEvent({ entry, t, onLinkEvent }: {
+  readonly entry: EntryOf<'subscription-event'>
+  readonly t: Translate
+  readonly onLinkEvent?: EntryContext['onLinkEvent']
+}) {
   // What a script printed is data. It is rendered as text, never parsed for
   // mentions or Markdown, and the marker states that boundary on screen.
   // The block is content, not a system notice: its mark seats where a Message's identity seats and the head,
@@ -90,19 +96,19 @@ function renderSubscriptionEvent(entry: EntryOf<'subscription-event'>, key: stri
   // subscription, when, and how much to trust it — so the warning is a clause there instead of a sentence
   // repeated under every event, and the title is the one place a reader aims at, so a link is the title.
   const { event } = entry.event
-  return <div className={streamCss.entry} data-main-entry="subscription-event" data-unread={unread} key={key}>
-    <div className={streamCss.subscriptionEvent}>
-      <p className={streamCss.subscriptionEventHead}>
-        <span className={streamCss.subscriptionEventLabel}>{entry.event.subscriptionName}</span>
-        <time className={streamCss.subscriptionEventTime} dateTime={entry.occurredAt} title={formatAbsoluteTime(entry.occurredAt)}>{formatInboxTime(entry.occurredAt, t)}</time>
-        <span className={streamCss.subscriptionEventWarning}>{t('mainSubscriptionEventUntrusted')}</span>
+  return <div className={streamCss.subscriptionEvent}>
+    <p className={streamCss.subscriptionEventHead}>
+      <span className={streamCss.subscriptionEventLabel}>{entry.event.subscriptionName}</span>
+      <time className={streamCss.subscriptionEventTime} dateTime={entry.occurredAt} title={formatAbsoluteTime(entry.occurredAt)}>{formatInboxTime(entry.occurredAt, t)}</time>
+      <span className={streamCss.subscriptionEventWarning}>{t('mainSubscriptionEventUntrusted')}</span>
+      {onLinkEvent && <button className={streamCss.linkEvent} type="button" aria-label={t('linkEventTask')}
+        onClick={() => { onLinkEvent({ ref: entry.event.eventRef, preview: event.title }) }}>{t('linkTask')}</button>}
+    </p>
+    <div className={streamCss.subscriptionEventBody}>
+      <p className={streamCss.subscriptionEventTitle}>
+        {event.url === undefined ? event.title : <a href={event.url} target="_blank" rel="noreferrer noopener">{event.title}</a>}
       </p>
-      <div className={streamCss.subscriptionEventBody}>
-        <p className={streamCss.subscriptionEventTitle}>
-          {event.url === undefined ? event.title : <a href={event.url} target="_blank" rel="noreferrer noopener">{event.title}</a>}
-        </p>
-        {event.detail === undefined ? null : <p className={streamCss.subscriptionEventDetail}>{event.detail}</p>}
-      </div>
+      {event.detail === undefined ? null : <p className={streamCss.subscriptionEventDetail}>{event.detail}</p>}
     </div>
   </div>
 }
@@ -129,7 +135,7 @@ function renderThreadCard(entry: EntryOf<'thread-card'>, key: string, unread: st
 }
 
 function renderMessageEntry(entry: EntryOf<'message'>, previous: AgentTeamMainTimelineEntry | undefined, key: string, unread: string | undefined, {
-  members, humanMemberId, humanName, handleByMember, openCard, replyTarget, flashedMessage, t, messageProps,
+  members, humanMemberId, humanName, handleByMember, openCard, replyTarget, flashedMessage, t, messageProps, onOpenTask,
 }: EntryContext) {
   const { message } = entry
   const senderStatus = members.find(status => status.member.memberId === message.sender)
@@ -149,7 +155,7 @@ function renderMessageEntry(entry: EntryOf<'message'>, previous: AgentTeamMainTi
         t={t}
         occurredAt={message.occurredAt}
         mentionNames={mentionNamesOf(entry.mentions, handleByMember, humanName)}
-        grouped={previous?.kind === 'message'}
+        grouped={previous?.kind === 'message' && !previous.taskCards?.length}
         showGroupedTime
         cardOpen={openCard === message.messageRef}
         messageRef={message.messageRef}
@@ -165,8 +171,22 @@ function renderMessageEntry(entry: EntryOf<'message'>, previous: AgentTeamMainTi
         replyFlash={flashedMessage === message.messageRef}
         {...(senderStatus === undefined ? {} : { senderTitle: senderStatus.member.description })}
       />
+      <TeamLinkedTasks cards={entry.taskCards} roster={{ members, humanName, humanMemberId }} t={t} onOpenTask={onOpenTask} />
     </div>
   </Fragment>
+}
+
+/** A burst of Tasks just beneath its source already has one row per Task.
+ * Keep the standalone card after a gap, intervening conversation, or a page boundary. */
+export function mainTimelineRows(entries: readonly AgentTeamMainTimelineEntry[]) {
+  let group: { at: string; tasks: Set<AgentTeamTaskRef> } | undefined
+  return entries.filter(entry => {
+    if (entry.kind === 'thread-card' && entry.card.task && !entry.unread && !entry.direct
+      && group?.tasks.has(entry.card.task.taskRef) && !isRunGap(group.at, entry.occurredAt)) return false
+    group = entry.taskCards?.length
+      ? { at: entry.occurredAt, tasks: new Set(entry.taskCards.map(link => link.card.task.taskRef)) } : undefined
+    return true
+  })
 }
 
 export function renderMainStreamEntry(entry: AgentTeamMainTimelineEntry, previous: AgentTeamMainTimelineEntry | undefined, context: EntryContext) {
@@ -176,7 +196,10 @@ export function renderMainStreamEntry(entry: AgentTeamMainTimelineEntry, previou
   const unread = context.marked.has(key) ? '' : undefined
   switch (entry.kind) {
     case 'activity': return renderActivityRow(entry, key, unread, context)
-    case 'subscription-event': return renderSubscriptionEvent(entry, key, unread, context.t)
+    case 'subscription-event': return <div className={streamCss.entry} data-main-entry="subscription-event" data-unread={unread} key={key}>
+      <SubscriptionEvent entry={entry} t={context.t} onLinkEvent={context.onLinkEvent} />
+      <TeamLinkedTasks cards={entry.taskCards} roster={context} t={context.t} onOpenTask={context.onOpenTask} />
+    </div>
     case 'thread-card': return renderThreadCard(entry, key, unread, context)
     case 'message': return renderMessageEntry(entry, previous, key, unread, context)
   }

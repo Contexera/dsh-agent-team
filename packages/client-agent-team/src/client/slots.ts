@@ -19,6 +19,8 @@ import type {
   AgentTeamJoinWorkspaceRequest,
   AgentTeamJoinWorkspaceResult,
   AgentTeamLeaveWorkspaceRequest,
+  AgentTeamMemberImpact,
+  AgentTeamMemberImpactRequest,
   AgentTeamLeaveWorkspaceResult,
   AgentTeamAttachmentApplication,
   AgentTeamAttachmentApplicationsRequest,
@@ -176,6 +178,7 @@ export type TeamSidebarProps = PropsRuntime<'sidebar.workspaces'>
     recycleMember: (request: AgentTeamRecycleMemberRequest) => Promise<RemoteResult<AgentTeamRecycleMemberResult>>
     archiveMember: (request: AgentTeamArchiveMemberRequest) => Promise<RemoteResult<AgentTeamArchiveMemberResult>>
     joinWorkspace: (request: AgentTeamJoinWorkspaceRequest) => Promise<RemoteResult<AgentTeamJoinWorkspaceResult>>
+    loadMemberImpact: (request: AgentTeamMemberImpactRequest) => Promise<RemoteResult<AgentTeamMemberImpact>>
     leaveWorkspace: (request: AgentTeamLeaveWorkspaceRequest) => Promise<RemoteResult<AgentTeamLeaveWorkspaceResult>>
     /** Session-independent Host model catalog (`llm.models`); needs no live Member. */
     loadModels: () => Promise<RemoteResult<TeamModelCatalog>>
@@ -244,4 +247,10 @@ export type TeamConversationProps = PropsRuntime<'main'> & PropsLocale<'team'> &
   loadManagerSession: (request: AgentTeamManagerSessionRequest) => Promise<RemoteResult<AgentTeamManagerSessionResult>>
   openResolvedManagerSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], workspaceId: WorkspaceId) => Promise<AgentTeamClientMemberStatus['member']['sessionId'] | undefined>
   showManagerWorkspaceEmpty: () => void
+  /** Workspace overview provisioning & manager handoff. */
+  addMember: (request: AgentTeamAddMemberRequest) => Promise<RemoteResult<AgentTeamAddMemberResult>>
+  createProject: (request: AgentTeamCreateProjectRequest) => Promise<RemoteResult<AgentTeamCreateProjectResult>>
+  addProjectOwner: (request: AgentTeamProjectOwnerRequest) => Promise<RemoteResult<AgentTeamProjectOwnerResult>>
+  loadModels: () => Promise<RemoteResult<TeamModelCatalog>>
+  selectManager: () => void
 }

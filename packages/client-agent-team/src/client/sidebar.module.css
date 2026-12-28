@@ -284,6 +284,23 @@
   justify-content: center;
 }
 
+/* Visual boundary between cross-Workspace destinations (Inbox, Task board) and the active Workspace scope below. */
+.scopeDivider {
+  background: var(--dsw-alias-border-l2);
+  flex: 0 0 1px;
+  height: 1px;
+  margin: 8px 4px 6px;
+}
+
+.railDivider {
+  background: var(--dsw-alias-border-l2);
+  display: block;
+  flex: 0 0 1px;
+  height: 1px;
+  margin: 2px 0;
+  width: 20px;
+}
+
 /* Anchored to the glyph rather than the control, so the wide card and the 36px rail button put the same dot on the same corner. Zero renders no mark. */
 .inboxMark {
   display: inline-flex;
@@ -675,6 +692,18 @@
   position: absolute;
   right: -3px;
   width: 12px;
+}
+
+.sharedWorkspaceChip {
+  background: var(--dsw-alias-button-ghost-active-fill);
+  border-radius: var(--dsw-radius-sm, 6px);
+  color: var(--dsw-alias-state-business-primary);
+  flex: none;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
+  margin-right: 2px;
+  padding: 1px 5px;
 }
 /* Scoped through the row: the shared roster class rides the same element and is declared later, so at equal specificity an
    unscoped `.agentCopy` never applied. No main-axis centring: a centred flex line would walk the identity off the avatar's left edge. */

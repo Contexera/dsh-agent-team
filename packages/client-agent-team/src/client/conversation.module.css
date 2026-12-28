@@ -90,7 +90,7 @@
 /* A followed Thread reads as pressed. The shipped `Button` paints nothing for `aria-pressed`, so the
    two standings used to differ by a stroke alone; this takes the shipped selected vocabulary (Pill and
    ClockPicker: the ghost-active fill under a same-family stroke) rather than a second solid fill,
-   because acceptance is the one primary this band carries. The attribute is part of the selector so the
+   reserving the solid fill for acceptance when it falls to the reader. The attribute is part of the selector so the
    state rests on the button's own semantics.
    The outline variant keeps a transparent layout border and paints its stroke as an inset shadow whose
    colour reads `--dsh-button-outline-color`, so the pressed state restyles that variable and leaves the
@@ -139,6 +139,8 @@
   align-items: center;
   min-height: 30px;
 }
+
+.surfaceHeaderWithTabs .headerCopy { width: 100%; }
 
 /* The stacked band aligns its copy to the top: the description hangs under the title, so centring the row would float the
    pair against actions that are taller than one line. */

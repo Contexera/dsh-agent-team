@@ -4,7 +4,7 @@ import type { AgentTeamClientMemberStatus, AgentTeamMemberId } from '@contexera/
 import { IconPaperclipOutlineMedium, IconSendOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TeamConversationProps } from './slots.ts'
 import type { TeamDraftKey, TeamDraftStore } from './drafts.ts'
-import type { ReplyTarget } from './composer-sends.ts'
+import type { ProjectTaskSource, ReplyTarget } from './composer-sends.ts'
 import { TeamPresenceDot } from './TeamPresenceDot.tsx'
 import { mentionSurfaceOf, type MentionGroupKey } from './mention-presentation.ts'
 import { useComposerFiles } from './composer-files.ts'
@@ -27,7 +27,7 @@ function deliverableRecipients(
   ])].sort()
 }
 
-export function TeamComposer({ members, followerMemberIds, projectMemberIds, ownerMemberIds, drafts, draftKey, pending, notice, error, onEdit, onSubmit, placeholder, pendingFiles, onFilesChange, replyTo, onCancelReply, toolbarExtra, t }: {
+export function TeamComposer({ members, followerMemberIds, projectMemberIds, ownerMemberIds, drafts, draftKey, pending, notice, error, onEdit, onSubmit, placeholder, pendingFiles, onFilesChange, replyTo, onCancelReply, taskSource, onCancelSource, toolbarExtra, t }: {
   readonly members: readonly AgentTeamClientMemberStatus[]
   /** Current Thread followers; the Thread surface passes them so they form this Thread's group. */
   readonly followerMemberIds?: ReadonlySet<AgentTeamMemberId>
@@ -48,6 +48,8 @@ export function TeamComposer({ members, followerMemberIds, projectMemberIds, own
   /** Upload-capable surfaces pass this to enable the "+" file picker; the reply path omits it. */
   readonly pendingFiles?: readonly File[]
   readonly onFilesChange?: (files: readonly File[]) => void
+  readonly taskSource?: ProjectTaskSource | undefined
+  readonly onCancelSource?: (() => void) | undefined
   readonly replyTo?: ReplyTarget | undefined
   readonly onCancelReply?: (() => void) | undefined
   /** Extra controls after the attach button, for surfaces whose send has modes. */
@@ -90,6 +92,10 @@ export function TeamComposer({ members, followerMemberIds, projectMemberIds, own
     inputRef.current?.focus({ preventScroll: true })
   }, [])
 
+  useLayoutEffect(() => {
+    if (taskSource) inputRef.current?.focus({ preventScroll: true })
+  }, [taskSource])
+
   // A notice settles after a read-only submission span; restore focus so the Human can keep typing.
   useEffect(() => {
     if (notice === undefined || pending) return
@@ -124,6 +130,14 @@ export function TeamComposer({ members, followerMemberIds, projectMemberIds, own
     <div className={css.card} data-team-composer {...dropHandlers}>
       {dropHover && <p className={css.notice} role="status" data-drop-active>{t('composerDropHint')}</p>}
       {notice !== undefined && <p className={css.notice} role="status">{notice}</p>}
+      {taskSource !== undefined && <div className={css.replyBanner} data-task-source-banner="" role="status">
+        <span className={css.replyBannerBody}>
+          <span className={css.replyBannerAuthor}>{t('taskSource')}</span>
+          <span className={css.replyBannerText}>{taskSource.preview}</span>
+        </span>
+        <button type="button" className={css.replyBannerCancel} onClick={onCancelSource} disabled={pending}
+          aria-label={t('removeTaskSource')} title={t('removeTaskSource')}>×</button>
+      </div>}
       {replyTo !== undefined && <div className={css.replyBanner} data-reply-banner="">
         <span className={css.replyBannerBody}>
           <span className={css.replyBannerAuthor}>{t('replyingTo', { name: replyTo.senderName })}</span>
