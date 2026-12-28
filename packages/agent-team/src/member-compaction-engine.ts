@@ -2,7 +2,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { CommandId } from '@deepseek-ai/dsh-commands'
-import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, type Message, type RequestMessage, type ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { SessionSeq } from '@deepseek-ai/dsh-session'
 import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { MEMBER_SUMMARY_INSTRUCTION_TOKENS } from './member-compaction.ts'
 import type {} from './index.ts'
@@ -19,16 +20,28 @@ export interface MemberStepRoute extends MemberSummaryRoute {
 }
 
 type SummaryInput = {
-  readonly messages: readonly Message[]
   readonly tools?: readonly ToolSchema[]
+  readonly messages: readonly RequestMessage[]
+  readonly inputTokens: number
 }
 
 type SummaryDecision =
   | { readonly kind: 'committed' }
   | { readonly kind: 'route'; readonly route: MemberSummaryRoute }
 
+/** Mirrors upstream `BasicCompactionEngine` summary output-cap margin (`min(32768, room / 4)`). */
+const SUMMARY_MARGIN_TOKENS = 32_768
+const SUMMARY_MARGIN_ROOM_SHARE = 4
+
 const sameRoute = (left: MemberSummaryRoute, right: MemberSummaryRoute): boolean =>
   left.provider === right.provider && left.model === right.model
+
+/** Whether upstream `BasicCompactionEngine` may retry this error after shortening tool results or omitting oldest messages. */
+const isRetryableSummarySizeError = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return false
+  const code = (error as { readonly code?: unknown }).code
+  return code === 'COMPACTION_SUMMARY_TOO_LARGE' || code === CONTEXT_WINDOW_EXCEEDED_CODE
+}
 
 export default class MemberCompactionEngine extends BasicCompactionEngine {
   private stepRoute: MemberStepRoute | undefined
@@ -36,12 +49,17 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
   private readonly manualAgents = new WeakSet<Agent>()
   private readonly summaryFailures = new WeakSet<Agent>()
   private readonly degradedRoutes = new WeakMap<Agent, MemberSummaryRoute>()
+  private readonly lastSummaryErrors = new WeakMap<Agent, unknown>()
 
-  override compactIfNeeded(agent: Agent, trigger: CompactionTrigger, signal: AbortSignal): Promise<CompactionResult | null> {
+  override async compactIfNeeded(agent: Agent, trigger: CompactionTrigger, signal: AbortSignal): Promise<CompactionResult | null> {
     if (trigger === 'pressure' && this.ctx.get('agentTeam')?.config.memberCompaction.get().enabled === true) {
-      return Promise.resolve(null)
+      return null
     }
-    return super.compactIfNeeded(agent, trigger, signal)
+    return this.trackSummaryOutcome(agent, signal, () => super.compactIfNeeded(agent, trigger, signal))
+  }
+
+  override compactRegion(start: SessionSeq, end: SessionSeq, agent: Agent, signal?: AbortSignal): Promise<CompactionResult> {
+    return this.trackSummaryOutcome(agent, signal, () => super.compactRegion(start, end, agent, signal))
   }
 
   /** Bind the step's fixed route, or clear it at that step's end. */
@@ -80,6 +98,26 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
     }
   }
 
+  /**
+   * Open the route circuit only once the outer compaction transaction exits with
+   * a summarization error — after `BasicCompactionEngine` has exhausted its own
+   * bounded tool-result shortening and oldest-message omission retries. A shrink
+   * rejection after a successful summary leaves the circuit closed.
+   */
+  private async trackSummaryOutcome<T>(agent: Agent, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+    this.lastSummaryErrors.delete(agent)
+    try {
+      return await run()
+    } catch (error) {
+      if (signal?.aborted !== true && !this.manualAgents.has(agent) && this.lastSummaryErrors.get(agent) === error) {
+        this.recordFailure(agent, this.circuitRoute(agent))
+      }
+      throw error
+    } finally {
+      this.lastSummaryErrors.delete(agent)
+    }
+  }
+
   protected override async summarize(
     input: SummaryInput,
     agent: Agent,
@@ -91,23 +129,32 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
     if (!this.manualAgents.has(agent) && route !== undefined && this.degraded(agent, route)) {
       throw new Error(`agent-team: summarization is paused for ${route.provider}/${route.model} after a bounded failure`)
     }
+    const noteFailure = (error: unknown): void => {
+      if (signal?.aborted === true || this.manualAgents.has(agent)) return
+      if (isRetryableSummarySizeError(error)) {
+        // Defer circuit opening until the outer transaction finishes upstream's
+        // bounded tool-result shortening and oldest-message omission retries.
+        this.lastSummaryErrors.set(agent, error)
+      } else {
+        this.recordFailure(agent, route)
+      }
+    }
     try {
       return await this.attemptSummary(input, agent, decision, signal)
     } catch (error) {
       // Cancellation opens nothing.
       if (signal?.aborted === true) throw error
       if (decision.kind !== 'route' || this.alternativeSpent) {
-        this.recordFailure(agent, route)
+        noteFailure(error)
         throw error
       }
       // One further route, once per step: no rotation, no second alternative.
       this.alternativeSpent = true
       if (route !== undefined) this.degradedRoutes.delete(agent)
       try {
-        return await super.summarize(input, agent, signal)
+        return await this.attemptCommittedSummary(input, agent, signal)
       } catch (alternativeError) {
-        if (signal?.aborted) throw alternativeError
-        this.recordFailure(agent, route)
+        noteFailure(alternativeError)
         throw alternativeError
       }
     }
@@ -119,18 +166,32 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
     return agent.session.requestHeader()?.config
   }
 
+  /** Run the committed route once without upstream's own fallback bouncing back to the failed step route. */
+  private attemptCommittedSummary(input: SummaryInput, agent: Agent, signal?: AbortSignal) {
+    const committed = agent.session.requestHeader()?.config
+    if (committed === undefined || this.config.summarizationProvider !== '' || this.explicitSummaryTarget(committed)) {
+      return super.summarize(input, agent, signal)
+    }
+    return this.attemptRouteSummary(input, agent, { provider: committed.provider, model: committed.model }, signal)
+  }
+
   private attemptSummary(input: SummaryInput, agent: Agent, decision: SummaryDecision, signal?: AbortSignal) {
-    if (decision.kind === 'committed') return super.summarize(input, agent, signal)
+    if (decision.kind === 'committed') return this.attemptCommittedSummary(input, agent, signal)
+    return this.attemptRouteSummary(input, agent, decision.route, signal)
+  }
+
+  private attemptRouteSummary(input: SummaryInput, agent: Agent, route: MemberSummaryRoute, signal?: AbortSignal) {
     // DSH chooses the last answered route from a Session projection. Override
     // only this call's summary policy, keeping the real Session and its history.
-    const route = decision.route
     const policy = this.policyFor(route)
+    const maxTokens = this.summaryCap(route)
     const config = {
       ...this.config,
       modelPolicies: [],
       summarizationProvider: policy?.summarizationProvider || route.provider,
       summarizationModel: policy?.summarizationModel || route.model,
-      maxTokens: this.summaryCap(route),
+      maxTokens,
+      minSummaryTokens: this.summaryMinTokens(route, maxTokens),
     }
     const engine = Object.create(this, { config: { value: config } })
     return super.summarize.call(engine, input, agent, signal)
@@ -164,8 +225,13 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
     return { kind: 'route', route: stepRoute }
   }
 
-  /** Whether `route` can hold this call's own input, instruction and cap inside its window; equality refuses. */
-  async canHoldSummary(agent: Agent, input: { readonly messages: readonly Message[] }, route: MemberSummaryRoute, signal?: AbortSignal): Promise<boolean> {
+  /** Whether `route` leaves at least `minSummaryTokens` of output after upstream's room margin. */
+  async canHoldSummary(
+    agent: Agent,
+    input: { readonly messages: readonly RequestMessage[]; readonly inputTokens?: number | undefined },
+    route: MemberSummaryRoute,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     const llm = this.ctx.get('llm')
     const meter = this.ctx.get('tokenMeter')
     if (llm === undefined || meter === undefined) return false
@@ -176,9 +242,13 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
       return false
     }
     if (window === undefined) return false
-    const transcript = input.messages.reduce((sum, message) => sum + meter.estimateMessage(message), 0)
-    return transcript + MEMBER_SUMMARY_INSTRUCTION_TOKENS + estimateToolsTokens(agent.session.requestHeader())
-      + this.summaryCap(route) < window
+    const inputTokens = input.inputTokens
+      ?? (input.messages.reduce((sum, message) => sum + meter.estimateMessage(message as Message), 0)
+        + estimateToolsTokens(agent.session.requestHeader()))
+    const cap = this.summaryCap(route)
+    const room = window - (inputTokens + MEMBER_SUMMARY_INSTRUCTION_TOKENS)
+    const fitted = Math.min(cap, Math.floor(room - Math.min(SUMMARY_MARGIN_TOKENS, room / SUMMARY_MARGIN_ROOM_SHARE)))
+    return fitted >= this.summaryMinTokens(route, cap)
   }
 
   /** A configured summary target outranks the step's route. */
@@ -189,6 +259,11 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
   /** The cap this route resolves to: its own override, else the shared default. */
   private summaryCap(route: MemberSummaryRoute): number {
     return this.policyFor(route)?.maxTokens ?? this.config.maxTokens
+  }
+
+  /** Minimum output tokens upstream's summarizer requires for this route's policy. */
+  private summaryMinTokens(route: MemberSummaryRoute, cap: number): number {
+    return Math.min(this.policyFor(route)?.minSummaryTokens ?? this.config.minSummaryTokens, cap)
   }
 
   private policyFor(route: MemberSummaryRoute) {

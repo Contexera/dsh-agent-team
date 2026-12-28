@@ -46,7 +46,7 @@ function fakeAgent(ctx: Context): Agent {
     session: { surface: { nodes: [] }, events: [] } as never,
     inbox: {} as never,
     cancel() {}, whenIdle: async () => {}, runMaintenance: async task => task(new AbortController().signal),
-    send() {}, followup() {}, steer() {}, inject() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {},
   } as Agent
 }
 
@@ -69,7 +69,7 @@ function agentWithSession(ctx: Context, session: Session): Agent {
     session,
     inbox: {} as never,
     cancel() {}, whenIdle: async () => {}, runMaintenance: async task => task(new AbortController().signal),
-    send() {}, followup() {}, steer() {}, inject() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {},
   } as Agent
 }
 

@@ -215,7 +215,7 @@ describe('Team manager Session Host runtime', () => {
   })
 
   it('does not restore a removed Workspace\'s manager into another registration of the same directory', async () => {
-    const { ctx, workspaceId, root } = await realHarness()
+    const { ctx, workspaceId, checkout, root } = await realHarness()
     const workspace = ctx.workspaceRegistry.get(workspaceId)!
     const store = new MemoryPointerStore()
     const runtime = runtimeFor(ctx, { store, root, workspace: workspace as never })
@@ -227,7 +227,7 @@ describe('Team manager Session Host runtime', () => {
     store.pointer = { ...store.pointer!, workspaceId: WorkspaceId('workspace:removed') }
     const restarted = runtimeFor(ctx, {
       store, root, workspace: workspace as never,
-      reader: { read: async () => ({ ok: true, inspection: { header: { cwd: workspace.path, agentPreset: 'team-manager' } } }) as never },
+      reader: { read: async () => ({ ok: true, inspection: { header: { cwd: checkout, agentPreset: 'team-manager' } } }) as never },
     })
     onTestFinished(() => restarted.dispose())
     expect(await restarted.preRestore()).toMatchObject({ status: 'unavailable', diagnostic: { class: 'workspace-unavailable' } })

@@ -244,12 +244,23 @@ export async function mountTeamMemberHost(options: TeamMemberHostOptions): Promi
     ctx.storage.mount('domain', facility)
     ctx.provide('storageDomain', facility)
     const workspaceId = WorkspaceId('workspace:fixture')
+    const pathForWorkspace = (id: WorkspaceId) =>
+      id === workspaceId ? checkout : otherCheckouts.find((_, i) => id === WorkspaceId(`workspace:other-${i + 1}`))
     ctx.provide('workspaceRegistry', {
       get: (id: WorkspaceId) => {
-        const path = id === workspaceId ? checkout : otherCheckouts.find((_, i) => id === WorkspaceId(`workspace:other-${i + 1}`))
-        return path === undefined ? undefined : { id, path, attachSession: async () => {} }
+        const path = pathForWorkspace(id)
+        return path === undefined ? undefined : { id, defaultEnvironmentId: `env:${id}`, attachSession: async () => {} }
       },
       list: () => [],
+      environments: {
+        get: (envId: string) => {
+          const id = WorkspaceId(envId.replace(/^env:/, ''))
+          const path = pathForWorkspace(id)
+          return path === undefined ? undefined : { id: envId, resources: [{ kind: 'dir' as const, path }] }
+        },
+        mainDirectory: (envId: string) => pathForWorkspace(WorkspaceId(envId.replace(/^env:/, ''))) ?? checkout,
+        unavailable: async () => [],
+      },
       archiveSession: async () => {},
     })
     const teamFiber = await ctx.plugin(AgentTeam)

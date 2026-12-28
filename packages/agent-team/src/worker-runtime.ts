@@ -932,7 +932,7 @@ export interface WorkerSessionSink {
 }
 
 export class TeamWorkerProvider implements SubagentProvider {
-  readonly capabilities = Object.freeze({ agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false })
+  readonly capabilities = Object.freeze({ agentOptions: false, agentPreset: false, depthLimit: false })
   readonly inheritsParentContext = false
 
   /**

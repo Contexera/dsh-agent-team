@@ -54,8 +54,13 @@ async function boot(failure: ManagerFailureOptions) {
   ctx.storage.mount('domain', facility)
   ctx.provide('storageDomain', facility)
   ctx.provide('workspaceRegistry', {
-    get: (id: WorkspaceId) => id === alpha ? { id, path: process.cwd(), attachSession: async () => {} } : undefined,
-    list: () => [{ id: alpha, path: process.cwd() }],
+    get: (id: WorkspaceId) => id === alpha ? { id, defaultEnvironmentId: `env:${id}`, attachSession: async () => {} } : undefined,
+    list: () => [{ id: alpha, defaultEnvironmentId: `env:${alpha}` }],
+    environments: {
+      get: (envId: string) => envId === `env:${alpha}` ? { id: envId, resources: [{ kind: 'dir' as const, path: process.cwd() }] } : undefined,
+      mainDirectory: () => process.cwd(),
+      unavailable: async () => [],
+    },
     archiveSession: async () => {},
   })
   ctx.provide('agents', {

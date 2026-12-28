@@ -35,24 +35,6 @@ export function memberCompactionThreshold(tokens: number, contextWindow: number 
 }
 
 /**
- * Output allowance for one request whose route declares a real cap — an
- * explicit maxTokens or the adapter's defaultMaxTokens. `requestedTokens` is
- * never undefined here: an uncapped route must not be given one, because the
- * value persists in the request header and the compaction engine validates
- * `window − reservedCompletionTokens − headroomTokens` against it on every
- * model switch. Inventing `window − input − reserve` for an uncapped route
- * inflates maxTokens toward the whole window, fails that validation, and can
- * never self-heal — the rejected switch produces no new request to reprice.
- * An undefined reservation is exactly what the upstream engine treats as
- * uncapped, so the correct clamp for such a route is no clamp at all.
- */
-export function memberOutputTokens(inputTokens: number, contextWindow: number, requestedTokens: number | undefined): number {
-  const available = Math.floor(contextWindow - inputTokens - MEMBER_OUTPUT_RESERVE)
-  if (available < 1) throw new Error('agent-team: context leaves no safe output space after compaction')
-  return Math.min(requestedTokens ?? available, available)
-}
-
-/**
  * The header the newest provider count belongs to: the `request/header` in force
  * when the last usage-bearing `assistant/message` settled. A failed, aborted, or
  * still-streaming attempt logs a header and no usage, so the latest header is
@@ -111,13 +93,6 @@ export interface MemberUnreachableCompaction {
   readonly clear: () => void
 }
 
-interface OutputClamp {
-  readonly provider: string
-  readonly model: string
-  readonly applied: number
-  readonly requested: number | undefined
-}
-
 async function requestModelInfo(ctx: Context, request: LlmCallConfig, signal: AbortSignal): Promise<LlmResolvedModelInfo | undefined> {
   const llm = ctx.get('llm')
   if (llm === undefined) throw new Error('agent-team: LLM runtime unavailable')
@@ -158,7 +133,6 @@ async function compactMemberInput({
   const engine = engineFor()
   if (engine === undefined) throw new Error('agent-team: Member reached its context budget without a compaction engine')
   const member = memberEngineFor(engineFor)
-  // A paused summary route still has to pass the request's output-space check.
   if (member !== undefined && member.degraded(agent, request)) {
     ctx.logger.warn(`agent-team: ${request.provider}/${request.model} summarized nothing after a bounded attempt; passing this request through without a checkpoint (${measured} tokens) until its route or summary configuration changes`)
     return measured
@@ -204,8 +178,6 @@ export function installMemberCompaction(
   let accepted: { context: AssembleContext; presentation: PromptPresentation } | undefined
   let assembly: PromptAssembly | undefined
   let retry = false
-  let loggedClamp: OutputClamp | undefined
-  let preparedClamp: OutputClamp | undefined
   let stepRoute: MemberStepRoute | undefined
   // `stepRoute` clears at every step end, so it cannot witness a route change:
   // the last route a step actually bound survives across steps for the compare.
@@ -242,14 +214,7 @@ export function installMemberCompaction(
       unreachable.overflows = 0
       if (unreachable.reported) unreachableCompaction?.clear()
       unreachable.reported = false
-      return
     }
-    if (event.type !== 'request/header') return
-    const actual = event.data.header.config
-    // An adapter may clamp further; adopt what it logged to restore the original.
-    loggedClamp = preparedClamp !== undefined && actual.provider === preparedClamp.provider
-      && actual.model === preparedClamp.model && actual.maxTokens !== undefined
-      ? { ...preparedClamp, applied: actual.maxTokens } : undefined
   })
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     if (context.toolStep?.agent !== agent) return next()
@@ -283,11 +248,6 @@ export function installMemberCompaction(
     signal.throwIfAborted()
     if (retiring()) throw new Error('agent-team: cannot prepare a request for a retiring Member')
     const request = { ...proposed }
-    if (loggedClamp !== undefined && request.maxTokens === loggedClamp.applied) {
-      if (loggedClamp.requested === undefined) delete request.maxTokens
-      else request.maxTokens = loggedClamp.requested
-    }
-    preparedClamp = undefined
     const step = stepRoute
     // One frozen selection: a hook rewriting the request makes the target a guess.
     if (step !== undefined && (step.provider !== request.provider || step.model !== request.model)) {
@@ -306,18 +266,12 @@ export function installMemberCompaction(
     if (assembly === undefined && accepted !== undefined) assembly = await ctx.systemPrompt.assemble(accepted.context)
     const measure = (): number => measureMemberInput(ctx, agent, request, offered, assembly, assembly?.tools, retry)
     const measured = measure()
-    const inputTokens = measured >= threshold
-      ? await compactMemberInput({ ctx, agent, request, signal, engineFor, threshold, measure, measured }) : measured
-    if (window === undefined) return request
-    const requested = request.maxTokens ?? info?.defaultMaxTokens
-    // No declared cap anywhere: leave the request uncapped rather than inventing
-    // one — see the memberOutputTokens contract for the switch-validation deadlock.
-    if (requested === undefined) return request
-    const outputTokens = memberOutputTokens(inputTokens, window, requested)
-    if (outputTokens < requested) {
-      preparedClamp = { provider: request.provider, model: request.model, applied: outputTokens, requested: request.maxTokens }
-      return { ...request, maxTokens: outputTokens }
+    if (measured >= threshold) {
+      await compactMemberInput({ ctx, agent, request, signal, engineFor, threshold, measure, measured })
     }
+    // Output-cap fitting belongs to DSH's LlmService.stream() (`fitOutputCap`),
+    // which lowers only the adapter call without mutating `request/header` and
+    // lets BasicCompactionEngine retry replies cut at the lowered cap.
     return request
   }
 
@@ -327,7 +281,9 @@ export function installMemberCompaction(
   // write a checkpoint. A route the circuit no longer names — a switch, a cleared
   // failure — starts over, matching the circuit's own reset. This observes only;
   // the waterfall's action stays with the compaction engine.
-  ctx.on('agent/request-error', ({ failure }, next) => {
+  ctx.on('agent/request-finish', ({ reason }, next) => {
+    if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
+    const { failure } = reason
     if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE) return next()
     const route = agent.session.requestHeader()?.config
     const member = memberEngineFor(engineFor)

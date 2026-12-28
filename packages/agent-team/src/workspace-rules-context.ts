@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { matchesAnyProducerKind } from './context-source.ts'
 import { utf8HeadOnLineBoundary } from './text.ts'
@@ -60,7 +61,7 @@ export interface WorkspaceRulesTag {
   readonly textDigest: string
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'contexera-agent-team-workspace-rules-context': {
       kind: 'contexera-agent-team-workspace-rules-context'

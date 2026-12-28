@@ -62,7 +62,7 @@ Member 状态上的 `diagnostic` 仅由运行时派生（不落盘），Host 重
 
 ## Session 持久化与重放
 
-- 本 bundle 目标为 DSH `0.3.0-rc.1` Session 持久化（Harness 负责 v0–V4 JSONL 格式迁移）。Team 仅对旧版 `team/thread-read` 快照保留原地窄归一化，禁止新增自定义 Session 迁移或兜底存储路径。
+- 本 bundle 目标为 DSH `0.4.0-rc.1` Session 持久化（Harness 负责 v0–V4 JSONL 格式迁移）。Team 仅对旧版 `team/thread-read` 快照保留原地窄归一化，禁止新增自定义 Session 迁移或兜底存储路径。
 
 ## Attention 与 Inbox 权威
 

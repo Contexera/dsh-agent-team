@@ -185,17 +185,17 @@ Record candidate tag, symptom, affected interface, reproduction command, and nex
 
 ## 6. Current baseline
 
-The current certified baseline is DSH `0.3.0-rc.1`; the paragraphs below preserve the history that produced the preceding baselines.
+The current certified baseline is DSH `0.4.0-rc.1`; the paragraphs below preserve the history that produced the preceding baselines.
 
-The DSH peers state exactly that certified line, `>=0.3.0-rc.1 <0.3.1`. The same bounds apply to `engines.dsh`. Later builds require separate verification.
+The DSH peers state exactly that certified line, `>=0.4.0-rc.1 <0.4.1`. The same bounds apply to `engines.dsh`. Later builds require separate verification.
 
 The removed `@deepseek-ai/dsh-invariants` peer likewise left with the registry row it named when the invariant companion began validating on its own.
 
 Team's direct runtime dependencies are `@botiverse/oar`, `yaml`, and `zod`, listed separately from the Harness peers. The Worker runtime uses OAR for engine execution and observation.
 
-`zod` carries an exact pin (`4.6.6`), not a range. Typert generation puts this bundle's packages inside the host workspace for type analysis, and the DSH `0.3.0-rc.1` bundle declares that same exact version; a caret range there resolves a second copy and splits `ZodType` into two incompatible declarations. A zod patch therefore moves this pin deliberately, on the round that certifies the host carrying it, instead of drifting in through a caret.
+`zod` carries an exact pin (`4.6.6`), not a range. Typert generation puts this bundle's packages inside the host workspace for type analysis, and the DSH `0.4.0-rc.1` bundle declares that same exact version; a caret range there resolves a second copy and splits `ZodType` into two incompatible declarations. A zod patch therefore moves this pin deliberately, on the round that certifies the host carrying it, instead of drifting in through a caret.
 
-The vendored SQLite backend originated at `0.2.2-rc.1`. The byte-compatibility tests compare it with `@deepseek-ai/dsh-storage-sqlite` pinned to `0.3.0-rc.1` as a development dependency.
+The vendored SQLite backend originated at `0.2.2-rc.1`. The byte-compatibility tests compare it with `@deepseek-ai/dsh-storage-sqlite` pinned to `0.4.0-rc.1` as a development dependency.
 
 The `0.1.5-rc.1` baseline this replaced was certified over Typert generation, full typecheck, 499 tests (1 skipped), build, pack checks, lint, and real browser composition with published-layout installation, Remote mount, Team entry/exit, and ordinary DSH restoration, on peers `>=0.1.5-rc.1 <0.1.6`. `0.1.5-rc.2` was certified on those same peers with no manifest change.
 
@@ -498,3 +498,25 @@ Published-bundle check (§3.6): `0.3.0-rc.2`'s `evaluatePluginCompatibility` ref
 Evidence on an isolated worktree from `96efcce` against a clean `dsh-v0.3.0-rc.2` checkout (455 links, 742 path mappings): Typert output byte-identical, `npm run typecheck` (0 errors), `npm run build`, `npm run lint` (oxlint `1.76.0`, 0 errors, 2 warnings), `check:artifact` (661 entries, 180 runtime imports), `npm test` (248 files, 3223 passed, 1 skipped), and real-Chrome `test:browser -- --deep` (21/21 passed, 0 failed, 208 screenshots).
 
 §3.5 installed the packed candidate tarball (`>=0.3.0-rc.1 <0.3.1`) with `@deepseek-ai/dsh@0.3.0-rc.2` in an empty directory: 702 packages, 378 `@deepseek-ai/dsh*` packages all at `0.3.0-rc.2` (0 `0.3.0-rc.1`), 56/56 direct DSH peers satisfied, single Cordis `4.2.0` and React `19.3.1`, all five exported ESM entries importable, and `dsh@0.3.0-rc.2` `plugin add` + `--dump-config` composed cleanly.
+
+### DSH 0.4.0-rc.1
+
+Certification of [DSH 0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1) (`a27af8b272`, published with both npm `latest` and `next` on `0.4.0-rc.1`) passed on 2026-12-28. All 55 direct `@deepseek-ai/dsh-*` peers and `engines.dsh` move atomically to `>=0.4.0-rc.1 <0.4.1`, `@deepseek-ai/cordis` moves to `^4.3.0`, `@deepseek-ai/dsh-storage-sqlite` devDependency moves to `0.4.0-rc.1`, and `zod` stays pinned at `4.6.6`.
+
+Breaking upstream changes adapted: Workspace storage moved to v3 environments (`Workspace.path` and `Workspace.status()` removed; Team resolves main and multi-directory environment resources via `workspaceRegistry.environments` and `environments.unavailable()`).
+
+Cordis 4.3.0 moved associated Remote keys to `remote:*`; `@deepseek-ai/dsh-llm` moved `MessageSourceMap` augmentations to `@deepseek-ai/dsh-llm/types`; `agent/request-error` became `agent/request-finish`; `SubagentCapabilities.outputSchema` was removed; and `typert/generator` consolidated at `src/index.ts`.
+
+`BasicCompactionEngine` updated `SummarizationInput`, `minSummaryTokens`/omission retries, and its `agent.model.current()` fallback (requiring explicit committed-route pinning on retry).
+
+Simplifications enabled by `0.4.0-rc.1`: deleted manual `OutputClamp` / `memberOutputTokens` clamping in `member-compaction.ts` because `LlmService.stream()` natively runs `fitOutputCap` without mutating `request/header`. Removed unused `@deepseek-ai/dsh-client-ui-input-trigger` from `dsh.client.inject` and `peerDependencies` (56 → 55 direct DSH peers), and hardened cold-reload manager return-target resolution against `workspaces.list` baseline arrival.
+
+Published-bundle check (§3.6): `dsh@0.4.0-rc.1` rejects published `@contexera/dsh-agent-team@0.3.1` outright via `engines.dsh` (`>=0.3.0-rc.1 <0.3.1`), making this round release-blocking while npm `latest` points at `0.4.0-rc.1`.
+
+Existing-history upgrade and rollback (§3.6): a real `dsh@0.3.0-rc.1` + Team `0.3.1` home (Workspace v2, Project, Task, Member gen 1 + recycled gen 2, Manager) upgraded cleanly under `dsh@0.4.0-rc.1` + candidate tarball (`workspace.json` v2→v3, all 3 JSONL artifacts loaded cleanly, ledger restored, Member gen 2 and Manager completed turns with `environment/change`).
+
+Direct downgrade to `0.3.0-rc.1` is fail-closed (`stored version 3 is not accepted by version 2`), and rollback from the pre-upgrade backup reopened cleanly under `0.3.0-rc.1` + `0.3.1`.
+
+Evidence on isolated `dsh-v0.4.0-rc.1` (764 path mappings): Typert byte-identical, `npm run typecheck` (0 errors), `npm run build`, `check:artifact` (682 entries, 184 runtime imports), `verify-desktop-strip-boot.mjs`, `audit-ui-parity.mjs` (0 errors, 0 warnings), `oxlint@1.76.0` (0 errors, 2 warnings), `npm test` (250 files, 3,289 passed, 1 skipped), and real-Chrome `test:browser -- --deep` (9/9 lanes, 24/24 passed, 238 screenshots inspected at desktop and 390×844).
+
+§3.5 empty-directory install resolved 381 `@deepseek-ai/dsh*` packages all at `0.4.0-rc.1` (0 from `0.3.0-*`), 55/55 direct DSH peers satisfied, single Cordis `4.3.0` and React `19.3.1`, all 5 exported ESM entries importable, and `dsh@0.4.0-rc.1` `plugin add` + `--dump-config` composed cleanly with 0 nested DSH packages.

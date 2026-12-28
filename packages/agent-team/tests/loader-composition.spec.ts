@@ -92,9 +92,14 @@ async function load(pool: MemoryMediaPool, adapter?: LlmAdapter | null): Promise
   // only the bundle rows, so provide it directly as the host would.
   ctx.provide('workspaceRegistry', {
     get: (id: string) => id.startsWith('workspace:')
-      ? { id: id as never, path: root, attachSession: async () => {} }
+      ? { id: id as never, defaultEnvironmentId: `env:${id}`, attachSession: async () => {} }
       : undefined,
     list: () => [],
+    environments: {
+      get: (envId: string) => ({ id: envId, resources: [{ kind: 'dir' as const, path: root }] }),
+      mainDirectory: () => root,
+      unavailable: async () => [],
+    },
   })
   ctx.provide('agents', { create: async () => { throw new Error('unused') }, resume: async () => { throw new Error('unused') } })
   ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })

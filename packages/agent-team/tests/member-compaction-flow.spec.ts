@@ -8,7 +8,7 @@ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { afterEach, describe, expect, it } from 'vitest'
 import MemberCompactionEngine from '../src/member-compaction-engine.ts'
-import { DEFAULT_MEMBER_COMPACTION, installMemberCompaction, memberOutputTokens, MEMBER_SUMMARY_INSTRUCTION_TOKENS, MEMBER_SUMMARY_TOKENS, type MemberCompactionConfig } from '../src/member-compaction.ts'
+import { DEFAULT_MEMBER_COMPACTION, installMemberCompaction, MEMBER_SUMMARY_INSTRUCTION_TOKENS, MEMBER_SUMMARY_TOKENS, type MemberCompactionConfig } from '../src/member-compaction.ts'
 
 class BudgetAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
@@ -106,12 +106,9 @@ describe('Member compaction through real requests', () => {
       reads = 0
       await send(agent, 2500)
       const request = adapter.requests.at(-1)!
-      const messages = request.messages.reduce((sum, message) => {
-        if (message.role === 'user' && message.id === undefined) throw new Error('expected a durable input')
-        return sum + ctx.tokenMeter.estimateMessage(message)
-      }, 0)
-      const input = messages + estimateToolsTokens(agent.session.requestHeader())
-      expect(request.maxTokens, change).toBe(memberOutputTokens(input, 272_000, 270_000))
+      // LlmService fits the wire cap against the accepted prompt without mutating request/header.
+      expect(request.maxTokens, change).toBeLessThan(270_000)
+      expect(agent.session.requestHeader()?.config.maxTokens, change).toBe(270_000)
     }
     expect(adapter.requests).toHaveLength(4)
     expect(adapter.summaries).toHaveLength(0)
@@ -141,11 +138,11 @@ describe('Member compaction through real requests', () => {
     expect(adapter.requests).toHaveLength(3)
   })
 
-  it('restores the original output allowance after compaction instead of making a clamp sticky', async () => {
+  it('keeps the original output allowance in request/header while LlmService fits the wire cap', async () => {
     const { agent, adapter, engine } = await fixture('small')
     await send(agent, 190_000)
     expect(adapter.requests[0]!.maxTokens).toBeLessThan(80_000)
-    expect(agent.session.requestHeader()?.config.maxTokens).toBe(adapter.requests[0]!.maxTokens)
+    expect(agent.session.requestHeader()?.config.maxTokens).toBe(128_000)
     await engine.compactNow(agent, new AbortController().signal)
     await send(agent, 1_000)
     expect(adapter.requests[1]!.maxTokens).toBe(128_000)
@@ -202,9 +199,9 @@ describe('Member compaction through real requests', () => {
   it('refuses a model switch the new window cannot hold, preserving the previous route', async () => {
     const { agent, adapter } = await fixture()
     await send(agent, 180_000)
-    agent.model.select({ provider: 'budget-test', model: 'small' })
-    await send(agent, 45_000)
-    // 0.2.2 compacts on the committed route before honoring a switch and refuses one it cannot make safe. One uncompactable user message leaves no range, so the request never reaches the adapter and the previous route stays committed.
+    // tiny (8K) cannot hold upstream's 32,768-token headroom, so model-switch compaction refuses before sending.
+    agent.model.select({ provider: 'budget-test', model: 'tiny' })
+    await send(agent, 1_000)
     expect(adapter.requests).toHaveLength(1)
     expect(adapter.summaries).toHaveLength(0)
     expect(agent.session.requestHeader()?.config.model).toBe('large')
@@ -258,8 +255,9 @@ describe('Member compaction through real requests', () => {
 
   it('keeps the upstream pressure policy when the Team boundary is disabled', async () => {
     const { agent, adapter } = await fixture('small', { enabled: false, tokens: 256_000 })
-    await send(agent, 60_000)
-    await send(agent, 60_000)
+    // Upstream 0.4.0 compacts small (272K) at min(272K * 0.9, 272K - 32768) = 239,232 without deducting O.
+    await send(agent, 130_000)
+    await send(agent, 115_000)
     await send(agent, 1_000)
     expect(adapter.summaries).toHaveLength(1)
     expect(adapter.requests).toHaveLength(3)
@@ -354,17 +352,19 @@ describe('Member summary target and bounded fallback', () => {
     expect(agent.session.requestHeader()?.config.model).toBe('middle')
   })
 
-  it('refuses a proposed window the summary input would exactly fill', async () => {
+  it('refuses a proposed window whose fitted summary cap falls below minSummaryTokens', async () => {
     const { agent, adapter, engine, ctx } = await fixture()
     await history(agent)
     const input = { messages: [createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'e'.repeat(160_000) }] })] }
     const need = input.messages.reduce((sum, message) => sum + ctx.tokenMeter.estimateMessage(message), 0)
     const tools = estimateToolsTokens(agent.session.requestHeader())
     const route = { provider: 'budget-test', model: 'edge' }
-    const priced = need + tools + MEMBER_SUMMARY_INSTRUCTION_TOKENS + MEMBER_SUMMARY_TOKENS
-    adapter.windows.set('edge', priced)
+    // Default minSummaryTokens is 16,384; with upstream's 1/4 room margin that requires ceil(16384 * 4 / 3) = 21,846 tokens of room.
+    const requiredRoom = Math.ceil(16_384 * 4 / 3)
+    const minWindow = need + tools + MEMBER_SUMMARY_INSTRUCTION_TOKENS + requiredRoom
+    adapter.windows.set('edge', minWindow - 1)
     expect(await engine.canHoldSummary(agent, input, route)).toBe(false)
-    adapter.windows.set('edge', priced + 1)
+    adapter.windows.set('edge', minWindow)
     expect(await engine.canHoldSummary(agent, input, route)).toBe(true)
   })
 
@@ -373,7 +373,8 @@ describe('Member summary target and bounded fallback', () => {
       { maxTokens: MEMBER_SUMMARY_TOKENS, modelPolicies: [{ provider: 'budget-test', model: 'middle', maxTokens: 8_192 }] })
     await history(agent)
     const surface = ctx.tokenMeter.measure(agent.session).totalTokens
-    adapter.windows.set('middle', surface + 8_193)
+    // Policy maxTokens=8,192 lowers minSummaryTokens to 8,192, needing ceil(8192 * 4 / 3) = 10,923 tokens of room above input + instruction.
+    adapter.windows.set('middle', surface + MEMBER_SUMMARY_INSTRUCTION_TOKENS + Math.ceil(8_192 * 4 / 3) + 1)
     agent.model.select({ provider: 'budget-test', model: 'middle' })
     await send(agent, 40_000)
     expect(adapter.summaries[0]!.model).toBe('middle')
@@ -419,6 +420,8 @@ describe('Member summary target and bounded fallback', () => {
     adapter.silentRoutes.delete('large')
     await engine.compactNow(agent, new AbortController().signal)
     expect(adapter.summaries).toHaveLength(2)
+    // Upstream 0.4.0 compacts answered history after a checkpoint, not a bare checkpoint alone.
+    await send(agent, 1_000)
     await send(agent, 260_000)
     expect(adapter.summaries).toHaveLength(3)
   })
@@ -542,12 +545,15 @@ describe('Member summary target and bounded fallback', () => {
   })
 
   it('prices the call region, not the whole session, when a route has a smaller window', async () => {
-    const { agent, adapter } = await fixture('large', { enabled: true, tokens: 2_000_000 })
+    // With retainTail keeping the newest ~80K turn outside the call region, the
+    // whole session (~250K) exceeds sw's 230K window while the ~170K call region fits.
+    const { agent, adapter } = await fixture('large', { enabled: true, tokens: 2_000_000 }, undefined,
+      { maxTokens: MEMBER_SUMMARY_TOKENS, retainTail: true, retainTokens: 90_000 })
     await history(agent)
-    adapter.windows.set('sw', 270_000)
+    adapter.windows.set('sw', 230_000)
     agent.model.select({ provider: 'budget-test', model: 'sw' })
     await send(agent, 1_000)
-    expect(adapter.summaries.map(options => options.model)).toEqual(['sw', 'sw'])
+    expect(adapter.summaries.map(options => options.model)).toEqual(['sw'])
   })
 
   it('lets an explicit summary configuration outrank the step route', async () => {
@@ -626,13 +632,15 @@ describe('Member summary target and bounded fallback', () => {
   })
 
   it('pays for at most one region and its one alternative per step, switching or not', async () => {
-    // Per step the shipped paths allow one Team admission region, compactionRetries + 1
-    // model-switch regions and maxOverflowRetries overflow regions. The fallback adds one
+    // Per step the shipped paths allow one Team admission region, one model-switch
+    // region and maxOverflowRetries overflow regions. The fallback adds one
     // further summary for the step, and a failure then pauses every automatic summary on
     // that route, so two is the ceiling — not two per region, and none on later turns.
     const { agent, adapter, engine } = await fixture()
     await history(agent)
-    adapter.windows.set('far', 400_000)
+    // 278K puts the 250K history above far's 245,232 upstream switch threshold while
+    // leaving enough room above input+instruction for canHoldSummary to try far first.
+    adapter.windows.set('far', 278_000)
     adapter.silentRoutes.add('far')
     adapter.silentRoutes.add('large')
     agent.model.select({ provider: 'budget-test', model: 'far' })
@@ -645,6 +653,21 @@ describe('Member summary target and bounded fallback', () => {
     adapter.silentRoutes.delete('far')
     await engine.compactNow(agent, new AbortController().signal)
     expect(adapter.summaries.map(options => options.model)).toEqual(['far', 'large', 'large'])
+  })
+
+  it('keeps the route circuit closed while upstream omits oldest messages to recover from a too-large summary', async () => {
+    const { agent, adapter, engine } = await fixture('large', { enabled: true, tokens: 200_000 })
+    // Build 3 turns (~210K) so the whole region exceeds large's lowered 200K window
+    // on the first summary attempt, forcing upstream BasicCompactionEngine to omit oldest
+    // messages and retry summarize() within the same compaction transaction.
+    await send(agent, 70_000)
+    await send(agent, 70_000)
+    await send(agent, 55_000)
+    adapter.windows.set('large', 200_000)
+    await send(agent, 10_000)
+    expect(adapter.summaries).toHaveLength(1)
+    expect(engine.degraded(agent, { provider: 'budget-test', model: 'large' })).toBe(false)
+    expect(lastTurn(agent)?.kind).toBe('completed')
   })
 })
 

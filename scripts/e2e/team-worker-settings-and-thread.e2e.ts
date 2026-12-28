@@ -362,7 +362,7 @@ async function configureWorkerAndStartDelegations(
     { requestId: 'e2e-worker-run-free', threadRef: discussionRef },
     { requestId: 'e2e-worker-run-task', threadRef: taskfulRef },
   ] as const
-  const cwd = scaffold!.ctx.workspaceRegistry.list()[0]!.path
+  const cwd = scaffold!.ctx.workspaceRegistry.environments.mainDirectory(scaffold!.ctx.workspaceRegistry.list()[0]!.defaultEnvironmentId)
   for (const delegation of delegations) {
     const outcome = await team.workerStartForAgent(memberAgent(scaffold!, workspaceId, runner.memberId), { requestId: delegation.requestId as never,
       threadRef: delegation.threadRef, task: '把这条讨论收尾', cwd }).then(() => undefined, (error: unknown) => error)

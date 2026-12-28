@@ -18,7 +18,7 @@ function fakeAgent(ctx: Context, events: unknown[] = []): Agent {
     session: { surface: { nodes: [] }, events, ownEvents: () => events, inheritedEventCount: 0 } as never,
     inbox: {} as never,
     cancel() {}, whenIdle: async () => {}, runMaintenance: async task => task(new AbortController().signal),
-    send() {}, followup() {}, steer() {}, inject() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {},
   } as Agent
 }
 

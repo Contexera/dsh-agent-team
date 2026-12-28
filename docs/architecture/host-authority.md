@@ -62,7 +62,7 @@ Team is one collaboration domain per DSH home. Its append-only SQLite ledger (`l
 
 ## Session persistence and replay
 
-- The bundle targets DSH `0.3.0-rc.1` Session persistence (Harness owns v0–V4 JSONL format migration). Team retains only narrow in-place normalization for legacy pre-receipt `team/thread-read` snapshots; never add custom Team Session migration or fallback storage paths.
+- The bundle targets DSH `0.4.0-rc.1` Session persistence (Harness owns v0–V4 JSONL format migration). Team retains only narrow in-place normalization for legacy pre-receipt `team/thread-read` snapshots; never add custom Team Session migration or fallback storage paths.
 
 ## Attention and Inbox authority
 

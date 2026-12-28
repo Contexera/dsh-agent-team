@@ -20,7 +20,7 @@ autoInstallPeers: false
 # pnpm admits a version younger than its minimum release age only when it is
 # listed here, and maintains the list itself while installing.
 minimumReleaseAgeExclude:
-  - '@deepseek-ai/dsh-storage-sqlite@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-storage-sqlite@0.4.0-rc.1'
   - '@botiverse/oar@0.95.1'
   - '@deepseek-ai/cosmokit@1.10.0'
   - '@deepseek-ai/schemastery@3.20.0'

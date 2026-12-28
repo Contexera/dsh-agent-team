@@ -123,9 +123,19 @@ export async function harness(
     ctx.storage.mount('domain', facility)
     ctx.provide('storageDomain', facility)
     const workspaceRoot = options?.workspaceRoot ?? process.cwd()
+    const envOf = (id: WorkspaceId) => `env:${id}`
     ctx.provide('workspaceRegistry', {
-      get: (id: WorkspaceId) => workspaceIds.includes(id) ? { id, path: workspaceRoot, attachSession: async () => {}, archiveSession: async () => {} } : undefined,
-      list: () => workspaceIds.map(id => ({ id, path: workspaceRoot })),
+      get: (id: WorkspaceId) => workspaceIds.includes(id)
+        ? { id, defaultEnvironmentId: envOf(id), attachSession: async () => {}, archiveSession: async () => {} }
+        : undefined,
+      list: () => workspaceIds.map(id => ({ id, defaultEnvironmentId: envOf(id) })),
+      environments: {
+        get: (envId: string) => workspaceIds.some(id => envOf(id) === envId)
+          ? { id: envId, resources: [{ kind: 'dir' as const, path: workspaceRoot }] }
+          : undefined,
+        mainDirectory: () => workspaceRoot,
+        unavailable: async () => [],
+      },
       archiveSession: async () => {},
     })
     ctx.provide('agents', { create: async () => { throw new Error('unused') }, resume: async () => { throw new Error('unused') } })
@@ -191,7 +201,15 @@ export async function sqliteHarness(path: string, options?: HostHarnessOptions):
     facility = new DomainFacility(ctx, { backend: 'sqlite', routes: {} })
     ctx.storage.mount('domain', facility)
     ctx.provide('storageDomain', facility)
-    ctx.provide('workspaceRegistry', { get: (id: WorkspaceId) => ({ id, path: process.cwd(), attachSession: async () => {}, archiveSession: async () => {} }), list: () => [] })
+    ctx.provide('workspaceRegistry', {
+      get: (id: WorkspaceId) => ({ id, defaultEnvironmentId: `env:${id}`, attachSession: async () => {}, archiveSession: async () => {} }),
+      list: () => [],
+      environments: {
+        get: (envId: string) => ({ id: envId, resources: [{ kind: 'dir' as const, path: process.cwd() }] }),
+        mainDirectory: () => process.cwd(),
+        unavailable: async () => [],
+      },
+    })
     ctx.provide('agents', { create: async () => { throw new Error('unused') }, resume: async () => { throw new Error('unused') } })
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) })
     ctx.provide('agentPresets', { mount: async () => { throw new Error('unused') } })

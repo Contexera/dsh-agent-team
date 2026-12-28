@@ -269,9 +269,6 @@
       "@deepseek-ai/dsh-experimental-tool-subagent-oar": [
         "../deepseek-harness/packages/experimental/tool-subagent-oar/lib/types/index.d.ts"
       ],
-      "@deepseek-ai/dsh-experimental-ralph-bundle": [
-        "../deepseek-harness/packages/experimental/ralph-bundle/lib/types/index.d.ts"
-      ],
       "@deepseek-ai/dsh-experimental-terminal-bundle": [
         "../deepseek-harness/packages/experimental/terminal-bundle/lib/types/index.d.ts"
       ],
@@ -291,19 +288,22 @@
         "../deepseek-harness/packages/client/product-analytics/lib/types/client/index.d.ts"
       ],
       "@deepseek-ai/dsh-frame-forwarding": [
-        "../deepseek-harness/packages/experimental/frame-forwarding/lib/types/index.d.ts"
+        "../deepseek-harness/packages/shared-texture/frame-forwarding/lib/types/index.d.ts"
       ],
       "@deepseek-ai/dsh-frame-forwarding/client": [
-        "../deepseek-harness/packages/experimental/frame-forwarding/lib/types/client/index.d.ts"
+        "../deepseek-harness/packages/shared-texture/frame-forwarding/lib/types/client/index.d.ts"
       ],
       "@deepseek-ai/dsh-frame-forwarding/types": [
-        "../deepseek-harness/packages/experimental/frame-forwarding/lib/types/types.d.ts"
+        "../deepseek-harness/packages/shared-texture/frame-forwarding/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-client-ui-office-frame-forwarding": [
         "../deepseek-harness/packages/experimental/client-ui-office-frame-forwarding/lib/types/index.d.ts"
       ],
       "@deepseek-ai/dsh-client-ui-office-frame-forwarding/client": [
         "../deepseek-harness/packages/experimental/client-ui-office-frame-forwarding/lib/types/client/index.d.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-office-frame-forwarding/types": [
+        "../deepseek-harness/packages/experimental/client-ui-office-frame-forwarding/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-otel": [
         "../deepseek-harness/packages/telemetry/otel/lib/types"
@@ -524,6 +524,15 @@
       "@deepseek-ai/dsh-subprocess-local/output": [
         "../deepseek-harness/packages/subprocess/subprocess-local/lib/types/output.d.ts"
       ],
+      "@deepseek-ai/dsh-permission-presets/types": [
+        "../deepseek-harness/packages/interaction/permission-presets/lib/types/types.d.ts"
+      ],
+      "@deepseek-ai/dsh-permission-presets/client": [
+        "../deepseek-harness/packages/interaction/permission-presets/lib/types/client.d.ts"
+      ],
+      "@deepseek-ai/dsh-web/types": [
+        "../deepseek-harness/packages/web/web/lib/types/types.d.ts"
+      ],
       "@deepseek-ai/dsh-computer-use": [
         "../deepseek-harness/packages/computer-use/computer-use/lib/types/index.d.ts"
       ],
@@ -534,40 +543,43 @@
         "../deepseek-harness/packages/experimental/computer-use-cua-driver-mcp/lib/types/index.d.ts"
       ],
       "@deepseek-ai/dsh-cua-macos": [
-        "../deepseek-harness/packages/experimental/cua-macos/lib/types/index.d.ts"
+        "../deepseek-harness/packages/computer-use/cua-macos/lib/types/index.d.ts"
       ],
       "@deepseek-ai/dsh-cua-windows": [
-        "../deepseek-harness/packages/experimental/cua-windows/lib/types/index.d.ts"
+        "../deepseek-harness/packages/computer-use/cua-windows/lib/types/index.d.ts"
       ],
       "@deepseek-ai/dsh-cua/config": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/config.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/config.d.ts"
       ],
       "@deepseek-ai/dsh-cua/native-schema": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/native-schema.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/native-schema.d.ts"
       ],
       "@deepseek-ai/dsh-cua/native-build": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/native-build.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/native-build.d.ts"
       ],
       "@deepseek-ai/dsh-cua/guidance": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/guidance.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/guidance.d.ts"
       ],
       "@deepseek-ai/dsh-cua/native-client": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/native-client.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/native-client.d.ts"
+      ],
+      "@deepseek-ai/dsh-cua/runtime-group": [
+        "../deepseek-harness/packages/computer-use/cua/lib/types/runtime-group.d.ts"
       ],
       "@deepseek-ai/dsh-cua/protocol": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/protocol.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/protocol.d.ts"
       ],
       "@deepseek-ai/dsh-cua": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/index.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/index.d.ts"
       ],
       "@deepseek-ai/dsh-timeline": [
         "../deepseek-harness/packages/experimental/timeline/lib/types/index.d.ts"
       ],
       "@deepseek-ai/dsh-cua/api": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/api.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/api.d.ts"
       ],
       "@deepseek-ai/dsh-cua/bridge": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/bridge.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/bridge.d.ts"
       ],
       "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native": [
         "../deepseek-harness/packages/experimental/computer-use-cua-driver-native/lib/types/index.d.ts"
@@ -653,9 +665,6 @@
       "@deepseek-ai/dsh-api-session-controller/remote-events": [
         "../deepseek-harness/packages/api/session-controller/lib/types/remote-events.d.ts"
       ],
-      "@deepseek-ai/dsh-api-session-controller/client/directories": [
-        "../deepseek-harness/packages/api/session-controller/lib/types/client/sessions/directories.d.ts"
-      ],
       "@deepseek-ai/dsh-api-settings-controller": [
         "../deepseek-harness/packages/api/settings-controller/lib/types/index.d.ts"
       ],
@@ -701,6 +710,9 @@
       "@deepseek-ai/dsh-typert-generator": [
         "../deepseek-harness/packages/typert/generator/lib/types/index.d.ts"
       ],
+      "@deepseek-ai/dsh-typert-api-extractor": [
+        "../deepseek-harness/packages/typert/api-extractor/lib/types/index.d.ts"
+      ],
       "@deepseek-ai/dsh-attachment/types": [
         "../deepseek-harness/packages/attachment/attachment/lib/types/types.d.ts"
       ],
@@ -713,8 +725,14 @@
       "@deepseek-ai/dsh-session-query/types": [
         "../deepseek-harness/packages/session-query/session-query/lib/types/types.d.ts"
       ],
+      "@deepseek-ai/dsh-session-search/types": [
+        "../deepseek-harness/packages/session-search/session-search/lib/types/types.d.ts"
+      ],
       "@deepseek-ai/dsh-session-projection/types": [
         "../deepseek-harness/packages/session/session-projection/lib/types/types.d.ts"
+      ],
+      "@deepseek-ai/dsh-working-directory/types": [
+        "../deepseek-harness/packages/session/working-directory/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-tool-todo/types": [
         "../deepseek-harness/packages/todo/tool-todo/lib/types/types.d.ts"
@@ -809,6 +827,12 @@
       "@deepseek-ai/dsh-goal/client": [
         "../deepseek-harness/packages/goal/goal/lib/types/client.d.ts"
       ],
+      "@deepseek-ai/dsh-auxiliary-model/types": [
+        "../deepseek-harness/packages/llm/auxiliary-model/lib/types/types.d.ts"
+      ],
+      "@deepseek-ai/dsh-auxiliary-model/slot": [
+        "../deepseek-harness/packages/llm/auxiliary-model/lib/types/slot.d.ts"
+      ],
       "@deepseek-ai/dsh-llm/types": [
         "../deepseek-harness/packages/llm/llm/lib/types/types.d.ts"
       ],
@@ -820,12 +844,6 @@
       ],
       "@deepseek-ai/dsh-llm-retry/types": [
         "../deepseek-harness/packages/llm/llm-retry/lib/types/types.d.ts"
-      ],
-      "@deepseek-ai/dsh-workflow/types": [
-        "../deepseek-harness/packages/workflow/workflow/lib/types/types.d.ts"
-      ],
-      "@deepseek-ai/dsh-tool-workflow/types": [
-        "../deepseek-harness/packages/workflow/tool-workflow/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-llm/message": [
         "../deepseek-harness/packages/llm/llm/lib/types/message.d.ts"
@@ -880,6 +898,12 @@
       ],
       "@deepseek-ai/dsh-tools/pipeline": [
         "../deepseek-harness/packages/core/tools/lib/types/pipeline.d.ts"
+      ],
+      "@deepseek-ai/dsh-tools/types": [
+        "../deepseek-harness/packages/core/tools/lib/types/types.d.ts"
+      ],
+      "@deepseek-ai/dsh-spill/types": [
+        "../deepseek-harness/packages/spill/spill/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-tool-testkit": [
         "../deepseek-harness/packages/test-support/tool-testkit/lib/types/index.d.ts"
@@ -938,6 +962,9 @@
       "@deepseek-ai/dsh-host-product-telemetry-otel": [
         "../deepseek-harness/packages/host/product-telemetry-otel/lib/types"
       ],
+      "@deepseek-ai/dsh-credentials-local/document-recovery": [
+        "../deepseek-harness/packages/credentials/credentials-local/lib/types/document-recovery.d.ts"
+      ],
       "@deepseek-ai/dsh-host-open-in-app": [
         "../deepseek-harness/packages/host/open-in-app/lib/types"
       ],
@@ -946,6 +973,9 @@
       ],
       "@deepseek-ai/dsh-host-webserver": [
         "../deepseek-harness/packages/host/webserver/lib/types"
+      ],
+      "@deepseek-ai/dsh-host-webserver/types": [
+        "../deepseek-harness/packages/host/webserver/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-host-frontend-static": [
         "../deepseek-harness/packages/host/frontend-static/lib/types"
@@ -1057,6 +1087,15 @@
       ],
       "@deepseek-ai/dsh-client-ui-sidebar-right/client": [
         "../deepseek-harness/packages/client/ui-sidebar-right/lib/types/client"
+      ],
+      "@deepseek-ai/dsh-client-ui-code-viewer": [
+        "../deepseek-harness/packages/client/ui-code-viewer/lib/types/index.d.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-code-viewer/client": [
+        "../deepseek-harness/packages/client/ui-code-viewer/lib/types/client/index.d.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-code-viewer/src/*": [
+        "../deepseek-harness/packages/client/ui-code-viewer/lib/types/*"
       ],
       "@deepseek-ai/dsh-client-ui-sidebar-documentpreview": [
         "../deepseek-harness/packages/client/ui-sidebar-documentpreview/lib/types"
@@ -1247,14 +1286,17 @@
       "@deepseek-ai/dsh-client-ui-deliverables": [
         "../deepseek-harness/packages/client/ui-deliverables/lib/types"
       ],
-      "@deepseek-ai/dsh-client-ui-workflow-run": [
-        "../deepseek-harness/packages/client/ui-workflow-run/lib/types"
+      "@deepseek-ai/dsh-client-input-trigger": [
+        "../deepseek-harness/packages/client/input-trigger/lib/types"
       ],
       "@deepseek-ai/dsh-client-ui-input-trigger": [
         "../deepseek-harness/packages/client/ui-input-trigger/lib/types"
       ],
       "@deepseek-ai/dsh-client-ui-reference": [
         "../deepseek-harness/packages/client/ui-reference/lib/types"
+      ],
+      "@deepseek-ai/dsh-client-commands": [
+        "../deepseek-harness/packages/client/commands/lib/types"
       ],
       "@deepseek-ai/dsh-client-ui-commands": [
         "../deepseek-harness/packages/client/ui-commands/lib/types"
@@ -1305,13 +1347,13 @@
         "../deepseek-harness/packages/client/ui-settings-shell/lib/types"
       ],
       "@deepseek-ai/dsh-cua/client": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/client/index.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/client/index.d.ts"
       ],
       "@deepseek-ai/dsh-timeline/client": [
         "../deepseek-harness/packages/experimental/timeline/lib/types/client/index.d.ts"
       ],
       "@deepseek-ai/dsh-cua/types": [
-        "../deepseek-harness/packages/experimental/cua/lib/types/remote-types.d.ts"
+        "../deepseek-harness/packages/computer-use/cua/lib/types/remote-types.d.ts"
       ],
       "@deepseek-ai/dsh-client-ui-settings-agent-loop": [
         "../deepseek-harness/packages/client/ui-settings-agent-loop/lib/types"
@@ -1427,6 +1469,9 @@
       "@deepseek-ai/dsh-agent-team": [
         "../deepseek-harness/packages/team/agent-team/lib/types"
       ],
+      "@deepseek-ai/dsh-agent-team/client": [
+        "../deepseek-harness/packages/team/agent-team/lib/types/client.d.ts"
+      ],
       "@deepseek-ai/dsh-agent-team/types": [
         "../deepseek-harness/packages/team/agent-team/lib/types/types.d.ts"
       ],
@@ -1478,8 +1523,20 @@
       "@deepseek-ai/dsh-experimental-client-ui-forge/client": [
         "../deepseek-harness/packages/experimental/client-ui-forge/lib/types/client/index.d.ts"
       ],
+      "@deepseek-ai/dsh-client-ui-worktree": [
+        "../deepseek-harness/packages/experimental/client-ui-worktree/lib/types/index.d.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-worktree/types": [
+        "../deepseek-harness/packages/experimental/client-ui-worktree/lib/types/types.d.ts"
+      ],
+      "@deepseek-ai/dsh-client-ui-worktree/client": [
+        "../deepseek-harness/packages/experimental/client-ui-worktree/lib/types/client/index.d.ts"
+      ],
       "@deepseek-ai/dsh-experimental-webworker-runtime": [
         "../deepseek-harness/packages/experimental/webworker-runtime/lib/types"
+      ],
+      "@deepseek-ai/dsh-experimental-webworker-runtime/client": [
+        "../deepseek-harness/packages/experimental/webworker-runtime/lib/types/client/index.d.ts"
       ],
       "@deepseek-ai/dsh-experimental-webworker-packer": [
         "../deepseek-harness/packages/experimental/webworker-packer/lib/types"
@@ -1517,6 +1574,9 @@
       "@deepseek-ai/dsh-experimental-liveshare/client": [
         "../deepseek-harness/packages/experimental/liveshare/lib/types/client/index.d.ts"
       ],
+      "@deepseek-ai/dsh-experimental-liveshare/types": [
+        "../deepseek-harness/packages/experimental/liveshare/lib/types/share-api-types.d.ts"
+      ],
       "@deepseek-ai/dsh-experimental-liveshare/viewer-declarations": [
         "../deepseek-harness/packages/experimental/liveshare/lib/types/viewer-declarations.d.ts"
       ],
@@ -1528,6 +1588,12 @@
       ],
       "@deepseek-ai/dsh-util-text-search": [
         "../deepseek-harness/packages/util/text-search/lib/types"
+      ],
+      "@deepseek-ai/dsh-util-text-detection": [
+        "../deepseek-harness/packages/util/text-detection/lib/types"
+      ],
+      "@deepseek-ai/dsh-util-text-secrets": [
+        "../deepseek-harness/packages/util/text-secrets/lib/types"
       ],
       "@deepseek-ai/dsh-util-values": [
         "../deepseek-harness/packages/util/values/lib/types"
@@ -1577,17 +1643,20 @@
       "@deepseek-ai/dsh-message-quotes/client": [
         "../deepseek-harness/packages/session/message-quotes/lib/types/client/index.d.ts"
       ],
-      "@deepseek-ai/dsh-ptc-runtime-node/configuration": [
-        "../deepseek-harness/packages/ptc-runtime/ptc-runtime-node/lib/types/configuration.d.ts"
-      ],
       "@deepseek-ai/dsh-message-feedback/types": [
         "../deepseek-harness/packages/feedback/message-feedback/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-webhook/types": [
         "../deepseek-harness/packages/experimental/webhook/lib/types/types.d.ts"
       ],
+      "@deepseek-ai/dsh-cua-animations/client": [
+        "../deepseek-harness/packages/computer-use/cua-animations/lib/types/client/index.d.ts"
+      ],
       "@deepseek-ai/dsh-app-cast/client": [
-        "../deepseek-harness/packages/experimental/app-cast/lib/types/client/index.d.ts"
+        "../deepseek-harness/packages/computer-use/app-cast/lib/types/client/index.d.ts"
+      ],
+      "@deepseek-ai/dsh-app-cast/types": [
+        "../deepseek-harness/packages/computer-use/app-cast/lib/types/types.d.ts"
       ],
       "@deepseek-ai/dsh-acp": [
         "../deepseek-harness/packages/acp/acp/lib/types"
@@ -1616,9 +1685,6 @@
       "@deepseek-ai/dsh-agent-preset-registry": [
         "../deepseek-harness/packages/preset/agent-preset-registry/lib/types"
       ],
-      "@deepseek-ai/dsh-agent-tool-presentation": [
-        "../deepseek-harness/packages/core/agent-tool-presentation/lib/types"
-      ],
       "@deepseek-ai/dsh-anonymous-user-id": [
         "../deepseek-harness/packages/identity/anonymous-user-id/lib/types"
       ],
@@ -1626,7 +1692,7 @@
         "../deepseek-harness/packages/boot/app-boot/lib/types"
       ],
       "@deepseek-ai/dsh-app-cast": [
-        "../deepseek-harness/packages/experimental/app-cast/lib/types"
+        "../deepseek-harness/packages/computer-use/app-cast/lib/types"
       ],
       "@deepseek-ai/dsh-atomic-write": [
         "../deepseek-harness/packages/util/atomic-write/lib/types"
@@ -1639,6 +1705,9 @@
       ],
       "@deepseek-ai/dsh-authorization": [
         "../deepseek-harness/packages/credentials/authorization/lib/types"
+      ],
+      "@deepseek-ai/dsh-auxiliary-model": [
+        "../deepseek-harness/packages/llm/auxiliary-model/lib/types"
       ],
       "@deepseek-ai/dsh-base": [
         "../deepseek-harness/packages/bundle/base/lib/types"
@@ -1698,13 +1767,10 @@
         "../deepseek-harness/packages/credentials/credentials-local/lib/types"
       ],
       "@deepseek-ai/dsh-cua-animations": [
-        "../deepseek-harness/packages/experimental/cua-animations/lib/types"
-      ],
-      "@deepseek-ai/dsh-cua-bundle": [
-        "../deepseek-harness/packages/experimental/cua-bundle/lib/types"
+        "../deepseek-harness/packages/computer-use/cua-animations/lib/types"
       ],
       "@deepseek-ai/dsh-cua-mcp": [
-        "../deepseek-harness/packages/experimental/cua-mcp/lib/types"
+        "../deepseek-harness/packages/computer-use/cua-mcp/lib/types"
       ],
       "@deepseek-ai/dsh-deepseek-auth": [
         "../deepseek-harness/packages/account/deepseek-auth/lib/types"
@@ -1732,6 +1798,9 @@
       ],
       "@deepseek-ai/dsh-exec-host-local": [
         "../deepseek-harness/packages/experimental/exec-host-local/lib/types"
+      ],
+      "@deepseek-ai/dsh-exec-host-policy": [
+        "../deepseek-harness/packages/experimental/exec-host-policy/lib/types"
       ],
       "@deepseek-ai/dsh-exec-host-ssh": [
         "../deepseek-harness/packages/experimental/exec-host-ssh/lib/types"
@@ -1910,6 +1979,9 @@
       "@deepseek-ai/dsh-plugin-package-inventory-deepseek": [
         "../deepseek-harness/packages/llm/plugin-package-inventory-deepseek/lib/types"
       ],
+      "@deepseek-ai/dsh-progress-updates": [
+        "../deepseek-harness/packages/context/progress-updates/lib/types"
+      ],
       "@deepseek-ai/dsh-ptc-runtime": [
         "../deepseek-harness/packages/ptc-runtime/ptc-runtime/lib/types"
       ],
@@ -1982,6 +2054,9 @@
       "@deepseek-ai/dsh-session-data-persisted": [
         "../deepseek-harness/packages/session/session-data-persisted/lib/types"
       ],
+      "@deepseek-ai/dsh-session-environment": [
+        "../deepseek-harness/packages/session/session-environment/lib/types"
+      ],
       "@deepseek-ai/dsh-session-format": [
         "../deepseek-harness/packages/session/session-format/lib/types"
       ],
@@ -2029,6 +2104,12 @@
       ],
       "@deepseek-ai/dsh-session-reference": [
         "../deepseek-harness/packages/context/session-reference/lib/types"
+      ],
+      "@deepseek-ai/dsh-session-search": [
+        "../deepseek-harness/packages/session-search/session-search/lib/types"
+      ],
+      "@deepseek-ai/dsh-session-search-sqlite": [
+        "../deepseek-harness/packages/session-search/session-search-sqlite/lib/types"
       ],
       "@deepseek-ai/dsh-session-snapshot": [
         "../deepseek-harness/packages/test-support/session-snapshot/lib/types"
@@ -2180,9 +2261,6 @@
       "@deepseek-ai/dsh-tool-document": [
         "../deepseek-harness/packages/document/tool-document/lib/types"
       ],
-      "@deepseek-ai/dsh-tool-exec-host": [
-        "../deepseek-harness/packages/experimental/tool-exec-host/lib/types"
-      ],
       "@deepseek-ai/dsh-tool-fs": [
         "../deepseek-harness/packages/fs/tool-fs/lib/types"
       ],
@@ -2203,9 +2281,6 @@
       ],
       "@deepseek-ai/dsh-tool-pwsh-persistent": [
         "../deepseek-harness/packages/shell/tool-pwsh-persistent/lib/types"
-      ],
-      "@deepseek-ai/dsh-tool-ralph": [
-        "../deepseek-harness/packages/experimental/tool-ralph/lib/types"
       ],
       "@deepseek-ai/dsh-tool-registry-native": [
         "../deepseek-harness/packages/core/tool-registry-native/lib/types"
@@ -2246,9 +2321,6 @@
       "@deepseek-ai/dsh-tool-web": [
         "../deepseek-harness/packages/web/tool-web/lib/types"
       ],
-      "@deepseek-ai/dsh-tool-workflow": [
-        "../deepseek-harness/packages/workflow/tool-workflow/lib/types"
-      ],
       "@deepseek-ai/dsh-tool-workspace-dependencies": [
         "../deepseek-harness/packages/skill/tool-workspace-dependencies/lib/types"
       ],
@@ -2287,12 +2359,6 @@
       ],
       "@deepseek-ai/dsh-win32-process": [
         "../deepseek-harness/packages/subprocess/win32-process/lib/types"
-      ],
-      "@deepseek-ai/dsh-workflow": [
-        "../deepseek-harness/packages/workflow/workflow/lib/types"
-      ],
-      "@deepseek-ai/dsh-workflow-ptc": [
-        "../deepseek-harness/packages/workflow/workflow-ptc/lib/types"
       ],
       "@deepseek-ai/dsh-working-directory": [
         "../deepseek-harness/packages/session/working-directory/lib/types"

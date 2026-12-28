@@ -175,7 +175,7 @@ async function createDiagnosticAndLiveWorkerRuns() {
   const { page, consoleWatch } = await openTeamPage()
   const team = scaffold!.ctx.agentTeam
   const workspaceId = scaffold!.ctx.workspaceRegistry.list()[0]!.id
-  const cwd = scaffold!.ctx.workspaceRegistry.list()[0]!.path
+  const cwd = scaffold!.ctx.workspaceRegistry.environments.mainDirectory(scaffold!.ctx.workspaceRegistry.list()[0]!.defaultEnvironmentId)
 
   await createAgent(page, 'runner', '按编号查诊断的执行者')
   await createAgent(page, 'other', '另一个执行者，它的编号不该被 runner 读到')
@@ -425,7 +425,7 @@ async function startTwoLiveWorkerRuns() {
   await installFakeCodex(page, team, FAKE_CODEX_STOP)
 
   await waitForMemberAgent(scaffold!, workspaceId, runner.memberId)
-  const cwd = scaffold!.ctx.workspaceRegistry.list()[0]!.path
+  const cwd = scaffold!.ctx.workspaceRegistry.environments.mainDirectory(scaffold!.ctx.workspaceRegistry.list()[0]!.defaultEnvironmentId)
   const first = await team.workerStartForAgent(memberAgent(scaffold!, workspaceId, runner.memberId), { requestId: 'e2e-worker-stop-a' as never, threadRef,
     task: '把第一条讨论收尾', cwd })
   const second = await team.workerStartForAgent(memberAgent(scaffold!, workspaceId, runner.memberId), { requestId: 'e2e-worker-stop-b' as never, threadRef,

@@ -10,7 +10,7 @@ Do not symlink the main checkout's whole `node_modules` into a new worktree: its
 
 Use Node `^24.22.3 || >=26.13.1` with Corepack. From a fresh environment:
 
-1. Clone Harness as the sibling `../deepseek-harness` at the latest certified tag (currently `dsh-v0.3.0-rc.1`). Enable the pnpm shim with `corepack enable pnpm`: Harness build scripts invoke bare `pnpm`. Run Corepack from the repository you are working in; it uses that checkout’s `packageManager` pin, not the sibling’s.
+1. Clone Harness as the sibling `../deepseek-harness` at the latest certified tag (currently `dsh-v0.4.0-rc.1`). Enable the pnpm shim with `corepack enable pnpm`: Harness build scripts invoke bare `pnpm`. Run Corepack from the repository you are working in; it uses that checkout’s `packageManager` pin, not the sibling’s.
 2. In Harness, run `corepack pnpm install`, `corepack pnpm build:lib`, and `corepack pnpm build:native-system`. Team runs Vitest directly, so Harness's own test script will not build the native addon for Team. The native build uses `--host-addon-only` and skips unsupported platforms. For browser testing or either preview, also run `corepack pnpm build:web`.
 3. In the Team repository, run `corepack pnpm install`. Do not run `npm install`; it can disrupt pnpm's links. For `ERR_PNPM_IGNORED_BUILDS`, review the dependency's build script and record approval or denial in the same dependency change under `allowBuilds` in `pnpm-workspace.yaml`.
 4. Still in Team, run `node scripts/link-harness-packages.mjs` and `npm run build`. The links and built package exports are needed by preset resolution from the repository root, not just by TypeScript.
@@ -75,7 +75,9 @@ Profiles in the same `$DSH_HOME` share `storages/`. If a stable old version read
 
 Before opening Team on the new build, [back up `agent_team.sqlite`](../release-runbook.md#2-pre-flight) and upgrade every profile that shares it.
 
-The minimum compatible DSH version is `0.3.0-rc.1` (certified through `0.3.0-rc.2` on this build). Stop writes and back up the entire `$DSH_HOME` and any external storage before upgrading. DSH reads older sessions but ignores legacy directory changes. Select the joined Workspace again after restore. To roll back, restore the original DSH and Team versions together with the session and ledger backups.
+The minimum compatible DSH version is `0.4.0-rc.1`. Stop writes and back up `$DSH_HOME` and any external storage before upgrading: DSH `0.4.0-rc.1` upgrades Workspace storage from v2 to v3 and writes `environment/change` session events, which DSH `0.3.0` refuses to reopen.
+
+DSH reads older sessions cleanly; to roll back, restore the original DSH and Team versions with the session, workspace, and ledger backups.
 
 ### Rewriting and pushing history
 

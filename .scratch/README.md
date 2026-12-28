@@ -25,6 +25,7 @@
 
 | 月 | 工作项 | 一句话结论 | 链接 |
 | --- | --- | --- | --- |
+| 2026-12 | dsh-040-rc1-adaptation | DSH `0.4.0-rc.1` 适配与认证：55 个直接 peers 与 `engines.dsh` 移至 `>=0.4.0-rc.1 <0.4.1`、`cordis ^4.3.0`，适配 Workspace v3 环境模型、`remote:*`、`agent/request-finish` 与新版压缩引擎，删除手动 `OutputClamp` 与未使用 `dsh-client-ui-input-trigger`，加固 Manager 冷重载返回竞态；全套单测、9/9 `--deep` 浏览器（24/24、238 截图）、381 包单代安装及 `0.3.0-rc.1`→`0.4.0-rc.1` 升级/回退全绿。 | [README](archive/2026-12/dsh-040-rc1-adaptation/README.md) |
 | 2026-12 | team-collaboration-and-workspaces | 分区保存团队管理会话与记忆，保留全局收件箱和看板。支持模板复用队友、从原话追踪任务、独立验收和离队交接。含两版界面、设计取舍与规则 12 升级说明。 | [README](archive/2026-12/team-collaboration-and-workspaces/README.md) |
 | 2026-12 | dsh-030-rc1-adaptation | DSH `0.3.0-rc.1` 适配与认证：56 个 peers 原子移到 `>=0.3.0-rc.1 <0.3.0-rc.2`，新增 `team_switch_workspace`、删除冷启动重放等绕行实现并修复两条丢输入路径，3222 单测与 21/21 双浏览器验收、380 包单代安装、升级回退双向通过，随下一版 Team 发到 `next`。 | [README](archive/2026-12/dsh-030-rc1-adaptation/README.md) |
 | 2026-12 | ax-context-overhaul | Agent Experience 上下文治理与两轮盲评消融（30 组隔离运行）：新增 `check:guardrails`（7 类静态护栏 + 9/9 红→绿变异单测，接入 `npm test` 与 CI）、根 `AGENTS.md` 压减 `60.6%`（`8218→3235 B`）、三组包 README 去重 `89.5%`（`122.5→12.8 KB`）、四大双语文档瘦身 `76.4%`（`406.8→96.0 KB`，收紧块上限并加整篇字节上限），两轮累计减重 `422.7 KB`（`−79.1%`）；Round-2 必读文档对决 12/12 探针全过且精简版中位盲评分 `97.0` 反超旧长文 `95.5`。 | [README](archive/2026-12/ax-context-overhaul/README.md) |

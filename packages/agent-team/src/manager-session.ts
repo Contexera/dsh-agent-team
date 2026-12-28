@@ -553,6 +553,10 @@ export class ManagerSessionRuntime {
       }
     }
 
+    const workspacePath = this.workspaceMainDirectory(input.workspace)
+    if (!input.persisted && workspacePath === undefined) {
+      throw new ManagerSetupError(`Workspace '${targetWorkspaceId}' has no configured directory`)
+    }
     let handle: AgentHandle
     try {
       handle = input.persisted
@@ -565,8 +569,8 @@ export class ManagerSessionRuntime {
         : await this.deps.ctx.agents.create({
           sessionId: input.sessionId,
           meta: {
-            // Creation and attach share this exact Workspace path.
-            cwd: input.workspace.path,
+            // Creation and attach share this exact Workspace main directory.
+            cwd: workspacePath!,
             agentPreset: MANAGER_SESSION_PRESET_ID,
           },
           agentOptions: this.deps.defaultAgentOptions(),
@@ -600,10 +604,20 @@ export class ManagerSessionRuntime {
     }
   }
 
+  private workspaceMainDirectory(workspace: Workspace): string | undefined {
+    return this.deps.ctx.workspaceRegistry.environments.get(workspace.defaultEnvironmentId)?.resources[0]?.path
+  }
+
+  private async isWorkspaceAvailable(workspace: Workspace): Promise<boolean> {
+    const main = this.deps.ctx.workspaceRegistry.environments.get(workspace.defaultEnvironmentId)?.resources[0]
+    if (main === undefined) return false
+    return (await this.deps.ctx.workspaceRegistry.environments.unavailable([main])).length === 0
+  }
+
   private async workspaceForTarget(workspaceId: WorkspaceId): Promise<Workspace | undefined> {
     const workspace = this.deps.ctx.workspaceRegistry.get(workspaceId)
     if (workspace === undefined) return undefined
-    return await workspace.status() === 'ok' ? workspace : undefined
+    return await this.isWorkspaceAvailable(workspace) ? workspace : undefined
   }
 
   private async workspaceForDefaultCreation(): Promise<Workspace | undefined> {
@@ -623,13 +637,13 @@ export class ManagerSessionRuntime {
       seen.add(candidate.workspaceId)
       const workspace = this.deps.ctx.workspaceRegistry.get(candidate.workspaceId)
       if (workspace === undefined) continue
-      if (await workspace.status() !== 'ok') continue
+      if (!await this.isWorkspaceAvailable(workspace)) continue
       return workspace
     }
     return undefined
   }
 
-  /** A resumed Session belongs only to the Workspace its pointer names, and only while that path is still its stored cwd. */
+  /** A resumed Session belongs only to the Workspace its pointer names, and only while that main directory is still its stored cwd. */
   private async workspaceForExisting(
     pointer: ManagerSessionPointer,
     inspection: StoredSessionInspection,
@@ -637,12 +651,12 @@ export class ManagerSessionRuntime {
     const cwd = inspection.header.cwd
     if (cwd === undefined) return undefined
     const recorded = this.deps.ctx.workspaceRegistry.get(pointer.workspaceId)
-    return recorded !== undefined && recorded.path === cwd && await recorded.status() === 'ok' ? recorded : undefined
+    return recorded !== undefined && this.workspaceMainDirectory(recorded) === cwd && await this.isWorkspaceAvailable(recorded) ? recorded : undefined
   }
 
   private async anyUsableWorkspace(): Promise<boolean> {
     for (const workspace of this.deps.ctx.workspaceRegistry.list()) {
-      if (await workspace.status() === 'ok') return true
+      if (await this.isWorkspaceAvailable(workspace)) return true
     }
     return false
   }

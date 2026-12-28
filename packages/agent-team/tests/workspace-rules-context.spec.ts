@@ -122,7 +122,7 @@ function surfaceAgent(ctx: Context): Agent {
     id: session.id, ctx, status: 'idle', options: { provider: 'mock', model: 'mock' },
     model: STUB_MODEL, session, inbox: {} as never,
     cancel() {}, whenIdle: async () => {}, runMaintenance: async task => task(new AbortController().signal),
-    send() {}, followup() {}, steer() {}, inject() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {},
   } as Agent
 }
 

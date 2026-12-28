@@ -37,7 +37,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { DomainFacility, type Domain, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { ATTACHMENT_MAX_BYTES, attachmentPayloadPath, attachmentsRoot, copyPathAttachment, outside, pathAttachmentId, readAttachment, removeAttachment, sanitizeMediaType, sweepAttachmentCache, validatePathAttachment, withMessageAttachmentEntries, writeRequestScopedAttachment } from './attachments.ts'
 import { teamRegistrations } from './preset-tools.ts'
 import { reportEnvironment } from './environment-check.ts'
@@ -1580,7 +1580,7 @@ export default class AgentTeam extends TypertRemoteService {
       root: workspaceManagerMemoryDirectory(teamHome, workspaceId),
       skillsRoot: join(teamHome, 'manager', 'skills'),
       cwd: agent.session.header.cwd,
-      workspace: Object.freeze({ workspaceId, title: workspace?.title, path: workspace?.path }),
+      workspace: Object.freeze({ workspaceId, title: workspace?.title, path: this.workspaceMainDirectory(workspace) }),
     })
   }
 
@@ -1940,7 +1940,10 @@ export default class AgentTeam extends TypertRemoteService {
         options.authorize === undefined ? {} : { authorize: options.authorize })
       if (result.committed) this.emitCommitted(result.value.receipt)
       const stored = result.value.member
-      if (!this.handles.has(stored.memberId)) await this.activateMember(stored, { knownWorkspacePath: workspace.path })
+      if (!this.handles.has(stored.memberId)) {
+        const workspacePath = this.workspaceMainDirectory(workspace)
+        await this.activateMember(stored, workspacePath === undefined ? {} : { knownWorkspacePath: workspacePath })
+      }
       // Report the Member as it stands after activation, not as the write saw
       // it: an archive that landed mid-activation is the row the caller must
       // read, and the re-read also drops the handle the guard refused to seed.
@@ -3487,7 +3490,12 @@ export default class AgentTeam extends TypertRemoteService {
       : (workingDirectory?.get(agent.session) ?? (agent.session as { readonly header?: { readonly cwd?: string } }).header?.cwd)
     const entries = ledger.workspacesOf(actor.memberId).map(workspaceId => {
       const registered = this.ctx.workspaceRegistry.get(workspaceId)
-      return { workspaceId, path: registered?.path, title: registered?.title }
+      return {
+        workspaceId,
+        path: this.workspaceMainDirectory(registered),
+        paths: this.workspaceDirectories(registered),
+        title: registered?.title,
+      }
     })
     const activeWorkspaceId = liveCwd === undefined ? undefined : deepestWorkspaceForPath(entries, liveCwd)
     return Object.freeze(entries.map(({ workspaceId, path, title }) => Object.freeze({
@@ -3540,7 +3548,7 @@ export default class AgentTeam extends TypertRemoteService {
     const workspaces = directories.map(entry => Object.freeze({
       workspaceId: entry.workspace.id,
       ...(entry.workspace.title === undefined ? {} : { title: entry.workspace.title }),
-      path: entry.workspace.path,
+      path: this.workspaceMainDirectory(entry.workspace) ?? '',
       projectCount: entry.directory.projects.length,
       memberCount: entry.directory.memberIds.length,
     }))
@@ -4413,7 +4421,8 @@ export default class AgentTeam extends TypertRemoteService {
 
   private async resolveMemberActivation(member: AgentTeamAgentMember, options: MemberActivationOptions) {
     const workspace = this.requireWorkspace(member.workspaceId)
-    const workspacePath = options.knownWorkspacePath ?? workspace.path
+    const workspacePath = options.knownWorkspacePath ?? this.workspaceMainDirectory(workspace)
+    if (workspacePath === undefined) throw new Error(`Workspace '${member.workspaceId}' has no configured directory`)
     // Existing Members carry the pre-sanitization ledger path; activation
     // migrates it onto the sanitized directory before provisioning.
     await initializeMemberPrivateMemory(localMemberMemoryDirectory(member.memberId), {
@@ -5024,10 +5033,21 @@ export default class AgentTeam extends TypertRemoteService {
     }
   }
 
+  private workspaceMainDirectory(workspace: Workspace | undefined): string | undefined {
+    if (workspace === undefined) return undefined
+    return this.ctx.workspaceRegistry.environments.get(workspace.defaultEnvironmentId)?.resources[0]?.path
+  }
+
+  private workspaceDirectories(workspace: Workspace | undefined): readonly string[] {
+    if (workspace === undefined) return []
+    const environment = this.ctx.workspaceRegistry.environments.get(workspace.defaultEnvironmentId)
+    return environment === undefined ? [] : environment.resources.map(resource => resource.path)
+  }
+
   /** The Project's Workspace root as the Host's own registry holds it — never the process cwd. */
   private subscriptionWorkspaceRoot(subscription: AgentTeamSubscription): string | undefined {
     const project = this.ledger?.getProject(subscription.projectRef)
-    return project === undefined ? undefined : this.ctx.workspaceRegistry.get(project.workspaceId)?.path
+    return project === undefined ? undefined : this.workspaceMainDirectory(this.ctx.workspaceRegistry.get(project.workspaceId))
   }
 
   private shellExecutor(): SubscriptionShellExecutor | undefined {
@@ -5361,15 +5381,15 @@ export default class AgentTeam extends TypertRemoteService {
     }
     const workingDirectory = agent.ctx.get('workingDirectory') as { get(session: Agent['session']): string } | undefined
     const sessionCwd = workingDirectory?.get(agent.session)
-    const targetPath = this.ctx.workspaceRegistry.get(target.workspaceId)?.path
+    const targetPath = this.workspaceMainDirectory(this.ctx.workspaceRegistry.get(target.workspaceId))
     const validTargetPath = targetPath !== undefined && isAbsolute(targetPath) ? targetPath : undefined
-    const knownWorkspaces = new Map<WorkspaceId, { readonly workspaceId: WorkspaceId; readonly path: string | undefined }>()
+    const knownWorkspaces = new Map<WorkspaceId, { readonly workspaceId: WorkspaceId; readonly paths: readonly string[] }>()
     for (const workspace of this.ctx.workspaceRegistry.list()) {
-      knownWorkspaces.set(workspace.id, { workspaceId: workspace.id, path: workspace.path })
+      knownWorkspaces.set(workspace.id, { workspaceId: workspace.id, paths: this.workspaceDirectories(workspace) })
     }
     for (const workspaceId of this.requireLedger().workspacesOf(actor.memberId)) {
       const registered = this.ctx.workspaceRegistry.get(workspaceId)
-      if (registered !== undefined) knownWorkspaces.set(workspaceId, { workspaceId, path: registered.path })
+      if (registered !== undefined) knownWorkspaces.set(workspaceId, { workspaceId, paths: this.workspaceDirectories(registered) })
     }
     const cwdWorkspaceId = sessionCwd === undefined || validTargetPath === undefined
       ? undefined
@@ -7085,7 +7105,7 @@ export default class AgentTeam extends TypertRemoteService {
       this.afterCommit('participation notice', () => {
         const agent = this.handles.get(operation.data.memberId)?.agent
         if (agent === undefined) return
-        const path = this.ctx.workspaceRegistry.get(operation.data.workspaceId)?.path
+        const path = this.workspaceMainDirectory(this.ctx.workspaceRegistry.get(operation.data.workspaceId))
         const text = `Team participation changed: you have ${operation.kind === 'team/member-workspace-joined' ? 'joined' : 'left'} Workspace ${operation.data.workspaceId}${path === undefined ? ' (path unavailable)' : ` (${JSON.stringify(path)})`}.\nCurrent Workspace ids: ${ledger.workspacesOf(operation.data.memberId).join(', ')}. This replaces earlier participation information. Your Session and cwd have not moved.`
         const notice = createUserMessage({ content: [{ type: 'text', text }],
           source: { kind: AGENT_TEAM_PLUGIN_ID, form: 'notice', summary: 'Team Workspace participation changed' } })
@@ -7626,20 +7646,22 @@ export default class AgentTeam extends TypertRemoteService {
   }
 }
 
-/** Pick the deepest registered Workspace whose checkout contains `candidate`, handling trailing slashes and nested checkouts. */
+/** Pick the deepest registered Workspace whose checkout contains `candidate`, handling trailing slashes, nested checkouts, and multi-directory environments. */
 function deepestWorkspaceForPath(
-  workspaces: readonly { readonly workspaceId: WorkspaceId; readonly path: string | undefined }[],
+  workspaces: readonly { readonly workspaceId: WorkspaceId; readonly paths: readonly string[] }[],
   candidate: string,
 ): WorkspaceId | undefined {
   const resolvedCandidate = resolve(candidate)
   let match: { readonly workspaceId: WorkspaceId; readonly depth: number } | undefined
   for (const workspace of workspaces) {
-    if (workspace.path === undefined || !isAbsolute(workspace.path)) continue
-    const resolvedRoot = resolve(workspace.path)
-    const rel = relative(resolvedRoot, resolvedCandidate)
-    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) {
-      if (match === undefined || resolvedRoot.length > match.depth) {
-        match = { workspaceId: workspace.workspaceId, depth: resolvedRoot.length }
+    for (const root of workspace.paths) {
+      if (!isAbsolute(root)) continue
+      const resolvedRoot = resolve(root)
+      const rel = relative(resolvedRoot, resolvedCandidate)
+      if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) {
+        if (match === undefined || resolvedRoot.length > match.depth) {
+          match = { workspaceId: workspace.workspaceId, depth: resolvedRoot.length }
+        }
       }
     }
   }

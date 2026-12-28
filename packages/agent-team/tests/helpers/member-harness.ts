@@ -446,9 +446,12 @@ export async function realHarness(
     const archiveFailures = { remaining: 0 }
     const workspaces = new Map<WorkspaceId, { id: WorkspaceId; title?: string; path: string; attachSession: () => Promise<void> }>([[workspaceId, { id: workspaceId, path: checkout, attachSession: async () => {} }]])
     const workspaceStatus = new Map<WorkspaceId, 'ok' | 'missing-dir'>()
+    const envIdOf = (id: WorkspaceId) => `env:${id}`
     const exposeWorkspace = (workspace: { id: WorkspaceId; title?: string; path: string; attachSession: () => Promise<void> }) => ({
-      ...workspace,
-      status: async () => workspaceStatus.get(workspace.id) ?? 'ok',
+      id: workspace.id,
+      ...(workspace.title === undefined ? {} : { title: workspace.title }),
+      defaultEnvironmentId: envIdOf(workspace.id),
+      attachSession: workspace.attachSession,
     })
     ctx.provide('workspaceRegistry', {
       get: (id: WorkspaceId) => {
@@ -456,6 +459,22 @@ export async function realHarness(
         return workspace === undefined ? undefined : exposeWorkspace(workspace)
       },
       list: () => [...workspaces.values()].map(exposeWorkspace),
+      environments: {
+        get: (envId: string) => {
+          const workspace = [...workspaces.values()].find(item => envIdOf(item.id) === envId)
+          return workspace === undefined ? undefined : { id: envId, resources: [{ kind: 'dir' as const, path: workspace.path }] }
+        },
+        mainDirectory: (envId: string) => {
+          const workspace = [...workspaces.values()].find(item => envIdOf(item.id) === envId)
+          if (workspace === undefined) throw new Error(`unknown environment '${envId}'`)
+          return workspace.path
+        },
+        unavailable: async (resources: readonly { readonly kind: 'dir'; readonly path: string }[]) =>
+          resources.filter(resource => {
+            const match = [...workspaces.values()].find(item => item.path === resource.path)
+            return match !== undefined && workspaceStatus.get(match.id) === 'missing-dir'
+          }),
+      },
       get archivedSessionIds(): readonly SessionId[] { return archived },
       archiveSession: async (sessionId: SessionId) => {
         if (archived.includes(sessionId)) return

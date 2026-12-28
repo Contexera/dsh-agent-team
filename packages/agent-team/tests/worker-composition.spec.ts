@@ -21,7 +21,7 @@ import type { WorkerConfig } from '../src/worker-service.ts'
 
 const stubProvider = (name: string, answer: string): SubagentProvider => ({
   name,
-  capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+  capabilities: { agentOptions: false, agentPreset: false, depthLimit: false },
   inheritsParentContext: false,
   start: async () => ({
     id: SessionId(`probe-child-${name}`),

@@ -576,7 +576,8 @@ async function verifyPerWorkspaceManagersAndHeroSwitch({ page, devWorkspace, vid
   await expect.poll(async () => (await currentSessionId(page))?.startsWith('agent-team-manager-') ?? false, { timeout: 30_000 }).toBe(true)
   const devManagerId = (await currentSessionId(page))!
   await waitForSession(page, devManagerId)
-  expect(scaffold!.ctx.agents.get(devManagerId as SessionId)?.session.header.cwd).toBe(devWorkspace.path)
+  const devMainDir = scaffold!.ctx.workspaceRegistry.environments.mainDirectory(devWorkspace.defaultEnvironmentId)
+  expect(scaffold!.ctx.agents.get(devManagerId as SessionId)?.session.header.cwd).toBe(devMainDir)
   await expect.poll(() => managerEntry.getAttribute('aria-current')).toBe('page')
 
   // While blank, the Hero WorkspaceChip switches directly to the other Workspace's manager Session
@@ -591,7 +592,8 @@ async function verifyPerWorkspaceManagersAndHeroSwitch({ page, devWorkspace, vid
   }, { timeout: 30_000 }).toBe(true)
   const videoManagerId = (await currentSessionId(page))!
   await waitForSession(page, videoManagerId)
-  expect(scaffold!.ctx.agents.get(videoManagerId as SessionId)?.session.header.cwd).toBe(videoWorkspace.path)
+  const videoMainDir = scaffold!.ctx.workspaceRegistry.environments.mainDirectory(videoWorkspace.defaultEnvironmentId)
+  expect(scaffold!.ctx.agents.get(videoManagerId as SessionId)?.session.header.cwd).toBe(videoMainDir)
   await expect.poll(() => managerEntry.getAttribute('aria-current')).toBe('page')
   await expect.poll(() => page.locator('[data-team-workspace-trigger]').textContent()).toContain('video-studio')
 

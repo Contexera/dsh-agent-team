@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 **Upgrade note**
 
-- Back up the shared Team ledger and upgrade all profiles using it together. The new Host adopts rules version 12 on startup. Hosts supporting only version 11 or earlier cannot reopen that ledger.
+- Requires DeepSeek Harness `0.4.0-rc.1` (`>=0.4.0-rc.1 <0.4.1`). Back up your entire `$DSH_HOME` (including `storages/workspace.json`, `sessions/`, and `storages/agent_team.sqlite`) and upgrade all profiles sharing it together: DSH `0.4.0-rc.1` migrates Workspace storage from v2 to v3 and writes `environment/change` session events, and the new Team Host adopts rules version 12 on startup. Neither DSH `0.3.0` nor Team builds supporting only rules version 11 can reopen upgraded data; rolling back requires restoring the backup.
 
 **Added**
 
@@ -31,9 +31,12 @@ All notable changes to this project are documented in this file. The format foll
 - Rejects conflicting Workspace and Worker target selections before dispatch, including on retries.
 - Resolves `@Handle` targets within the active Workspace scope (ignoring archived predecessors and rejecting non-participating handles cleanly), includes Workspace ids on multi-Workspace `team_task board` rows, tags the live `workingDirectory` checkout in Member Workspace context and `team_view`, and defaults cross-Workspace `team_worker` delegations to the target Project's checkout when the Member's Session cwd sits in another Workspace.
 
+- Hardens cold-reload Team manager return-target resolution so leaving manager mode restores the newest ordinary sibling reliably after a browser refresh.
+- Supports multi-directory Workspace environments in path-to-Workspace matching and Workspace availability checks on DSH `0.4.0-rc.1`.
+
 **Other**
 
-- Certified against DSH `0.3.0-rc.2` and widened `engines.dsh` and all 56 `@deepseek-ai/dsh-*` peer ranges from `>=0.3.0-rc.1 <0.3.0-rc.2` to `>=0.3.0-rc.1 <0.3.1`.
+- Certified against DSH `0.4.0-rc.1` (`>=0.4.0-rc.1 <0.4.1`, `@deepseek-ai/cordis ^4.3.0`), simplifying Member compaction to rely on upstream `LlmService.stream()` wire output-cap fitting (`fitOutputCap`) and `agent/request-finish` instead of manual output clamping, and removing the unused `@deepseek-ai/dsh-client-ui-input-trigger` peer/inject entry (55 direct DSH peers).
 
 ## [0.3.0] - 2026-12-13
 

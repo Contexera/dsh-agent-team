@@ -11,6 +11,7 @@ import { join, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { matchesAnyProducerKind } from './context-source.ts'
@@ -39,7 +40,7 @@ export type ManagerContextTag =
   | { readonly category: 'workspace' }
   | PrivateMemoryTag
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'contexera-agent-team-manager-context': {
       kind: 'contexera-agent-team-manager-context'

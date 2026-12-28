@@ -230,9 +230,14 @@ describe('the handle a delegation needs', () => {
     const alphaRoot = '/tmp/team-worker-alpha'
     const betaRoot = '/tmp/team-worker-beta'
     vi.spyOn(host.ctx.workspaceRegistry, 'get').mockImplementation((id: typeof alpha) => id === alpha
-      ? { id: alpha, path: alphaRoot, attachSession: async () => {}, archiveSession: async () => {} } as never
+      ? { id: alpha, defaultEnvironmentId: 'env:alpha', attachSession: async () => {}, archiveSession: async () => {} } as never
       : id === beta
-        ? { id: beta, path: betaRoot, attachSession: async () => {}, archiveSession: async () => {} } as never
+        ? { id: beta, defaultEnvironmentId: 'env:beta', attachSession: async () => {}, archiveSession: async () => {} } as never
+        : undefined)
+    vi.spyOn(host.ctx.workspaceRegistry.environments, 'get').mockImplementation((envId: string) => envId === 'env:alpha'
+      ? { id: envId, resources: [{ kind: 'dir', path: alphaRoot }] } as never
+      : envId === 'env:beta'
+        ? { id: envId, resources: [{ kind: 'dir', path: betaRoot }] } as never
         : undefined)
     const alphaProject = await createProject(host)
     const owner = await addMember(host, alphaProject, { owner: true, handle: 'owner' })
@@ -252,6 +257,33 @@ describe('the handle a delegation needs', () => {
     const run = await host.host.workerStartForAgent(handle, { requestId: requestId('cross-ws-run'),
       projectRef: betaProject, task: 'inspect beta checkout' })
     expect(run.cwd).toBe(betaRoot)
+  })
+
+  it('recognizes a Workspace secondary environment directory as belonging to that Workspace', async () => {
+    const host = await boot(new MemoryMediaPool())
+    const alphaRoot = '/tmp/team-worker-alpha-main'
+    const alphaExtra = '/tmp/team-worker-alpha-extra'
+    vi.spyOn(host.ctx.workspaceRegistry, 'get').mockImplementation((id: typeof alpha) => id === alpha
+      ? { id: alpha, defaultEnvironmentId: 'env:alpha', attachSession: async () => {}, archiveSession: async () => {} } as never
+      : undefined)
+    vi.spyOn(host.ctx.workspaceRegistry.environments, 'get').mockImplementation((envId: string) => envId === 'env:alpha'
+      ? { id: envId, resources: [{ kind: 'dir', path: alphaRoot }, { kind: 'dir', path: alphaExtra }] } as never
+      : undefined)
+    const alphaProject = await createProject(host)
+    const owner = await addMember(host, alphaProject, { owner: true, handle: 'owner' })
+    const memberId = owner.actor.memberId
+    const member = host.host['ledger']!.getMember(memberId)!
+    const handle = {
+      id: SessionId(member.sessionId),
+      session: { id: SessionId(member.sessionId) },
+      ctx: { get: (name: string) => name === 'workingDirectory' ? { get: () => `${alphaExtra}/sub` } : undefined },
+    } as unknown as Agent
+    host.host['handles'].set(memberId, { agent: handle, dispose: async () => {} })
+
+    expect(host.host.workspacesForAgent(handle).find(entry => entry.workspaceId === alpha)?.current).toBe(true)
+    const run = await host.host.workerStartForAgent(handle, { requestId: requestId('extra-dir-run'),
+      projectRef: alphaProject, task: 'inspect extra directory' })
+    expect(run.cwd).toBe(`${alphaExtra}/sub`)
   })
 })
 

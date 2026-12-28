@@ -246,17 +246,17 @@ Member 工具策略测试在 Member 激活前或激活后挂载真实的官方 T
 
 ## 6. 当前基线
 
-当前 Team bundle 的已认证基线是 DSH `0.3.0-rc.1`；以下几段保留产生前几条基线的历史。
+当前 Team bundle 的已认证基线是 DSH `0.4.0-rc.1`；以下几段保留产生前几条基线的历史。
 
-DSH peers 正好声明这条已认证线：`>=0.3.0-rc.1 <0.3.1`。`engines.dsh` 与之相同。后续版本需要单独验证。
+DSH peers 正好声明这条已认证线：`>=0.4.0-rc.1 <0.4.1`。`engines.dsh` 与之相同。后续版本需要单独验证。
 
 被移除的 `@deepseek-ai/dsh-invariants` peer 同样随它指名的 registry row 一并删除：invariant companion 此后自持校验。
 
 Team 的直接运行时依赖是 `@botiverse/oar`、`yaml` 和 `zod`，与 Harness peers 分列。Worker 运行时通过 OAR 启动引擎并读取其运行记录。
 
-`zod` 用精确锁（`4.6.6`），不是区间。Typert 生成会把本 bundle 的包放进宿主工作区做类型分析，而 DSH `0.3.0-rc.1` 的 bundle 声明的正是这个精确版本；此处用 caret 会解析出第二份拷贝，把 `ZodType` 劈成两个互不兼容的声明。所以 zod 的每次补丁都由认证那一轮有意识地移动这个钉，而不是靠 caret 漂移进来。
+`zod` 用精确锁（`4.6.6`），不是区间。Typert 生成会把本 bundle 的包放进宿主工作区做类型分析，而 DSH `0.4.0-rc.1` 的 bundle 声明的正是这个精确版本；此处用 caret 会解析出第二份拷贝，把 `ZodType` 劈成两个互不兼容的声明。所以 zod 的每次补丁都由认证那一轮有意识地移动这个钉，而不是靠 caret 漂移进来。
 
-Team 的 SQLite 后端源自 `0.2.2-rc.1`，随源码维护。测试使用 `0.3.0-rc.1` 的 `@deepseek-ai/dsh-storage-sqlite` 作为字节兼容性参照。
+Team 的 SQLite 后端源自 `0.2.2-rc.1`，随源码维护。测试使用 `0.4.0-rc.1` 的 `@deepseek-ai/dsh-storage-sqlite` 作为字节兼容性参照。
 
 本基线取代的 `0.1.5-rc.1` 认证覆盖 Typert 生成、完整类型检查、499 个测试（1 个跳过）、构建、打包检查、lint，以及真实 browser composition（外部发布布局安装、Remote mount、Team mode 进入与退出、普通 DSH 恢复），peers 为 `>=0.1.5-rc.1 <0.1.6`。
 
@@ -589,3 +589,31 @@ Session 格式、message-source kind、preset schema、SQLite 存储与官方 Te
 §3.5 空目录安装候选打包产物（`>=0.3.0-rc.1 <0.3.1`）与 `@deepseek-ai/dsh@0.3.0-rc.2`：共 702 个包，378 个 `@deepseek-ai/dsh*` 包均为 `0.3.0-rc.2`（0 个 `0.3.0-rc.1`），56/56 直接 peer 匹配。
 
 该安装中 Cordis `4.2.0` 与 React `19.3.1` 各一份，五个导出 ESM 入口均可导入，真实 `dsh@0.3.0-rc.2` 的 `plugin add` 与 `--dump-config` 组合通过。
+
+### DSH 0.4.0-rc.1
+
+2026-12-28 认证通过 [DSH 0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)（`a27af8b272`，npm `latest` 与 `next` 均已指向 `0.4.0-rc.1`）。
+
+全部 55 个直接 `@deepseek-ai/dsh-*` peers 与 `engines.dsh` 原子移至 `>=0.4.0-rc.1 <0.4.1`，`@deepseek-ai/cordis` 升至 `^4.3.0`，`@deepseek-ai/dsh-storage-sqlite` 开发依赖移至 `0.4.0-rc.1`，`zod` 维持 `4.6.6` 精确锁。
+
+适配的上游破坏性变更包括：Workspace 存储升至 v3 环境模型，移除 `Workspace.path` 与 `Workspace.status()`，改经 `workspaceRegistry.environments` 与 `environments.unavailable()` 解析主目录与多目录资源。
+
+其余适配：Cordis 4.3.0 关联键改 `remote:*`；`MessageSourceMap` 迁至 `@deepseek-ai/dsh-llm/types`；`agent/request-error` 换为 `agent/request-finish`；移除 `SubagentCapabilities.outputSchema`；`typert/generator` 统一自 `src/index.ts` 导出。
+
+压缩引擎同步适配 `BasicCompactionEngine` 新版 `SummarizationInput`、`minSummaryTokens`/省略重试与内建 `agent.model.current()` 回退（重试时显式固定已提交路由）。
+
+借 `0.4.0-rc.1` 能力完成的简化：删除 `member-compaction.ts` 手动 `OutputClamp` / `memberOutputTokens` 裁剪（新版 `LlmService.stream()` 原生执行 `fitOutputCap`）。
+
+同时从 `dsh.client.inject` 与 `peerDependencies` 移除未使用的 `@deepseek-ai/dsh-client-ui-input-trigger`（56 → 55），并加固冷重载时 Manager 返回目标对 `workspaces.list` 基线到达的竞态处理。
+
+已发布包检查（§3.6）：`dsh@0.4.0-rc.1` 依据 `engines.dsh`（`>=0.3.0-rc.1 <0.3.1`）拒绝已发布的 `@contexera/dsh-agent-team@0.3.1`，因 npm `latest` 已切至 `0.4.0-rc.1`，本轮属于发版阻塞项。
+
+历史升级检查（§3.6）：真实 `dsh@0.3.0-rc.1` + Team `0.3.1` 数据（Workspace v2、Project、Task、Member 初代与换代二代、Manager）在 `0.4.0-rc.1` + 候选 tarball 下无损升级，`workspace.json` 升为 v3，3 份旧 JSONL 零错误加载，新回合写入 `environment/change`。
+
+直接用 `0.3.0-rc.1` 回开升级目录按预期 fail-closed 拒绝（`stored version 3 is not accepted by version 2`），而从升级前备份回退至 `0.3.0-rc.1` + `0.3.1` 完全恢复可用。
+
+隔离 `dsh-v0.4.0-rc.1`（764 条路径映射）验证：Typert 逐字节一致、`typecheck` 0 错误、`build`、`check:artifact`（682 条目、184 运行时导入）、`verify-desktop-strip-boot.mjs`、`audit-ui-parity.mjs`（0 错误、0 警告）。
+
+其余验证：`oxlint@1.76.0`（0 错误、2 警告）、完整 `npm test`（250 文件、3,289 通过、1 跳过）以及真实 Chrome `test:browser -- --deep`（9/9 车道、24/24 通过、238 张截图覆盖桌面与 390×844）。
+
+§3.5 空目录安装解析出 381 个 `@deepseek-ai/dsh*` 包均为 `0.4.0-rc.1`（0 旧版），55/55 直接 peer 满足，Cordis `4.3.0` 与 React `19.3.1` 各一份，5 个导出入口可导入，`dsh plugin add` + `--dump-config` 零嵌套 DSH 包通过。

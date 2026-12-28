@@ -129,6 +129,7 @@ describe('Project-owner guidance section', () => {
     const meter = ctx.tokenMeter as unknown as {
       measure(session: { surface: { nodes: readonly number[] } }): {
         totalTokens: number
+        surfaceTokens: number
         nodes: { seq: number; tokens: number; heuristicTokens: number }[]
       }
     }
@@ -137,7 +138,8 @@ describe('Project-owner guidance section', () => {
         const tokens = index === session.surface.nodes.length - 1 ? 40_000 : 100
         return { seq, tokens, heuristicTokens: tokens }
       })
-      return { totalTokens: nodes.reduce((sum, node) => sum + node.tokens, 0), nodes }
+      const totalTokens = nodes.reduce((sum, node) => sum + node.tokens, 0)
+      return { totalTokens, surfaceTokens: totalTokens, nodes }
     }
     const engine = ctx.agentPresets.serviceFor(agent, 'compaction') as unknown as {
       compactNow(agent: Agent, signal: AbortSignal): Promise<unknown>
