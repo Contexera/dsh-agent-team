@@ -1,7 +1,8 @@
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { renderManagerMemory } from '../src/manager-context.ts'
+import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import { renderManagerMemory, renderManagerWorkspace } from '../src/manager-context.ts'
 import { PRIVATE_MEMORY_MAX_BYTES, type PrivateMemoryState } from '../src/private-memory.ts'
 
 // Platform-native paths throughout: the block renders path semantics, so a POSIX
@@ -24,7 +25,7 @@ describe('Team manager private memory context', () => {
     // a false claim about who can read the directory.
     expect(rendered).not.toContain('Team Member')
     expect(rendered).not.toContain('team-member-private-memory')
-    expect(rendered).toContain('Only this management Session can read this directory')
+    expect(rendered).toContain('Only Team management Sessions can read this directory')
     expect(rendered).toContain('Private memory index:')
     expect(rendered).not.toContain('Maintenance warning')
   })
@@ -68,5 +69,14 @@ describe('Team manager private memory context', () => {
     expect(absent).toContain(`Memory index: ${join(ROOT, 'memory.md')}`)
     const unreadable = renderManagerMemory({ kind: 'unreadable' }, { root: ROOT, cwd: CWD })
     expect(unreadable).toContain('memory.md is currently unreadable; do not use any earlier private memory context.')
+  })
+
+  it('renders the active management Workspace block with id, title, and checkout path', () => {
+    const rendered = renderManagerWorkspace({ workspaceId: WorkspaceId('ws-video'), title: 'Video', path: CWD })
+    expect(rendered.startsWith('<team-manager-workspace>')).toBe(true)
+    expect(rendered.endsWith('</team-manager-workspace>')).toBe(true)
+    expect(rendered).toContain('Workspace: ws-video (Video)')
+    expect(rendered).toContain(`Checkout path: ${CWD}`)
+    expect(rendered).toContain('Default `team_overview`, `member_create`, `project_create`, `project_owner`, and Workspace rules curation to this Workspace')
   })
 })

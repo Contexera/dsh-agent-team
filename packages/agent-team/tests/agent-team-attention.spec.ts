@@ -110,6 +110,10 @@ describe('AgentTeam durable Thread Attention ledger', () => {
     expect(ledger.workspacesOf(member.memberId)).toEqual([alpha])
     expect(ledger.getMember(member.memberId)).toEqual(member)
     expect(ledger.listClaims(actor, { workspaceId: alpha, taskRef: claims[0]!.sent.task.taskRef }).claims[0]?.state).toBe('active')
+    expect(ledger.taskBoard(agentTeamHumanActor(), { workspaceId: beta, pending: true }).open)
+      .toMatchObject([{ task: { taskRef: claims[1]!.sent.task.taskRef, status: 'todo' }, nextAction: 'organize' }])
+    expect(ledger.taskBoard(actor, { workspaceId: alpha, pending: true }).open)
+      .toMatchObject([{ task: { taskRef: claims[0]!.sent.task.taskRef, status: 'in_progress' }, nextAction: 'execute' }])
     expect(() => ledger.view({ workspaceId: beta }, member.memberId)).toThrow(/another Workspace/)
     expect(ledger.view({ workspaceId: beta }).members).not.toContainEqual({ projectRef: claims[1]!.project.projectRef, memberId: member.memberId })
     await expect(ledger.reply({ requestId: requestId('reply-after-leave'), workspaceId: beta,

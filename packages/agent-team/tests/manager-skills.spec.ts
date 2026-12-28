@@ -5,6 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { MANAGER_BUNDLED_SKILLS_DIRECTORY, ManagerSessionRuntime } from '../src/manager-session.ts'
 import type { ManagerSessionPointer, ManagerSessionStoreLike } from '../src/manager-session-store.ts'
 import { realHarness, requestId, ScriptedAdapter, textResponse, toolCallResponse, waitFor } from './helpers/member-harness.ts'
@@ -12,14 +13,24 @@ import { skillRegistryFor } from './helpers/team-host-fixture.ts'
 
 
 class MemoryPointerStore implements ManagerSessionStoreLike {
-  pointer: ManagerSessionPointer | undefined
-  read(): ManagerSessionPointer | undefined { return this.pointer }
+  readonly pointers = new Map<WorkspaceId, ManagerSessionPointer>()
+  read(workspaceId: WorkspaceId): ManagerSessionPointer | undefined { return this.pointers.get(workspaceId) }
+  list(): readonly ManagerSessionPointer[] { return Object.freeze([...this.pointers.values()]) }
   ownedSessionIds(): readonly SessionId[] {
-    return this.pointer === undefined ? [] : [...this.pointer.previousSessionIds ?? [], this.pointer.sessionId]
+    const owned = new Set<SessionId>()
+    for (const pointer of this.pointers.values()) {
+      for (const previous of pointer.previousSessionIds ?? []) owned.add(previous)
+      owned.add(pointer.sessionId)
+    }
+    return Object.freeze([...owned])
   }
-  async writeIfExpected(expectedSessionId: SessionId | undefined, pointer: ManagerSessionPointer): Promise<boolean> {
-    if (this.pointer?.sessionId !== expectedSessionId) return false
-    this.pointer = Object.freeze({ ...pointer })
+  async writeIfExpected(
+    workspaceId: WorkspaceId,
+    expectedSessionId: SessionId | undefined,
+    pointer: ManagerSessionPointer,
+  ): Promise<boolean> {
+    if (this.pointers.get(workspaceId)?.sessionId !== expectedSessionId) return false
+    this.pointers.set(workspaceId, Object.freeze({ ...pointer }))
     return true
   }
 }

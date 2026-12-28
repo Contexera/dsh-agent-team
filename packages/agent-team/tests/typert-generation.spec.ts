@@ -38,6 +38,7 @@ const EXPECTED_REMOTE_METHODS = [
   'leaveWorkspace',
   'mainStreamHistory',
   'managerSession',
+  'memberImpact',
   'memberReminders',
   'members',
   'newManagerSession',

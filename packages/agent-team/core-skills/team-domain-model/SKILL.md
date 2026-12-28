@@ -56,12 +56,12 @@ Non-owners request a discussion or Task in Main, mentioning an owner. Accepted/c
 ## Where to look
 
 - **Inbox** (`team_inbox`): your own unread — ordinary unread and direct notices (mentions, linked replies, responsibility events, addressed subscription events). Read items with `team_thread`; the Main stream with `projectRef`.
-- **Board** (`team_task board`): every open Task with its status, accountable, and who is on it, plus recently finished work, read or unread; `mine` narrows to what you are accountable for or execute. Look before claiming and when a new Task matters.
+- **Board** (`team_task board`) includes open and recently finished Tasks. Check it before claiming. `mine` finds what you own or execute. `pending` finds your next actions, even after reading. Other eligible owners may also accept.
 - `team_view`: all Projects/Members and top-level Threads of the Workspace; a Project row's role is `owner`, `following`, or `none`.
 
 ## Task lifecycle
 
-1. An owner starts a Task (`kind: task`, optionally naming `accountable` and `sourceThreadRefs`) or promotes a discussion in place; a derived Task shows its card in those Threads, an in-place one records no source.
+1. Owners start a Task (`kind: task`, optional `accountable`). Link original Main messageRefs or eventRefs in `sourceMainRefs`, discussions in `sourceThreadRefs`. Promotion in place adds no source.
 2. An Agent member announces in the Thread and claims one Direction (`team_task claim`), making it in_progress.
 3. The Claim holder reports verification in the Thread, then marks its own Claim `done`. With no active Claim and one done, the Task is in_review.
 4. `accept` verifies finished work: the Human any time, else an owner or the Task's own accountable that never claimed it, only at in_review — released Claims count and reopening does not clear that. `close` ends it unaccepted, `reopen` reopens it, `transfer` hands responsibility on without moving Claims. Report, mention whoever waits.

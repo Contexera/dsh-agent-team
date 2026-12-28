@@ -24,7 +24,6 @@ import type {
   AgentTeamProjectRef,
   AgentTeamSubscriptionActivity,
   AgentTeamThreadReadFact,
-  AgentTeamTask,
   AgentTeamThreadRef,
   AgentTeamUnreadMemberReminder,
   AgentTeamWorkerAnswer,
@@ -311,7 +310,7 @@ function threadActivityDetail(item: InboxThreadUnread['item'], fact: Extract<Thr
     return ['Team Task update', `${activity.activityRef} (Task ${activity.taskRef}, Thread ${activity.threadRef}) — already in current context; still unread`].join('\n')
   }
   const acceptance = acceptanceNotification(fact.activity, readerId, lookup)
-  const handover = handoverNotification(fact.activity, readerId, item.task, lookup)
+  const handover = handoverNotification(fact.activity, readerId, item, lookup)
   const answer = fact.activity.kind === 'worker_settled'
     ? workerAnswers.get(fact.activity.workerRef)
     : undefined
@@ -374,6 +373,7 @@ function mainNotificationDetail(entry: AgentTeamMainTimelineEntry, project: Agen
       `Occurred at: ${formatTeamTimestamp(entry.occurredAt)}`,
       `Project: ${project.projectRef}`,
       `Subscription: ${event.subscriptionName} (${event.subscriptionRef})`,
+      `Event ref: ${event.eventRef}`,
       `Title: ${event.event.title}`,
       ...(event.event.url === undefined ? [] : [`URL: ${event.event.url}`]),
       ...(event.event.detail === undefined ? [] : [`Detail: ${event.event.detail}`]),
@@ -464,23 +464,30 @@ function workerAnswerText(answer: AgentTeamWorkerAnswer): string {
   return lines.join('\n')
 }
 
-/**
- * The prompt a handover owes its new accountable. A transfer, and a Task someone else created with the reader named
- * accountable, are the two ways a Member is handed responsibility it did not choose; version 3 lets that Member be one
- * who owns nothing yet can verify it, so the wake says what the Task now asks of them, and who verifies when they
- * worked on it themselves. A creation is judged against the Task's current accountable, so a Task already handed on
- * says nothing.
- */
+/** A historical handover only calls for action while its recipient still owns the open Task. */
 function handoverNotification(activity: AgentTeamActivity, readerId: AgentTeamMemberId | undefined,
-  task: AgentTeamTask | undefined, lookup: InboxNoticeLookup): string | undefined {
-  if (readerId === undefined) return undefined
-  if (activity.kind === 'transfer' && activity.to === readerId) {
-    return `You are the accountable for Task ${activity.taskRef} now: review what this Thread holds and accept it when the work stands, or say what still needs to change. Claims stay with their owners, so acceptance completes their work instead of moving it; if you worked on this Task yourself, another Project owner or the Human verifies it.`
+  item: InboxThreadUnread['item'], lookup: InboxNoticeLookup): string | undefined {
+  const { task, responsibility } = item
+  if (readerId === undefined || task === undefined || (activity.kind !== 'transfer' && activity.kind !== 'promote')
+    || activity.taskRef !== task.taskRef) return undefined
+  const addressedToReader = activity.kind === 'transfer'
+    ? activity.to === readerId
+    : activity.actor !== readerId && task.accountable === readerId
+  if (!addressedToReader) return undefined
+  if (task.resolution !== 'open') return `This Task is now ${task.resolution}.`
+  if (task.accountable !== readerId) {
+    return `This Task was transferred again. ${lookup.printableSender(task.accountable)} is now accountable.`
   }
-  if (activity.kind === 'promote' && activity.actor !== readerId && task?.taskRef === activity.taskRef && task.accountable === readerId) {
-    return `You are the accountable for Task ${activity.taskRef}: ${lookup.printableSender(activity.actor)} created it and named you to drive it to acceptance. Claims carry the work, so nothing is owed until it is in review; then accept it if you never claimed it, or say what still needs to change. Unfollowing this Thread meanwhile still leaves the review wake reaching you.`
-  }
-  return undefined
+  const assignment = activity.kind === 'transfer'
+    ? `You are the accountable for Task ${task.taskRef} now.`
+    : `You are the accountable for Task ${task.taskRef}: ${lookup.printableSender(activity.actor)} created it and named you to drive it to acceptance.`
+  const action = responsibility?.nextAction === 'organize' ? 'Organize the work. No one has an active Claim yet.'
+    : responsibility?.nextAction === 'execute' ? 'Continue your active Claim.'
+    : responsibility?.nextAction === 'accept' ? 'Review the delivery and accept it or explain what needs to change.'
+    : responsibility?.reviewRecipient !== undefined ? `Review now rests with ${lookup.printableSender(responsibility.reviewRecipient.memberId)}.`
+    : 'Keep the work moving. Claims stay with their owners.'
+  if (task.status === 'in_review') return `${assignment} ${action}`
+  return `${assignment} ${action} In review, accept it when the work stands if you never claimed it. If you worked on it yourself, another Project owner or the Human verifies it.`
 }
 
 function acceptanceNotification(activity: AgentTeamActivity, readerId: AgentTeamMemberId | undefined,

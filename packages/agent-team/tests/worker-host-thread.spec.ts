@@ -17,7 +17,7 @@ import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type AgentTeam from '../src/index.ts'
 import type { AgentTeamTaskRef, AgentTeamThreadRef } from '../src/types.ts'
 import { MemoryMediaPool } from './helpers/memory-backend.ts'
-import { alpha, requestId } from './helpers/host-harness.ts'
+import { alpha, beta, requestId } from './helpers/host-harness.ts'
 import {
   addWorkerMember as addMember,
   bootWorkerHost as boot,
@@ -206,6 +206,52 @@ describe('the handle a delegation needs', () => {
       threadRef: thread.threadRef, task: 'check the schedule' })
     expect(run.state).toBe('running')
     expect(run.cwd).toBe(process.cwd())
+  })
+
+  it('checks the optional Workspace against the resolved target before writing or retrying a run', async () => {
+    const host = await boot(new MemoryMediaPool())
+    const projectRef = await createProject(host)
+    const owner = await addMember(host, projectRef, { owner: true, handle: 'owner' })
+    const thread = await startThread(host, projectRef, 'task')
+    const request = { requestId: requestId('workspace-conflict'), taskRef: thread.taskRef!, task: 'check the tests', cwd: process.cwd() }
+    const conflict = { ...request, workspaceId: beta }
+    const before = host.host.threadHistory({ workspaceId: alpha, threadRef: thread.threadRef })
+    await expect(host.host.workerStartForAgent(owner.agent, conflict)).rejects.toMatchObject({ code: 'worker_target_conflict' })
+    expect(host.engines.starts).toHaveLength(0)
+    expect(host.host.threadHistory({ workspaceId: alpha, threadRef: thread.threadRef })).toEqual(before)
+    const run = await host.host.workerStartForAgent(owner.agent, { ...request, workspaceId: alpha })
+    expect((await host.host.workerStartForAgent(owner.agent, request)).workerRef).toBe(run.workerRef)
+    await expect(host.host.workerStartForAgent(owner.agent, conflict)).rejects.toMatchObject({ code: 'worker_target_conflict' })
+    expect(host.engines.starts).toHaveLength(1)
+  })
+
+  it('defaults a cross-Workspace delegation to the target Workspace checkout when the Session cwd sits in another Workspace', async () => {
+    const host = await boot(new MemoryMediaPool())
+    const alphaRoot = '/tmp/team-worker-alpha'
+    const betaRoot = '/tmp/team-worker-beta'
+    vi.spyOn(host.ctx.workspaceRegistry, 'get').mockImplementation((id: typeof alpha) => id === alpha
+      ? { id: alpha, path: alphaRoot, attachSession: async () => {}, archiveSession: async () => {} } as never
+      : id === beta
+        ? { id: beta, path: betaRoot, attachSession: async () => {}, archiveSession: async () => {} } as never
+        : undefined)
+    const alphaProject = await createProject(host)
+    const owner = await addMember(host, alphaProject, { owner: true, handle: 'owner' })
+    const memberId = owner.actor.memberId
+    await host.host.joinWorkspace({ requestId: requestId('join-beta'), memberId, workspaceId: beta })
+    const betaProject = (await host.host.createProject({ requestId: requestId('beta-proj'), workspaceId: beta, name: 'beta-work', description: 'beta' })).project.projectRef
+    await host.host.addProjectOwner({ requestId: requestId('own-beta'), workspaceId: beta, projectRef: betaProject, memberId })
+
+    const member = host.host['ledger']!.getMember(memberId)!
+    const handle = {
+      id: SessionId(member.sessionId),
+      session: { id: SessionId(member.sessionId) },
+      ctx: { get: (name: string) => name === 'workingDirectory' ? { get: () => `${alphaRoot}/packages/app` } : undefined },
+    } as unknown as Agent
+    host.host['handles'].set(memberId, { agent: handle, dispose: async () => {} })
+
+    const run = await host.host.workerStartForAgent(handle, { requestId: requestId('cross-ws-run'),
+      projectRef: betaProject, task: 'inspect beta checkout' })
+    expect(run.cwd).toBe(betaRoot)
   })
 })
 

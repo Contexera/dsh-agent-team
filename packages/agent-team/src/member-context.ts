@@ -18,7 +18,7 @@ import {
   type PrivateMemoryTag,
   type VisiblePrivateMemory,
 } from './private-memory.ts'
-import type { AgentTeamAgentMember, AgentTeamOwnedProject } from './types.ts'
+import type { AgentTeamAgentMember, AgentTeamOwnedProject, AgentTeamTaskBoard } from './types.ts'
 import { memberMemoryDirectoryPath } from './private-assets.ts'
 
 export const name = 'contexera-agent-team-member-context'
@@ -36,7 +36,7 @@ export const PRODUCER_NAMES = [name, LEGACY_NAME] as const
  * notice is never mistaken for a complete index.
  */
 export type MemberContextTag =
-  | { readonly category: 'identity' | 'ownership' | 'workspaces' }
+  | { readonly category: 'identity' | 'ownership' | 'workspaces' | 'actions' }
   | PrivateMemoryTag
 
 /** This producer's attribution; `kind` must be producer-owned (Session format V4). The `plugin:` member of each pair is the read-side rename of that producer's released V3 history. */
@@ -83,7 +83,14 @@ export function apply(ctx: Context): void {
 }
 
 interface MemberContextHost {
-  workspacesForAgent(agent: Agent): readonly { readonly workspaceId: string; readonly path: string | undefined; readonly default: boolean }[]
+  workspacesForAgent(agent: Agent): readonly {
+    readonly workspaceId: string
+    readonly path: string | undefined
+    readonly default: boolean
+    readonly title?: string | undefined
+    readonly current?: boolean | undefined
+  }[]
+  taskBoardForAgent(agent: Agent, request: { pending: true }): AgentTeamTaskBoard
   ownedProjectsForAgent(agent: Agent): readonly AgentTeamOwnedProject[] | undefined
 }
 
@@ -111,6 +118,15 @@ async function memberContextMessages(
   const workspaces = renderMemberWorkspaces(host.workspacesForAgent(agent))
   if (visible.workspaces !== workspaces) messages.push(injectionMessage({ category: 'workspaces' }, workspaces))
 
+  const pending = host.taskBoardForAgent(agent, { pending: true }).open
+  if (pending.length || visible.actions !== undefined) {
+    // The pre-step message is instruction-level. Keep user-authored subjects and evidence in the read tools.
+    const actions = pending.length === 0 ? 'No pending Task actions. Discard earlier action lists.'
+      : [`Your pending Task actions (${pending.length}). Replaces earlier lists. Use team_task({ action: "board", pending: true }) for details and all results.`,
+        ...pending.slice(0, 6).map(item => `- ${item.nextAction} · ${item.workspaceId} · ${item.task.taskRef}`)].join('\n')
+    if (actions !== visible.actions) messages.push(injectionMessage({ category: 'actions' }, actions))
+  }
+
   const plannedMemory = planPrivateMemory(memory, visible.memory)
   if (plannedMemory !== undefined) {
     const text = plannedMemory.variant === 'update' ? renderMemberMemoryUpdate(memory, memoryPath) : renderMemberMemoryState(memory, memoryPath)
@@ -130,6 +146,7 @@ interface VisibleMemberContext {
   identity?: string
   ownership?: string
   workspaces?: string
+  actions?: string
   memory: VisiblePrivateMemory
 }
 
@@ -182,17 +199,26 @@ export function renderMemberOwnership(owned: readonly AgentTeamOwnedProject[]): 
 }
 
 /** Rendered at every count, so a later list can replace one Workspace, or none, as clearly as it replaces several. */
-export function renderMemberWorkspaces(workspaces: readonly { readonly workspaceId: string; readonly path: string | undefined; readonly default: boolean }[]): string {
+export function renderMemberWorkspaces(workspaces: readonly {
+  readonly workspaceId: string
+  readonly path: string | undefined
+  readonly default: boolean
+  readonly title?: string | undefined
+  readonly current?: boolean | undefined
+}[]): string {
   const header = 'Team Workspace participation — this list replaces all earlier participation context.'
   if (workspaces.length === 0) return `${header}\nYou participate in no Workspaces.`
-  const lines = [header, ...workspaces.map(workspace => `${workspace.workspaceId}${workspace.default ? ' (creation Workspace)' : ''}: ${workspace.path === undefined
-    ? 'Workspace path unavailable; ask @human before filesystem work.'
-    : `${JSON.stringify(workspace.path)}; instructions: ${JSON.stringify(join(workspace.path, 'AGENTS.md'))}`}`)]
+  const lines = [header, ...workspaces.map(workspace => {
+    const label = `${workspace.workspaceId}${workspace.default ? ' (creation Workspace)' : ''}${workspace.current === true ? ' [current working directory]' : ''}${workspace.title === undefined ? '' : ` — ${workspace.title}`}`
+    return `${label}: ${workspace.path === undefined
+      ? 'Workspace path unavailable; ask @human before filesystem work.'
+      : `${JSON.stringify(workspace.path)}; instructions: ${JSON.stringify(join(workspace.path, 'AGENTS.md'))}`}`
+  })]
   lines.push('Your Session lineage stays bound to your creation Workspace; Team write permissions come from your Workspace participation, and your working directory follows team_switch_workspace({workspace: <id>}).')
   if (workspaces.length > 1) {
     lines.push('Work where the work is: relative paths, glob and grep, and instruction and skill discovery resolve from the current directory, so editing another checkout through absolute paths leaves its instructions unloaded.')
     lines.push('Pass workspace explicitly to team_view, team_thread, team_attention, team_message, team_dm and team_task. team_inbox is the cross-Workspace triage entry point.')
-    lines.push('If an instruction is ambiguous about which Workspace it concerns, ask @human before acting. Participation does not itself join Projects.')
+    lines.push('If an instruction is ambiguous about which Workspace it concerns, ask @human before acting. Participation grants read and write access to every Project in that Workspace; starting or promoting Threads requires Project ownership.')
   }
   return lines.join('\n')
 }

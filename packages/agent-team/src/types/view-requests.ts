@@ -14,7 +14,7 @@ import type {
   AgentTeamThread,
   AgentTeamThreadRef,
 } from "./entities.ts"
-import type { AgentTeamInboxActor } from "./collaboration-requests.ts"
+import type { AgentTeamInboxActor, AgentTeamTaskResponsibility } from "./collaboration-requests.ts"
 
 /** Human-only observation of a durable personal Attention change. */
 export interface AgentTeamThreadAttentionObservation {
@@ -60,7 +60,7 @@ export interface AgentTeamViewItem {
 export type AgentTeamTaskRelation = 'accountable' | 'executor' | 'project-owner' | 'none'
 
 /** One Task on the board: its current state, never a fact, so it is never unread. */
-export interface AgentTeamTaskBoardItem {
+export interface AgentTeamTaskBoardItem extends AgentTeamTaskResponsibility {
   readonly workspaceId: WorkspaceId
   readonly projectRef: AgentTeamProjectRef
   readonly projectName: string
@@ -77,7 +77,7 @@ export interface AgentTeamTaskBoardItem {
   readonly accountableOwner: AgentTeamInboxActor
   /** `executor` while the reader holds a live Claim, else `project-owner` for an owner of the Project. */
   readonly relation: AgentTeamTaskRelation
-  /** The reader may accept this in_review Task and has not executed it. */
+  /** True only when this reader is the intended reviewer. */
   readonly needsAcceptance: boolean
 }
 
@@ -86,6 +86,8 @@ export interface AgentTeamTaskBoardRequest {
   readonly projectRef?: AgentTeamProjectRef
   /** Only Tasks the reader is accountable for or actively executes. */
   readonly mine?: boolean
+  /** Only open Tasks with an action for this reader, including reviews routed to the Human. */
+  readonly pending?: boolean
   /** Per Project, how many finished (done or closed) Tasks to keep: 1–100, default `TASK_BOARD_FINISHED_PER_PROJECT`. */
   readonly finishedLimit?: number
 }

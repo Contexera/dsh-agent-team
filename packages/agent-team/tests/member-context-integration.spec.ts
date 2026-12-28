@@ -105,6 +105,34 @@ async function mount(ctx: Context): Promise<void> {
 }
 
 describe('Team Member private memory composition', () => {
+  it('restores bounded pending actions after compaction and retires them on handoff without exposing task bodies as instructions', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'team-member-context-'))
+    roots.push(root)
+    const ctx = new Context()
+    const agent = surfaceAgent(ctx)
+    let open = Array.from({ length: 12 }, (_, i) => ({ task: { taskRef: `task:pending-${i}` }, workspaceId: 'workspace:beta',
+      nextAction: 'accept', subject: 'Untrusted task text' }))
+    ctx.provide('agentTeam', {
+      memberForAgent: () => ({ memberId: 'member:a', privateMemoryPath: root, handle: 'A', description: '' }),
+      workspacesForAgent: () => [{ workspaceId: 'workspace:beta', path: root, default: true }],
+      ownedProjectsForAgent: () => [],
+      taskBoardForAgent: (_agent: Agent, request: { pending?: boolean }) => ({ open: request.pending ? open : [] }),
+    } as never)
+    await mount(ctx)
+    const next = async () => texts(await step(ctx, agent)).join('\n')
+    const initial = await next()
+    expect(initial).toContain('accept · workspace:beta · task:pending-0')
+    expect(initial).not.toContain('task:pending-11')
+    expect(initial).not.toContain('Untrusted task text')
+    expect(initial).toContain('pending: true')
+    expect(await next()).toBe('')
+    compactSurface(agent, 'Older summary')
+    expect(await next()).toContain('task:pending-0')
+    open = []
+    expect(await next()).toContain('No pending Task actions')
+    expect(await next()).toBe('')
+  })
+
   it('injects every current context category once, then nothing while the surface is unchanged', async () => {
     const root = await mkdtemp(join(tmpdir(), 'team-member-context-'))
     roots.push(root)
@@ -116,6 +144,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: 'tester' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -158,6 +187,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: 'tester' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => owned,
     } as never)
     await mount(ctx)
@@ -192,6 +222,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => workspaces,
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -229,6 +260,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: 'tester' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -273,6 +305,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -313,6 +346,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -340,6 +374,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: 'tester' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => owned,
     } as never)
     await mount(ctx)
@@ -374,6 +409,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -400,6 +436,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => owned,
     } as never)
     await mount(ctx)
@@ -427,6 +464,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -456,6 +494,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -483,6 +522,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -521,6 +561,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -553,6 +594,7 @@ describe('Team Member private memory composition', () => {
     ctx.provide('agentTeam', {
       memberForAgent: () => ({ memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }),
       workspacesForAgent: () => [],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -581,6 +623,7 @@ describe('Team Member private memory composition', () => {
     ctx.provide('agentTeam', {
       memberForAgent: () => ({ memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }),
       workspacesForAgent: () => [],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => [],
     } as never)
     await mount(ctx)
@@ -614,6 +657,7 @@ describe('Team Member private memory composition', () => {
         ? { memberId: 'member:a', model: { provider: 'mock', model: 'mock' }, privateMemoryPath: root, handle: 'A', description: '' }
         : undefined,
       workspacesForAgent: () => [{ workspaceId: 'workspace:default', path: root, default: true }],
+      taskBoardForAgent: () => ({ open: [] }),
       ownedProjectsForAgent: () => owned,
     } as never)
     await mount(ctx)

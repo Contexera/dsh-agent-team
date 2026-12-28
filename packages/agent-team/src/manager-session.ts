@@ -1,9 +1,10 @@
 /**
  * Host-owned Team manager Session lifecycle. One runtime exists per Host and
- * owns the private pointer store, one serialized operation chain, and one
- * current Agent handle. A successor is prepared under that chain and becomes
- * current only at publication. It never creates a Member identity, reads
- * Member policy, or writes Team ledger facts.
+ * owns the private per-Workspace pointer store, per-Workspace serialized
+ * operation chains, and one current Agent handle per active Workspace. A
+ * successor is prepared under its Workspace's chain and becomes current only
+ * at publication. It never creates a Member identity, reads Member policy, or
+ * writes Team ledger facts.
  * @module @contexera/dsh-agent-team/manager-session
  */
 
@@ -23,7 +24,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import type { MemberSkillProviderMount } from './member-skills.ts'
-import { initializeManagerPrivateAssets } from './private-assets.ts'
+import {
+  initializeWorkspaceManagerAssets,
+  workspaceManagerMemoryDirectory,
+} from './private-assets.ts'
 import { mountMemberSkillProvider } from './member-skills.ts'
 import {
   sessionFailureOf,
@@ -65,7 +69,10 @@ export interface ManagerSessionRuntimeDeps {
   readonly ctx: Context
   readonly store: ManagerSessionStoreLike
   readonly reader: Pick<StoredSessionReader, 'read'>
+  /** Shared manager directory whose `skills/` subdirectory is mounted for every Workspace's manager. */
   readonly managerPrivateRoot: string
+  /** Optional resolver for one Workspace's isolated `memory.md` and `notes/` directory. */
+  readonly managerMemoryRoot?: ((workspaceId: WorkspaceId) => string) | undefined
   /** Scanned before the writable private directory, so a same-name private skill never shadows a shipped one. */
   readonly managerBundledSkillsRoot: string
   readonly defaultAgentOptions: () => AgentOptions
@@ -73,6 +80,7 @@ export interface ManagerSessionRuntimeDeps {
 }
 
 interface ManagerGeneration {
+  readonly workspaceId: WorkspaceId
   readonly handle: AgentHandle
   readonly policy: ManagerToolPolicy
   readonly skills: MemberSkillProviderMount | undefined
@@ -83,14 +91,23 @@ type PointerRead =
   | { readonly ok: true; readonly pointer: ManagerSessionPointer | undefined }
   | { readonly ok: false; readonly result: AgentTeamManagerSessionResult }
 
+type PointerListRead =
+  | { readonly ok: true; readonly pointers: readonly ManagerSessionPointer[] }
+  | { readonly ok: false; readonly result: AgentTeamManagerSessionResult }
+
 /**
- * The one manager Session runtime. Public mutating methods serialize through a
- * single chain; the guard sees the in-memory current handle, while the private
- * pointer remains the durable registration.
+ * The Host's manager Session runtime. Operations on one Workspace serialize
+ * through that Workspace's chain while different Workspaces progress
+ * independently; the guard reads the in-memory handle map and re-checks the
+ * durable per-Workspace pointer before authorizing any call.
  */
 export class ManagerSessionRuntime {
-  private tail: Promise<void> = Promise.resolve()
-  private current: ManagerGeneration | undefined
+  private readonly tails = new Map<WorkspaceId, Promise<void>>()
+  private defaultTail: Promise<void> = Promise.resolve()
+  private legacyMigration: Promise<void> = Promise.resolve()
+  private legacyMigrationClaimed = false
+  private readonly current = new Map<WorkspaceId, ManagerGeneration>()
+  private readonly workspaceByAgent = new WeakMap<Agent, WorkspaceId>()
   private disposed = false
   private disposal: Promise<void> | undefined
   private readonly abort = new AbortController()
@@ -98,45 +115,56 @@ export class ManagerSessionRuntime {
   constructor(private readonly deps: ManagerSessionRuntimeDeps) {}
 
   /**
-   * Restore the registered Session at Host startup. A missing or archived
-   * pointer is left untouched for the next open to replace; no Session is
-   * created during boot.
+   * Restore every registered per-Workspace manager Session at Host startup.
+   * Missing or archived pointers are left untouched for the next open to
+   * replace; no Session is created during boot.
    */
   preRestore(): Promise<AgentTeamManagerSessionResult | undefined> {
-    return this.enqueueReporting(async () => {
-      const read = this.readPointer()
-      if (!read.ok) return read.result
-      const pointer = read.pointer
-      if (pointer === undefined || this.isArchived(pointer.sessionId)) return undefined
-      const agent = this.registeredAgent(pointer)
-      if (agent !== undefined) return this.liveStatus(pointer, agent)
-      return this.resolveStoredPointer(pointer, {
-        archived: () => undefined,
-        missing: () => undefined,
-        outsideMessage: 'the registered manager Session is already live outside the manager runtime',
-      })
+    return this.enqueueDefault(async () => {
+      await Promise.all(this.tails.values())
+      if (this.disposed) throw new Error('Team manager runtime is disposed')
+      const listed = this.listPointers()
+      if (!listed.ok) return listed.result
+      if (listed.pointers.length === 0) return undefined
+      const results = await Promise.all(listed.pointers.map(entry =>
+        this.enqueueReporting(entry.workspaceId, () => this.preRestoreLocked(entry.workspaceId))))
+      const failures = results.filter(result => result?.status === 'unavailable')
+      if (failures.length > 0) {
+        for (const extra of failures.slice(1)) {
+          this.warn(`additional manager Session pre-restore failure (${extra.diagnostic.class}): ${extra.diagnostic.detail}`)
+        }
+        return failures[0]
+      }
+      return results.find(result => result !== undefined)
     })
   }
 
-  /** Ensure the durable manager pointer resolves to one usable live Session. */
-  open(): Promise<AgentTeamManagerSessionResult> {
-    return this.enqueueReporting(() => this.openLocked())
+  /** Ensure one Workspace's durable manager pointer resolves to a usable live Session. */
+  open(workspaceId?: WorkspaceId): Promise<AgentTeamManagerSessionResult> {
+    if (workspaceId !== undefined) {
+      return this.enqueueReporting(workspaceId, () => this.openLocked(workspaceId))
+    }
+    return this.enqueueDefault(async () => {
+      let fallback: Workspace | undefined
+      try {
+        fallback = await this.workspaceForDefaultCreation()
+      } catch (error) {
+        return this.unavailable('workspace-unavailable', failureMessage(error))
+      }
+      if (fallback === undefined) return Object.freeze({ status: 'no-workspace' })
+      return this.enqueueReporting(fallback.id, () => this.openLocked(fallback.id))
+    })
   }
 
-  /** Replace the current Session only while it is still the caller-observed pointer. */
-  newConversation(expectedSessionId: SessionId): Promise<AgentTeamManagerSessionResult> {
-    return this.enqueue(async () => {
-      try {
-        const read = this.readPointer()
-        if (!read.ok) return read.result
-        const pointer = read.pointer
-        // Unlike open and startup, the replacement request propagates async failures.
-        if (pointer === undefined) return this.replaceLocked(undefined)
-        if (pointer.sessionId !== expectedSessionId) return this.currentStatusLocked(pointer)
-        return this.replaceLocked(pointer)
-      } catch (error) {
-        return this.unavailable('runtime', failureMessage(error))
-      }
+  /** Replace a Workspace's current Session only while it is still the caller-observed pointer. */
+  newConversation(expectedSessionId: SessionId, workspaceId?: WorkspaceId): Promise<AgentTeamManagerSessionResult> {
+    if (workspaceId !== undefined) {
+      return this.enqueue(workspaceId, () => this.newConversationLocked(workspaceId, expectedSessionId))
+    }
+    return this.enqueueDefault(async () => {
+      const resolved = await this.resolveWorkspaceForReplacement(expectedSessionId)
+      if (!resolved.ok) return resolved.result
+      return this.enqueue(resolved.workspaceId, () => this.newConversationLocked(resolved.workspaceId, expectedSessionId))
     })
   }
 
@@ -147,49 +175,88 @@ export class ManagerSessionRuntime {
   }
 
   /**
-   * Whether this exact Agent is the live, currently registered manager. A tool
-   * handler asks this itself: `ownsSession` answers lineage, which a replaced
-   * generation still satisfies, so it cannot authorize a call on its own. The
-   * answer is read from the in-memory handle and re-checked against the durable
-   * pointer, and a pointer that cannot be read refuses rather than assuming.
+   * Resolve the Workspace whose live, currently registered manager this exact
+   * Agent is. A tool handler and context plugin ask this themselves:
+   * `ownsSession` answers lineage, which a replaced generation still satisfies,
+   * so it cannot authorize a call on its own.
    */
-  isCurrentManagerAgent(agent: Agent): boolean {
-    if (this.disposed) return false
-    if (this.current?.handle.agent !== agent) return false
+  managerWorkspaceForAgent(agent: Agent): WorkspaceId | undefined {
+    if (this.disposed) return undefined
+    const workspaceId = this.workspaceByAgent.get(agent)
+    if (workspaceId === undefined) return undefined
+    if (this.current.get(workspaceId)?.handle.agent !== agent) return undefined
     try {
-      if (this.deps.store.read()?.sessionId !== agent.id) return false
+      if (this.deps.store.read(workspaceId)?.sessionId !== agent.id) return undefined
     } catch {
-      return false
+      return undefined
     }
-    return this.compositionIsManager(agent) && !this.isArchived(agent.id)
+    return this.compositionIsManager(agent) && !this.isArchived(agent.id) ? workspaceId : undefined
   }
 
-  /** Host teardown: stop the manager handle and release its policy before the domain closes. */
+  /** Whether this exact Agent is the live, currently registered manager for its Workspace. */
+  isCurrentManagerAgent(agent: Agent): boolean {
+    return this.managerWorkspaceForAgent(agent) !== undefined
+  }
+
+  /** Host teardown: stop every live manager handle and release its policy before the domain closes. */
   async dispose(): Promise<void> {
     if (this.disposal !== undefined) return this.disposal
     this.disposed = true
     this.abort.abort({ kind: 'disposed' })
-    this.disposal = this.tail.then(async () => {
-      const current = this.current
-      this.current = undefined
-      if (current !== undefined) {
-        await this.stopGeneration(current, 'current manager Session disposal failed')
-      }
+    this.disposal = Promise.all([this.defaultTail, ...this.tails.values()]).then(async () => {
+      await Promise.all(this.tails.values())
+      const active = [...this.current.values()]
+      this.current.clear()
+      await Promise.all(active.map(generation => this.stopGeneration(generation, 'current manager Session disposal failed')))
     })
     return this.disposal
   }
 
-  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(async () => {
+  private enqueueDefault<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.defaultTail.then(async () => {
       if (this.disposed) throw new Error('Team manager runtime is disposed')
       return operation()
     })
-    this.tail = run.then(() => {}, () => {})
+    this.defaultTail = run.then(() => {}, () => {})
     return run
   }
 
-  private enqueueReporting<T>(operation: () => Promise<T>): Promise<T | AgentTeamManagerSessionResult> {
-    return this.enqueue(async () => {
+  private newConversationLocked(
+    targetWorkspaceId: WorkspaceId,
+    expectedSessionId: SessionId,
+  ): Promise<AgentTeamManagerSessionResult> {
+    try {
+      const read = this.readPointer(targetWorkspaceId)
+      if (!read.ok) return Promise.resolve(read.result)
+      const pointer = read.pointer
+      // Unlike open and startup, the replacement request propagates async failures.
+      if (pointer === undefined) return this.replaceLocked(targetWorkspaceId, undefined)
+      if (pointer.sessionId !== expectedSessionId) return this.currentStatusLocked(targetWorkspaceId, pointer)
+      return this.replaceLocked(targetWorkspaceId, pointer)
+    } catch (error) {
+      return Promise.resolve(this.unavailable('runtime', failureMessage(error)))
+    }
+  }
+
+  private enqueue<T>(workspaceId: WorkspaceId, operation: () => Promise<T>): Promise<T> {
+    const previous = this.tails.get(workspaceId) ?? Promise.resolve()
+    const run = previous.then(async () => {
+      if (this.disposed) throw new Error('Team manager runtime is disposed')
+      return operation()
+    })
+    const settled = run.then(() => {}, () => {})
+    this.tails.set(workspaceId, settled)
+    void settled.then(() => {
+      if (this.tails.get(workspaceId) === settled) this.tails.delete(workspaceId)
+    })
+    return run
+  }
+
+  private enqueueReporting<T>(
+    workspaceId: WorkspaceId,
+    operation: () => Promise<T>,
+  ): Promise<T | AgentTeamManagerSessionResult> {
+    return this.enqueue(workspaceId, async () => {
       try {
         return await operation()
       } catch (error) {
@@ -198,8 +265,31 @@ export class ManagerSessionRuntime {
     })
   }
 
-  private registeredAgent(pointer: ManagerSessionPointer): Agent | undefined {
-    const agent = this.current?.handle.agent
+  private async resolveWorkspaceForReplacement(
+    expectedSessionId: SessionId,
+  ): Promise<{ readonly ok: true; readonly workspaceId: WorkspaceId } | { readonly ok: false; readonly result: AgentTeamManagerSessionResult }> {
+    const listed = this.listPointers()
+    if (!listed.ok) return listed
+    const exact = listed.pointers.find(pointer => pointer.sessionId === expectedSessionId)
+      ?? listed.pointers.find(pointer => pointer.previousSessionIds?.includes(expectedSessionId))
+    if (exact !== undefined) return { ok: true, workspaceId: exact.workspaceId }
+    let fallback: Workspace | undefined
+    try {
+      fallback = await this.workspaceForDefaultCreation()
+    } catch (error) {
+      return { ok: false, result: this.unavailable('workspace-unavailable', failureMessage(error)) }
+    }
+    if (fallback !== undefined) {
+      const defaultPointer = listed.pointers.find(pointer => pointer.workspaceId === fallback.id)
+      if (defaultPointer !== undefined) return { ok: true, workspaceId: defaultPointer.workspaceId }
+    }
+    if (listed.pointers.length > 0) return { ok: true, workspaceId: listed.pointers[0]!.workspaceId }
+    if (fallback === undefined) return { ok: false, result: Object.freeze({ status: 'no-workspace' }) }
+    return { ok: true, workspaceId: fallback.id }
+  }
+
+  private registeredAgent(workspaceId: WorkspaceId, pointer: ManagerSessionPointer): Agent | undefined {
+    const agent = this.current.get(workspaceId)?.handle.agent
     return agent?.id === pointer.sessionId ? agent : undefined
   }
 
@@ -213,19 +303,33 @@ export class ManagerSessionRuntime {
       )
   }
 
-  private async openLocked(): Promise<AgentTeamManagerSessionResult> {
-    const read = this.readPointer()
+  private async preRestoreLocked(workspaceId: WorkspaceId): Promise<AgentTeamManagerSessionResult | undefined> {
+    const read = this.readPointer(workspaceId)
     if (!read.ok) return read.result
     const pointer = read.pointer
-    if (pointer === undefined) return this.replaceLocked(undefined)
-    const agent = this.registeredAgent(pointer)
+    if (pointer === undefined || this.isArchived(pointer.sessionId)) return undefined
+    const agent = this.registeredAgent(workspaceId, pointer)
+    if (agent !== undefined) return this.liveStatus(pointer, agent)
+    return this.resolveStoredPointer(workspaceId, pointer, {
+      archived: () => undefined,
+      missing: () => undefined,
+      outsideMessage: 'the registered manager Session is already live outside the manager runtime',
+    })
+  }
+
+  private async openLocked(workspaceId: WorkspaceId): Promise<AgentTeamManagerSessionResult> {
+    const read = this.readPointer(workspaceId)
+    if (!read.ok) return read.result
+    const pointer = read.pointer
+    if (pointer === undefined) return this.replaceLocked(workspaceId, undefined)
+    const agent = this.registeredAgent(workspaceId, pointer)
     if (agent !== undefined) {
-      if (this.isArchived(pointer.sessionId)) return this.replaceLocked(pointer)
+      if (this.isArchived(pointer.sessionId)) return this.replaceLocked(workspaceId, pointer)
       return this.liveStatus(pointer, agent)
     }
-    return this.resolveStoredPointer(pointer, {
-      archived: () => this.replaceLocked(pointer),
-      missing: () => this.replaceLocked(pointer),
+    return this.resolveStoredPointer(workspaceId, pointer, {
+      archived: () => this.replaceLocked(workspaceId, pointer),
+      missing: () => this.replaceLocked(workspaceId, pointer),
       outsideMessage: 'the registered manager Session is already live outside the manager runtime',
     })
   }
@@ -235,15 +339,18 @@ export class ManagerSessionRuntime {
    * Session. Missing and unreadable pointers stay distinct so a damaged log is
    * never silently replaced by a stale caller.
    */
-  private async currentStatusLocked(pointer: ManagerSessionPointer): Promise<AgentTeamManagerSessionResult> {
-    const agent = this.registeredAgent(pointer)
+  private async currentStatusLocked(
+    workspaceId: WorkspaceId,
+    pointer: ManagerSessionPointer,
+  ): Promise<AgentTeamManagerSessionResult> {
+    const agent = this.registeredAgent(workspaceId, pointer)
     if (agent !== undefined) {
       if (this.isArchived(pointer.sessionId)) {
         return this.unavailable('runtime', 'the current manager Session was archived', pointer.sessionId)
       }
       return this.liveStatus(pointer, agent)
     }
-    return this.resolveStoredPointer(pointer, {
+    return this.resolveStoredPointer(workspaceId, pointer, {
       archived: () => this.unavailable('runtime', 'the current manager Session was archived', pointer.sessionId),
       missing: () => this.unavailable(
         'session-unreadable',
@@ -256,6 +363,7 @@ export class ManagerSessionRuntime {
 
   /** The caller decides whether an archived or missing pointer can be replaced. */
   private async resolveStoredPointer<Recovery extends AgentTeamManagerSessionResult | undefined>(
+    workspaceId: WorkspaceId,
     pointer: ManagerSessionPointer,
     options: {
       readonly archived: RecoverStoredPointer<Recovery>
@@ -264,7 +372,7 @@ export class ManagerSessionRuntime {
     },
   ): Promise<AgentTeamManagerSessionResult | Recovery> {
     if (this.isArchived(pointer.sessionId)) return await options.archived()
-    if (this.liveOutsideManager(pointer.sessionId)) {
+    if (this.liveOutsideManager(workspaceId, pointer.sessionId)) {
       return this.unavailable('session-unreadable', options.outsideMessage, pointer.sessionId)
     }
     const stored = await this.deps.reader.read(pointer.sessionId, this.abort.signal)
@@ -273,10 +381,11 @@ export class ManagerSessionRuntime {
       if (stored.failure.kind === 'missing') return await options.missing()
       return this.readFailure(stored.failure)
     }
-    return this.resumeLocked(pointer, stored.inspection, options)
+    return this.resumeLocked(workspaceId, pointer, stored.inspection, options)
   }
 
   private async resumeLocked<Recovery extends AgentTeamManagerSessionResult | undefined>(
+    workspaceId: WorkspaceId,
     pointer: ManagerSessionPointer,
     inspection: StoredSessionInspection,
     recovery: {
@@ -295,7 +404,7 @@ export class ManagerSessionRuntime {
       )
     }
     try {
-      await initializeManagerPrivateAssets(this.deps.managerPrivateRoot)
+      await this.provisionWorkspaceAssets(workspace.id)
     } catch (error) {
       return this.unavailable('runtime', `manager private assets could not be provisioned: ${failureMessage(error)}`, pointer.sessionId)
     }
@@ -323,33 +432,36 @@ export class ManagerSessionRuntime {
       return this.unavailable('runtime', 'Team manager runtime is disposed', pointer.sessionId)
     }
 
-    const previous = this.publish(installed)
-    this.nameSession(installed.handle.agent)
+    const previous = this.publish(workspaceId, installed)
+    this.nameSession(installed.handle.agent, workspace)
     await this.disposeRetired(previous)
     return this.ready({ sessionId: pointer.sessionId, workspaceId: workspace.id })
   }
 
   /**
-   * Create, attach, persist, and publish one successor. Nothing before the
-   * pointer write is visible as the current manager; a failure there disposes
-   * (and, for an unpublished fresh Session, best-effort archives) the
-   * candidate while the old pointer and handle stay untouched.
+   * Create, attach, persist, and publish one successor for `workspaceId`.
+   * Nothing before the pointer write is visible as that Workspace's current
+   * manager; a failure there disposes (and, for an unpublished fresh Session,
+   * best-effort archives) the candidate while the old pointer and handle stay
+   * untouched.
    */
   private async replaceLocked(
+    workspaceId: WorkspaceId,
     previousPointer: ManagerSessionPointer | undefined,
   ): Promise<AgentTeamManagerSessionResult> {
-    let workspace: Workspace | undefined
-    try {
-      workspace = await this.workspaceForCreation()
-    } catch (error) {
-      return this.unavailable('workspace-unavailable', failureMessage(error))
+    const workspace = await this.workspaceForTarget(workspaceId)
+    if (workspace === undefined) {
+      if (!await this.anyUsableWorkspace()) return Object.freeze({ status: 'no-workspace' })
+      return this.unavailable(
+        'workspace-unavailable',
+        `Workspace '${workspaceId}' is not available for the Team manager`,
+      )
     }
-    if (workspace === undefined) return Object.freeze({ status: 'no-workspace' })
 
     const sessionId = `agent-team-manager-${randomUUID()}` as SessionId
     let installed: ManagerGeneration
     try {
-      await initializeManagerPrivateAssets(this.deps.managerPrivateRoot)
+      await this.provisionWorkspaceAssets(workspace.id)
       installed = await this.activate({ persisted: false, sessionId, workspace })
     } catch (error) {
       await this.archiveFailedFreshSession(sessionId)
@@ -370,6 +482,11 @@ export class ManagerSessionRuntime {
       return this.activationFailure('session-attach', error, sessionId)
     }
 
+    if (this.disposed) {
+      await this.rollbackCandidate(installed, 'the Team manager runtime was disposed before pointer persistence')
+      return this.unavailable('runtime', 'Team manager runtime is disposed', sessionId)
+    }
+
     const nextPointer: ManagerSessionPointer = Object.freeze({
       sessionId,
       workspaceId: workspace.id,
@@ -380,22 +497,22 @@ export class ManagerSessionRuntime {
     })
     let persisted: boolean
     try {
-      persisted = await this.deps.store.writeIfExpected(previousPointer?.sessionId, nextPointer)
+      persisted = await this.deps.store.writeIfExpected(workspace.id, previousPointer?.sessionId, nextPointer)
     } catch (error) {
       await this.rollbackCandidate(installed, 'the manager pointer write failed')
       return this.unavailable('pointer-persist', failureMessage(error), sessionId)
     }
     if (!persisted) {
       await this.rollbackCandidate(installed, 'the manager pointer changed before persistence')
-      const current = this.readPointer()
+      const current = this.readPointer(workspace.id)
       if (!current.ok) return current.result
       return current.pointer === undefined
         ? this.unavailable('pointer-persist', 'the manager pointer changed while persisting the successor', sessionId)
-        : this.currentStatusLocked(current.pointer)
+        : this.currentStatusLocked(workspace.id, current.pointer)
     }
 
-    const previous = this.publish(installed)
-    this.nameSession(installed.handle.agent)
+    const previous = this.publish(workspace.id, installed)
+    this.nameSession(installed.handle.agent, workspace)
     if (this.isArchived(sessionId)) {
       await this.disposeRetired(previous)
       return this.unavailable('runtime', 'the successor manager Session was archived after pointer persistence', sessionId)
@@ -411,6 +528,7 @@ export class ManagerSessionRuntime {
     readonly workspace: Workspace
   }): Promise<ManagerGeneration> {
     let installedPolicy: ManagerToolPolicy | undefined
+    const targetWorkspaceId = input.workspace.id
     const setup = async (agentCtx: Context, agent: Agent) => {
       try {
         await this.deps.ctx.agentPresets.mount(agentCtx, MANAGER_SESSION_PRESET_ID)
@@ -419,8 +537,8 @@ export class ManagerSessionRuntime {
         }
         installedPolicy = installManagerToolPolicy(agentCtx, agent, {
           ctx: this.deps.ctx,
-          isCurrentAgent: subject => this.current?.handle.agent === subject,
-          pointerSessionId: () => this.deps.store.read()?.sessionId,
+          isCurrentAgent: subject => this.current.get(targetWorkspaceId)?.handle.agent === subject,
+          pointerSessionId: () => this.deps.store.read(targetWorkspaceId)?.sessionId,
           isArchived: sessionId => this.isArchived(sessionId),
         })
         installModelSelection(agentCtx)
@@ -469,7 +587,7 @@ export class ManagerSessionRuntime {
         bundledSkillsDirectory: this.deps.managerBundledSkillsRoot,
         initialSelection: undefined,
       })
-      return { handle, policy: installedPolicy, skills }
+      return { workspaceId: targetWorkspaceId, handle, policy: installedPolicy, skills }
     } catch (error) {
       try {
         await handle.dispose()
@@ -482,7 +600,13 @@ export class ManagerSessionRuntime {
     }
   }
 
-  private async workspaceForCreation(): Promise<Workspace | undefined> {
+  private async workspaceForTarget(workspaceId: WorkspaceId): Promise<Workspace | undefined> {
+    const workspace = this.deps.ctx.workspaceRegistry.get(workspaceId)
+    if (workspace === undefined) return undefined
+    return await workspace.status() === 'ok' ? workspace : undefined
+  }
+
+  private async workspaceForDefaultCreation(): Promise<Workspace | undefined> {
     let preferred: ManagerWorkspaceValue | undefined
     try {
       preferred = await this.deps.initializeDefaultWorkspace(this.abort.signal)
@@ -505,19 +629,15 @@ export class ManagerSessionRuntime {
     return undefined
   }
 
-  /** A resumed Session is attached to the Workspace whose path is exactly its stored cwd. */
+  /** A resumed Session belongs only to the Workspace its pointer names, and only while that path is still its stored cwd. */
   private async workspaceForExisting(
     pointer: ManagerSessionPointer,
     inspection: StoredSessionInspection,
   ): Promise<Workspace | undefined> {
     const cwd = inspection.header.cwd
     if (cwd === undefined) return undefined
-    const list = this.deps.ctx.workspaceRegistry.list()
-    const matching = list.find(workspace => workspace.path === cwd)
-    if (matching !== undefined && await matching.status() === 'ok') return matching
     const recorded = this.deps.ctx.workspaceRegistry.get(pointer.workspaceId)
-    if (recorded !== undefined && recorded.path === cwd && await recorded.status() === 'ok') return recorded
-    return undefined
+    return recorded !== undefined && recorded.path === cwd && await recorded.status() === 'ok' ? recorded : undefined
   }
 
   private async anyUsableWorkspace(): Promise<boolean> {
@@ -527,10 +647,11 @@ export class ManagerSessionRuntime {
     return false
   }
 
-  private publish(installed: ManagerGeneration): ManagerGeneration | undefined {
-    const previous = this.current
-    // The old Agent loses authorization here, before its handle stops.
-    this.current = installed
+  private publish(workspaceId: WorkspaceId, installed: ManagerGeneration): ManagerGeneration | undefined {
+    const previous = this.current.get(workspaceId)
+    // The old Agent for this Workspace loses authorization here, before its handle stops.
+    this.current.set(workspaceId, installed)
+    this.workspaceByAgent.set(installed.handle.agent, workspaceId)
     return previous
   }
 
@@ -591,21 +712,65 @@ export class ManagerSessionRuntime {
     }
   }
 
-  /** A default title is cosmetic: an explicit title always wins and failure never blocks activation. */
-  private nameSession(agent: Agent): void {
+  private memoryRootFor(workspaceId: WorkspaceId): string {
+    return this.deps.managerMemoryRoot?.(workspaceId)
+      ?? workspaceManagerMemoryDirectory(dirname(this.deps.managerPrivateRoot), workspaceId)
+  }
+
+  private provisionWorkspaceAssets(workspaceId: WorkspaceId): Promise<void> {
+    const run = async (): Promise<void> => {
+      let migrateFromLegacy = false
+      if (!this.legacyMigrationClaimed) {
+        try {
+          const legacyWorkspaceId = this.deps.store.legacyPointerWorkspaceId?.()
+          migrateFromLegacy = legacyWorkspaceId === workspaceId
+            || (legacyWorkspaceId === undefined && this.deps.store.list().length === 0)
+        } catch {
+          // Pointer errors are surfaced through pointer reads; skip opportunistic legacy file migration.
+        }
+      }
+      await initializeWorkspaceManagerAssets(this.memoryRootFor(workspaceId), {
+        sharedRoot: this.deps.managerPrivateRoot,
+        migrateFromLegacy,
+      })
+      if (migrateFromLegacy) this.legacyMigrationClaimed = true
+    }
+    if (this.legacyMigrationClaimed) return run()
+    // Serialize the first legacy-migration check across Workspaces so concurrent opens cannot race on shared legacy files.
+    const next = this.legacyMigration.then(run, run)
+    this.legacyMigration = next.then(() => undefined, () => undefined)
+    return next
+  }
+
+  /** A default title is cosmetic: an explicit user rename wins, while a titled Workspace clarifies which manager this Session is. */
+  private nameSession(agent: Agent, workspace: Workspace): void {
     const sessionTitle = this.deps.ctx.get('sessionTitle')
     if (sessionTitle === undefined) return
+    const workspaceTitle = workspace.title?.trim()
+    const targetTitle = workspaceTitle !== undefined && workspaceTitle !== ''
+      ? `${MANAGER_SESSION_TITLE} · ${workspaceTitle}`
+      : MANAGER_SESSION_TITLE
     try {
-      if (sessionTitle.get(agent.session) !== undefined) return
-      sessionTitle.rename(agent.session, MANAGER_SESSION_TITLE)
+      const existing = sessionTitle.get(agent.session)?.title
+      if (existing !== undefined && existing !== MANAGER_SESSION_TITLE) return
+      if (existing === targetTitle) return
+      sessionTitle.rename(agent.session, targetTitle)
     } catch {
       // The composition may carry no session-title service, or the rename races its disposal.
     }
   }
 
-  private readPointer(): PointerRead {
+  private readPointer(workspaceId: WorkspaceId): PointerRead {
     try {
-      return { ok: true, pointer: this.deps.store.read() }
+      return { ok: true, pointer: this.deps.store.read(workspaceId) }
+    } catch (error) {
+      return { ok: false, result: this.unavailable('pointer-read', failureMessage(error)) }
+    }
+  }
+
+  private listPointers(): PointerListRead {
+    try {
+      return { ok: true, pointers: this.deps.store.list() }
     } catch (error) {
       return { ok: false, result: this.unavailable('pointer-read', failureMessage(error)) }
     }
@@ -619,9 +784,9 @@ export class ManagerSessionRuntime {
     }
   }
 
-  private liveOutsideManager(sessionId: SessionId): boolean {
+  private liveOutsideManager(workspaceId: WorkspaceId, sessionId: SessionId): boolean {
     const live = this.deps.ctx.agents.get(sessionId)
-    return live !== undefined && live !== this.current?.handle.agent
+    return live !== undefined && live !== this.current.get(workspaceId)?.handle.agent
   }
 
   private isArchived(sessionId: SessionId): boolean {

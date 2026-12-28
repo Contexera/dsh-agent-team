@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,31 +13,62 @@ import {
   type ManagerSessionRuntimeDeps,
   type ManagerWorkspaceValue,
 } from '../src/manager-session.ts'
-import { ManagerSessionStore, type ManagerSessionPointer, type ManagerSessionStoreLike } from '../src/manager-session-store.ts'
+import {
+  ManagerSessionStore,
+  managerSessionDomainSpec,
+  managerWorkspacePointerKey,
+  type ManagerSessionPointer,
+  type ManagerSessionStoreLike,
+} from '../src/manager-session-store.ts'
+import { workspaceManagerMemoryDirectory } from '../src/private-assets.ts'
 import type { StoredSessionFailure, StoredSessionReadResult } from '../src/stored-session-reader.ts'
 import { StoredSessionReader } from '../src/stored-session-reader.ts'
 import { realHarness, requestId } from './helpers/member-harness.ts'
 
 class MemoryPointerStore implements ManagerSessionStoreLike {
-  pointer: ManagerSessionPointer | undefined
+  readonly pointers = new Map<WorkspaceId, ManagerSessionPointer>()
   readFailure: Error | undefined
   writeFailure: Error | undefined
   writes = 0
 
-  read(): ManagerSessionPointer | undefined {
+  get pointer(): ManagerSessionPointer | undefined {
+    return [...this.pointers.values()][0]
+  }
+
+  set pointer(value: ManagerSessionPointer | undefined) {
+    this.pointers.clear()
+    if (value !== undefined) this.pointers.set(value.workspaceId, value)
+  }
+
+  read(workspaceId: WorkspaceId): ManagerSessionPointer | undefined {
     if (this.readFailure !== undefined) throw this.readFailure
-    return this.pointer
+    return this.pointers.get(workspaceId)
+  }
+
+  list(): readonly ManagerSessionPointer[] {
+    if (this.readFailure !== undefined) throw this.readFailure
+    return Object.freeze([...this.pointers.values()].sort((left, right) =>
+      left.workspaceId < right.workspaceId ? -1 : left.workspaceId > right.workspaceId ? 1 : 0))
   }
 
   ownedSessionIds(): readonly SessionId[] {
-    return this.pointer === undefined ? [] : [...this.pointer.previousSessionIds ?? [], this.pointer.sessionId]
+    const owned = new Set<SessionId>()
+    for (const pointer of this.pointers.values()) {
+      for (const previous of pointer.previousSessionIds ?? []) owned.add(previous)
+      owned.add(pointer.sessionId)
+    }
+    return Object.freeze([...owned])
   }
 
-  async writeIfExpected(expectedSessionId: SessionId | undefined, pointer: ManagerSessionPointer): Promise<boolean> {
+  async writeIfExpected(
+    workspaceId: WorkspaceId,
+    expectedSessionId: SessionId | undefined,
+    pointer: ManagerSessionPointer,
+  ): Promise<boolean> {
     this.writes += 1
     if (this.writeFailure !== undefined) throw this.writeFailure
-    if (this.pointer?.sessionId !== expectedSessionId) return false
-    this.pointer = Object.freeze({ ...pointer })
+    if (this.pointers.get(workspaceId)?.sessionId !== expectedSessionId) return false
+    this.pointers.set(workspaceId, Object.freeze({ ...pointer }))
     return true
   }
 }
@@ -181,6 +212,26 @@ describe('Team manager Session Host runtime', () => {
     expect(agent!.session.ownEvents().filter(event => event.type === 'sandbox/mode')).toHaveLength(1)
     expect(agent!.session.ownEvents().filter(event => event.type === 'session/title')).toHaveLength(1)
     expect(await second.ctx.agentTeam.openManagerSession({})).toEqual(opened)
+  })
+
+  it('does not restore a removed Workspace\'s manager into another registration of the same directory', async () => {
+    const { ctx, workspaceId, root } = await realHarness()
+    const workspace = ctx.workspaceRegistry.get(workspaceId)!
+    const store = new MemoryPointerStore()
+    const runtime = runtimeFor(ctx, { store, root, workspace: workspace as never })
+    onTestFinished(() => runtime.dispose())
+    const opened = await runtime.open(workspaceId)
+    if (opened.status !== 'ready') throw new Error('expected a ready manager Session')
+    await runtime.dispose()
+
+    store.pointer = { ...store.pointer!, workspaceId: WorkspaceId('workspace:removed') }
+    const restarted = runtimeFor(ctx, {
+      store, root, workspace: workspace as never,
+      reader: { read: async () => ({ ok: true, inspection: { header: { cwd: workspace.path, agentPreset: 'team-manager' } } }) as never },
+    })
+    onTestFinished(() => restarted.dispose())
+    expect(await restarted.preRestore()).toMatchObject({ status: 'unavailable', diagnostic: { class: 'workspace-unavailable' } })
+    expect(managerAgents(ctx)).toEqual([])
   })
 
   it('leaves empty and already archived manager pointers alone at startup', async () => {
@@ -330,7 +381,7 @@ describe('Team manager Session Host runtime', () => {
     expect(ctx.agentPresets.composedPreset(agent!.ctx)).toBe('team-manager')
     expect(ctx.sessionTitle.get(agent!.session)?.title).toBe('团队管理')
     expect(agent!.session.ownEvents().filter(event => event.type === 'sandbox/mode')).toHaveLength(1)
-    const scaffold = await readFile(join(root, 'manager-private', 'memory.md'), 'utf8')
+    const scaffold = await readFile(join(workspaceManagerMemoryDirectory(root, workspaceId), 'memory.md'), 'utf8')
     expect(scaffold).toContain('# Team manager memory')
     // The same recovery-index sections a Member's scaffold carries.
     for (const section of ['## Durable rules', '## On-demand notes', '## Open local state']) expect(scaffold).toContain(section)
@@ -889,5 +940,222 @@ describe('Team manager Session Host runtime', () => {
       })).rejects.toThrow("only the 'team-member' preset")
     }
     expect(ctx.agentTeam.members()).toEqual([])
+  })
+
+  it('maintains independent manager Sessions per Workspace with isolated cwd, replacement, and tool authorization', async () => {
+    const { ctx, workspaceId: devId, checkout: devCheckout, root, workspaces, archived } = await realHarness(undefined, 'jsonl', undefined, false, undefined, 'sqlite')
+    const videoId = WorkspaceId('workspace:video')
+    const videoCheckout = join(root, 'video-checkout')
+    workspaces.set(videoId, { id: videoId, title: 'Video', path: videoCheckout, attachSession: async () => {} })
+
+    const dev = await ctx.agentTeam.openManagerSession({ workspaceId: devId })
+    const video = await ctx.agentTeam.openManagerSession({ workspaceId: videoId })
+    expect(dev).toMatchObject({ status: 'ready', workspaceId: devId })
+    expect(video).toMatchObject({ status: 'ready', workspaceId: videoId })
+    if (dev.status !== 'ready' || video.status !== 'ready') throw new Error('expected both manager Sessions to be ready')
+    expect(dev.sessionId).not.toBe(video.sessionId)
+
+    const devAgent = ctx.agents.get(dev.sessionId)!
+    const videoAgent = ctx.agents.get(video.sessionId)!
+    expect(devAgent.session.header.cwd).toBe(devCheckout)
+    expect(videoAgent.session.header.cwd).toBe(videoCheckout)
+    expect(ctx.agentTeam.workspaceRulesForAgent(devAgent)?.workspaces.map(entry => entry.workspaceId)).toEqual([devId])
+    expect(ctx.agentTeam.workspaceRulesForAgent(videoAgent)?.workspaces.map(entry => entry.workspaceId)).toEqual([videoId])
+    expect(ctx.agentTeam.managerMemoryForAgent(devAgent)?.workspace?.workspaceId).toBe(devId)
+    expect(ctx.agentTeam.managerMemoryForAgent(videoAgent)?.workspace?.workspaceId).toBe(videoId)
+
+    // Replacing Dev's manager archives only Dev's old Session; Video's manager stays live and authorized.
+    const devNext = await ctx.agentTeam.newManagerSession({ workspaceId: devId, expectedSessionId: dev.sessionId })
+    if (devNext.status !== 'ready') throw new Error('expected Dev replacement')
+    expect(devNext.sessionId).not.toBe(dev.sessionId)
+    expect(devNext.workspaceId).toBe(devId)
+    expect(archived).toContain(dev.sessionId)
+    expect(archived).not.toContain(video.sessionId)
+    expect(await ctx.agentTeam.openManagerSession({ workspaceId: videoId })).toEqual(video)
+    expect(() => ctx.agentTeam.managerOverviewForAgent(devAgent, {})).toThrow(/live Team manager Session/)
+    expect(() => ctx.agentTeam.managerOverviewForAgent(videoAgent, {})).not.toThrow()
+    expect(() => ctx.agentTeam.managerOverviewForAgent(ctx.agents.get(devNext.sessionId)!, {})).not.toThrow()
+    expect(ctx.agentTeam.sessionOwnership({
+      sessionIds: [dev.sessionId, devNext.sessionId, video.sessionId],
+    })).toEqual([
+      { sessionId: dev.sessionId, kind: 'manager' },
+      { sessionId: devNext.sessionId, kind: 'manager' },
+      { sessionId: video.sessionId, kind: 'manager' },
+    ])
+  })
+
+  it('migrates a legacy singleton current pointer losslessly onto its per-Workspace key', async () => {
+    const legacyId = SessionId('agent-team-manager-legacy-current')
+    const priorId = SessionId('agent-team-manager-legacy-prior')
+    const { ctx, workspaceId: devId, root, workspaces, teamFiber } = await realHarness(
+      undefined, 'jsonl', undefined, false,
+      async (seeded, seededWorkspaceId) => {
+        const domain = await seeded.storageDomain.open(managerSessionDomainSpec)
+        await domain.table('pointer').put('current', { sessionId: legacyId, workspaceId: seededWorkspaceId, previousSessionIds: [priorId] })
+        await domain.close()
+      },
+      'sqlite',
+    )
+    const videoId = WorkspaceId('workspace:video-legacy')
+    workspaces.set(videoId, { id: videoId, title: 'Video', path: join(root, 'video-legacy'), attachSession: async () => {} })
+
+    // Pre-existing lineage from `'current'` is immediately recognized before any write.
+    expect(ctx.agentTeam.sessionOwnership({ sessionIds: [priorId, legacyId] })).toEqual([
+      { sessionId: priorId, kind: 'manager' },
+      { sessionId: legacyId, kind: 'manager' },
+    ])
+
+    // Opening a second Workspace creates its own key without clobbering the legacy Dev pointer.
+    const video = await ctx.agentTeam.openManagerSession({ workspaceId: videoId })
+    expect(video).toMatchObject({ status: 'ready', workspaceId: videoId })
+    if (video.status !== 'ready') throw new Error('expected Video manager')
+
+    // Opening Dev replaces its missing legacy Session, migrating the row onto `workspace:<devId>` and cleaning up `'current'`.
+    const devMigrated = await ctx.agentTeam.openManagerSession({ workspaceId: devId })
+    if (devMigrated.status !== 'ready') throw new Error('expected Dev migration')
+    expect(devMigrated.sessionId).not.toBe(legacyId)
+    expect(devMigrated.sessionId).not.toBe(video.sessionId)
+    expect(ctx.agentTeam.sessionOwnership({ sessionIds: [priorId, legacyId, devMigrated.sessionId, video.sessionId] })).toEqual([
+      { sessionId: priorId, kind: 'manager' },
+      { sessionId: legacyId, kind: 'manager' },
+      { sessionId: devMigrated.sessionId, kind: 'manager' },
+      { sessionId: video.sessionId, kind: 'manager' },
+    ])
+
+    await teamFiber.dispose()
+    const domain = await ctx.storageDomain.open(managerSessionDomainSpec)
+    onTestFinished(() => domain.close())
+    const table = domain.table('pointer')
+    expect(table.get('current')).toBeUndefined()
+    expect(table.get(managerWorkspacePointerKey(devId))).toEqual({
+      sessionId: devMigrated.sessionId,
+      workspaceId: devId,
+      previousSessionIds: [priorId, legacyId],
+    })
+    expect(table.get(managerWorkspacePointerKey(videoId))).toEqual({
+      sessionId: video.sessionId,
+      workspaceId: videoId,
+      previousSessionIds: [],
+    })
+  })
+
+  it('pre-restores multiple per-Workspace manager Sessions after a Host restart', async () => {
+    const first = await realHarness(undefined, 'jsonl', undefined, false, undefined, 'sqlite')
+    const videoId = WorkspaceId('workspace:video-restore')
+    const videoCheckout = join(first.root, 'video-restore')
+    first.workspaces.set(videoId, { id: videoId, title: 'Video', path: videoCheckout, attachSession: async () => {} })
+
+    const dev = await first.ctx.agentTeam.openManagerSession({ workspaceId: first.workspaceId })
+    const video = await first.ctx.agentTeam.openManagerSession({ workspaceId: videoId })
+    if (dev.status !== 'ready' || video.status !== 'ready') throw new Error('expected ready managers')
+    await first.teamFiber.dispose()
+
+    const restored = Promise.withResolvers<Awaited<ReturnType<ManagerSessionRuntime['preRestore']>>>()
+    const preRestore = ManagerSessionRuntime.prototype.preRestore
+    const startup = vi.spyOn(ManagerSessionRuntime.prototype, 'preRestore').mockImplementationOnce(function (this: ManagerSessionRuntime) {
+      const result = preRestore.call(this)
+      restored.resolve(result)
+      return result
+    })
+    onTestFinished(() => { startup.mockRestore() })
+
+    const second = await realHarness(undefined, 'jsonl', { root: first.root }, false, async (_seeded, _wsId, seededWorkspaces) => {
+      seededWorkspaces.set(videoId, { id: videoId, title: 'Video', path: videoCheckout, attachSession: async () => {} })
+    }, 'sqlite')
+    expect(await restored.promise).toMatchObject({ status: 'ready' })
+    // Both Workspaces must already be live from preRestore before any on-demand openManagerSession call.
+    expect(second.ctx.agents.get(dev.sessionId)).toBeDefined()
+    expect(second.ctx.agents.get(video.sessionId)).toBeDefined()
+    expect(await second.ctx.agentTeam.openManagerSession({ workspaceId: first.workspaceId })).toEqual(dev)
+    expect(await second.ctx.agentTeam.openManagerSession({ workspaceId: videoId })).toEqual(video)
+  })
+
+  it('serializes legacy manager memory migration across concurrent Workspace opens without splitting files', async () => {
+    const { ctx, workspaceId: devId, root, workspaces } = await realHarness(
+      undefined, 'jsonl', undefined, false,
+      async () => {
+        const legacyDir = join(process.env.DSH_HOME!, 'agent-team', 'manager')
+        await mkdir(join(legacyDir, 'notes'), { recursive: true })
+        await writeFile(join(legacyDir, 'memory.md'), '# Legacy Shared Memory\n- Keep intact\n')
+        await writeFile(join(legacyDir, 'notes', 'one.md'), 'Note one\n')
+        await writeFile(join(legacyDir, 'notes', 'two.md'), 'Note two\n')
+      },
+      'sqlite',
+    )
+    const videoId = WorkspaceId('workspace:video-concurrent-legacy')
+    workspaces.set(videoId, { id: videoId, title: 'Video', path: join(root, 'video-concurrent'), attachSession: async () => {} })
+
+    const [dev, video] = await Promise.all([
+      ctx.agentTeam.openManagerSession({ workspaceId: devId }),
+      ctx.agentTeam.openManagerSession({ workspaceId: videoId }),
+    ])
+    expect(dev).toMatchObject({ status: 'ready', workspaceId: devId })
+    expect(video).toMatchObject({ status: 'ready', workspaceId: videoId })
+
+    const teamHome = join(process.env.DSH_HOME!, 'agent-team')
+    const devMem = await readFile(join(workspaceManagerMemoryDirectory(teamHome, devId), 'memory.md'), 'utf8')
+    const videoMem = await readFile(join(workspaceManagerMemoryDirectory(teamHome, videoId), 'memory.md'), 'utf8')
+    const winners = [
+      devMem.includes('Legacy Shared Memory') ? devId : undefined,
+      videoMem.includes('Legacy Shared Memory') ? videoId : undefined,
+    ].filter((id): id is WorkspaceId => id !== undefined)
+    expect(winners).toHaveLength(1)
+    const winnerDir = workspaceManagerMemoryDirectory(teamHome, winners[0]!)
+    expect(await readFile(join(winnerDir, 'notes', 'one.md'), 'utf8')).toBe('Note one\n')
+    expect(await readFile(join(winnerDir, 'notes', 'two.md'), 'utf8')).toBe('Note two\n')
+  })
+
+  it('routes a stale newManagerSession without workspaceId via previousSessionIds back to its own Workspace', async () => {
+    const { ctx, workspaceId: devId, root, workspaces } = await realHarness(undefined, 'jsonl', undefined, false, undefined, 'sqlite')
+    const videoId = WorkspaceId('workspace:video-stale-replace')
+    workspaces.set(videoId, { id: videoId, title: 'Video', path: join(root, 'video-stale'), attachSession: async () => {} })
+
+    const dev = await ctx.agentTeam.openManagerSession({ workspaceId: devId })
+    const videoFirst = await ctx.agentTeam.openManagerSession({ workspaceId: videoId })
+    if (dev.status !== 'ready' || videoFirst.status !== 'ready') throw new Error('expected ready managers')
+    const videoSecond = await ctx.agentTeam.newManagerSession({ expectedSessionId: videoFirst.sessionId, workspaceId: videoId })
+    if (videoSecond.status !== 'ready') throw new Error('expected replaced Video manager')
+
+    const stale = await ctx.agentTeam.newManagerSession({ expectedSessionId: videoFirst.sessionId })
+    expect(stale).toEqual(videoSecond)
+  })
+
+  it('names each titled Workspace manager Session and migrates legacy manager memory only to the legacy pointer Workspace', async () => {
+    const legacyId = SessionId('agent-team-manager-legacy-mem')
+    const { ctx, workspaceId: devId, root, workspaces } = await realHarness(
+      undefined, 'jsonl', undefined, false,
+      async (seeded, seededWorkspaceId) => {
+        const legacyDir = join(process.env.DSH_HOME!, 'agent-team', 'manager')
+        await mkdir(join(legacyDir, 'notes'), { recursive: true })
+        await writeFile(join(legacyDir, 'memory.md'), '# Legacy Dev Manager Memory\n- Dev repo rule\n')
+        await writeFile(join(legacyDir, 'notes', 'roster.md'), 'Legacy roster note\n')
+        await writeFile(join(process.env.DSH_HOME!, 'shared-note.md'), 'Linked note\n')
+        await symlink(join(process.env.DSH_HOME!, 'shared-note.md'), join(legacyDir, 'notes', 'linked.md'))
+        const domain = await seeded.storageDomain.open(managerSessionDomainSpec)
+        await domain.table('pointer').put('current', { sessionId: legacyId, workspaceId: seededWorkspaceId })
+        await domain.close()
+      },
+      'sqlite',
+    )
+    const videoId = WorkspaceId('workspace:video-mem')
+    workspaces.set(videoId, { id: videoId, title: 'Video Studio', path: join(root, 'video-mem'), attachSession: async () => {} })
+
+    const video = await ctx.agentTeam.openManagerSession({ workspaceId: videoId })
+    if (video.status !== 'ready') throw new Error('expected Video manager')
+    const videoAgent = ctx.agents.get(video.sessionId)!
+    expect(ctx.sessionTitle.get(videoAgent.session)?.title).toBe('团队管理 · Video Studio')
+
+    const teamHome = join(process.env.DSH_HOME!, 'agent-team')
+    const videoMemory = await readFile(join(workspaceManagerMemoryDirectory(teamHome, videoId), 'memory.md'), 'utf8')
+    expect(videoMemory).toContain('# Team manager memory')
+    expect(videoMemory).not.toContain('Legacy Dev Manager Memory')
+
+    const dev = await ctx.agentTeam.openManagerSession({ workspaceId: devId })
+    if (dev.status !== 'ready') throw new Error('expected Dev manager')
+    const devMemory = await readFile(join(workspaceManagerMemoryDirectory(teamHome, devId), 'memory.md'), 'utf8')
+    const devNote = await readFile(join(workspaceManagerMemoryDirectory(teamHome, devId), 'notes', 'roster.md'), 'utf8')
+    expect(devMemory).toContain('Legacy Dev Manager Memory')
+    expect(devNote).toContain('Legacy roster note')
+    expect(await readFile(join(workspaceManagerMemoryDirectory(teamHome, devId), 'notes', 'linked.md'), 'utf8')).toContain('Linked note')
   })
 })

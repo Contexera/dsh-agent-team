@@ -180,6 +180,12 @@ describe('rules version 10: a new Task names the accountable a transfer could re
     // The creation is judged against the current accountable, so the earlier name no longer prompts a review.
     expect(noticeFor(reviewer)).not.toContain('named you to drive it to acceptance')
     expect(noticeFor(other)).toContain(`You are the accountable for Task ${started.task.taskRef} now`)
+    expect(noticeFor(other)).toContain('Organize the work')
+    const again = await ctx.agentTeam.readThread({ requestId: harnessRequestId('v10-again'), workspaceId, taskRef: started.task.taskRef })
+    await ctx.agentTeam.transferTask({ requestId: harnessRequestId('v10-second-transfer'), workspaceId,
+      taskRef: started.task.taskRef, target: human.memberId, baseRevision: again.thread.revision })
+    expect(noticeFor(other)).not.toContain('You are the accountable')
+    expect(noticeFor(other)).toContain('transferred')
   })
 
   it('stops a version-9 build at the version-10 marker before it reads a widened start', async () => {

@@ -5,7 +5,7 @@ description: Maintain the Team manager's own private memory — what earns a lin
 
 # Manager memory
 
-`memory.md` is a cold-start recovery index, not a store, and its budget is real: the injected block states current usage, and past 16 KiB only its leading lines are injected, so whatever sits below the cut is missing whenever a new management Session starts. Notes are never injected; they are read on demand, so the index must stay small enough to be resident and precise enough to route. The block names the absolute paths; use them, because relative paths resolve from the Session's cwd.
+`memory.md` is a per-Workspace cold-start recovery index (isolated to this Workspace under `agent-team/workspaces/<sanitizedId>/manager/`, while `agent-team/manager/skills/` is shared across Workspaces), not a store, and its budget is real: the injected block states current usage, and past 16 KiB only its leading lines are injected, so whatever sits below the cut is missing whenever a new management Session starts. Notes are never injected; they are read on demand, so the index must stay small enough to be resident and precise enough to route. The block names the absolute paths; use them, because relative paths resolve from the Session's cwd.
 
 ## What the block is
 

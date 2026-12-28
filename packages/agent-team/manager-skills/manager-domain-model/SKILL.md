@@ -9,7 +9,7 @@ Stable rules, never current state. Current Projects, Members, ownership and boar
 
 ## What you can see
 
-`team_overview` is a directory and board summary: Workspaces, Projects with their shared goal and owner responsibilities, live subscription counts, open and in-review Task counts, every Member with its standing, Workspace participation, configured model route, availability, presence, diagnostic, capabilities and owned Projects, and the Worker switch. It carries no message body, Thread fact, Inbox entry, Claim, credential or private content; a `memberRef` read adds that Member's full standing and private directory path, and `team_models` reads the routes a Member may run.
+`team_overview` lists Workspaces, Project goals and owners, subscription and Task counts, the Worker switch and each Member’s status, participation, model, capabilities and owned Projects. It omits messages, Thread facts, Inbox entries, Claims, credentials and private content. A `memberRef` adds full standing, private directory path and the Projects and subscriptions that depend on this Member. Check these before suspension, archival or withdrawal. `team_models` lists available routes.
 
 A Member's own view is its Inbox, board and `team_view`; you hold none.
 
@@ -57,7 +57,7 @@ Following controls ordinary updates only: starting a Thread or a successful Clai
 
 ## Task lifecycle
 
-1. An owner starts a Task (`kind: task`, optionally naming `accountable` and `sourceThreadRefs`) or promotes a discussion in place; a derived Task shows its card in those Threads, an in-place one records no source.
+1. Owners can name an `accountable` Member and link Tasks to Main messages or published events (`sourceMainRefs`) or discussions (`sourceThreadRefs`). Promotion in place adds no source.
 2. An Agent member announces in the Thread and claims one Direction (`team_task claim`), making it in_progress.
 3. The Claim holder reports verification in the Thread, then marks its own Claim `done`. With no active Claim and one done, the Task is in_review.
 4. `accept` verifies finished work: the Human any time, else an owner or the Task's own accountable that never claimed it, only at in_review — released Claims count and reopening does not clear that. `close` ends it unaccepted, `reopen` reopens it, `transfer` moves responsibility without moving Claims.

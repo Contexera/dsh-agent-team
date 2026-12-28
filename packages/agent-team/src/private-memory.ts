@@ -79,8 +79,8 @@ export function privateMemoryBody(memory: PrivateMemoryState): string {
  * separator: `root` comes from the Host's own `join`, and a block that mixed
  * separators would name a path the Session never sees anywhere else.
  */
-export function privateMemoryPathsBlock(root: string, locationSentence: string): string {
-  return `Private memory directory: ${root}\nMemory index: ${join(root, 'memory.md')}\nNotes directory: ${join(root, 'notes')}\nPrivate skills directory: ${join(root, 'skills')}\n${locationSentence}`
+export function privateMemoryPathsBlock(root: string, locationSentence: string, skillsRoot = join(root, 'skills')): string {
+  return `Private memory directory: ${root}\nMemory index: ${join(root, 'memory.md')}\nNotes directory: ${join(root, 'notes')}\nPrivate skills directory: ${skillsRoot}\n${locationSentence}`
 }
 
 /**

@@ -220,7 +220,7 @@ export async function realHarness(
   persistenceBackend: PersistenceBackend = 'jsonl',
   reopen?: { readonly root: string },
   realCompaction = false,
-  seed?: (ctx: Context, workspaceId: WorkspaceId) => Promise<void>,
+  seed?: (ctx: Context, workspaceId: WorkspaceId, workspaces: Map<WorkspaceId, { id: WorkspaceId; title?: string; path: string; attachSession: () => Promise<void> }>) => Promise<void>,
   ledgerBackend: LedgerBackend = 'memory',
   options?: RealHarnessOptions,
 ): Promise<{
@@ -228,7 +228,7 @@ export async function realHarness(
   readonly workspaceId: WorkspaceId
   readonly root: string
   readonly checkout: string
-  readonly workspaces: Map<WorkspaceId, { id: WorkspaceId; path: string; attachSession: () => Promise<void> }>
+  readonly workspaces: Map<WorkspaceId, { id: WorkspaceId; title?: string; path: string; attachSession: () => Promise<void> }>
   /** Per-Workspace usability override for the D26 default/fallback tests. */
   readonly workspaceStatus: Map<WorkspaceId, 'ok' | 'missing-dir'>
   readonly workspaceController: {
@@ -444,9 +444,9 @@ export async function realHarness(
     const workspaceId = WorkspaceId('workspace:member-test')
     const archived: SessionId[] = []
     const archiveFailures = { remaining: 0 }
-    const workspaces = new Map([[workspaceId, { id: workspaceId, path: checkout, attachSession: async () => {} }]])
+    const workspaces = new Map<WorkspaceId, { id: WorkspaceId; title?: string; path: string; attachSession: () => Promise<void> }>([[workspaceId, { id: workspaceId, path: checkout, attachSession: async () => {} }]])
     const workspaceStatus = new Map<WorkspaceId, 'ok' | 'missing-dir'>()
-    const exposeWorkspace = (workspace: { id: WorkspaceId; path: string; attachSession: () => Promise<void> }) => ({
+    const exposeWorkspace = (workspace: { id: WorkspaceId; title?: string; path: string; attachSession: () => Promise<void> }) => ({
       ...workspace,
       status: async () => workspaceStatus.get(workspace.id) ?? 'ok',
     })
@@ -473,7 +473,7 @@ export async function realHarness(
     }
     ctx.provide('workspaceController', workspaceController)
     // A spec that replays a ledger an older build wrote seeds the domain here, before Team boots over it.
-    if (seed !== undefined) await seed(ctx, workspaceId)
+    if (seed !== undefined) await seed(ctx, workspaceId, workspaces)
     teamFiber = await ctx.plugin(AgentTeam, options?.wakeRecycle === undefined ? undefined : {
       wakeRecycle: { ...options.wakeRecycle },
     })

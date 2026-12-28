@@ -74,6 +74,132 @@ async function handOver(team: Seeded, task: AgentTeamTask, actor: AgentTeamMembe
 }
 
 describe('Task responsibility under rules version 3', () => {
+  it('keeps the next action across reads and replay, distinct from review permission and ownership', async () => {
+    const team = await seed()
+    const lead = await team.add('lead', { owner: true })
+    const peer = await team.add('peer', { owner: true })
+    const worker = await team.add('worker')
+    const { task } = await startTask(team, human, lead.memberId)
+    const pending = (actor: AgentTeamMemberActor | typeof human) =>
+      team.ledger.taskBoard(actor, { workspaceId: alpha, pending: true }).open
+    expect(pending(lead.actor)[0]?.nextAction).toBe('organize')
+    expect(pending(human)).toHaveLength(0)
+    const active = await claim(team, task, worker.actor)
+    expect(pending(worker.actor)[0]?.nextAction).toBe('execute')
+    expect(pending(lead.actor)).toHaveLength(0)
+    const read = await readTask(team, task, worker.actor)
+    await team.ledger.changeClaim({ requestId: requestId('done'), actor: worker.actor, workspaceId: alpha,
+      taskRef: task.taskRef, baseRevision: read.thread.revision, action: 'done', claimRef: active.claim.claimRef })
+    expect((await readTask(team, task, lead.actor)).responsibility).toMatchObject({ nextAction: 'accept', canAccept: true })
+    await team.reopen()
+    const card = () => team.ledger.mainStreamHistory(human, { workspaceId: alpha, projectRef: task.projectRef }).entries
+      .find(entry => entry.kind === 'thread-card' && entry.card.task?.taskRef === task.taskRef)
+    expect(card()).toMatchObject({ card: { task: { reviewRecipient: { memberId: lead.memberId } } } })
+    expect(pending(lead.actor)[0]).toMatchObject({ nextAction: 'accept', canAccept: true, reviewRecipient: { memberId: lead.memberId } })
+    for (const actor of [peer.actor, human]) {
+      expect(pending(actor)).toHaveLength(0)
+      expect((await readTask(team, task, actor)).responsibility)
+        .toEqual({ canAccept: true, reviewRecipient: expect.objectContaining({ memberId: lead.memberId }) })
+      expect(team.ledger.taskBoard(actor, { workspaceId: alpha }).open[0])
+        .toMatchObject({ canAccept: true, needsAcceptance: false, reviewRecipient: { memberId: lead.memberId } })
+    }
+    await handOver(team, task, lead.actor, worker.memberId)
+    expect(pending(lead.actor)).toHaveLength(0)
+    expect(pending(worker.actor)).toHaveLength(0)
+    expect(card()).toMatchObject({ card: { task: { reviewRecipient: { memberId: human.memberId } } } })
+    expect(pending(human)[0]).toMatchObject({ nextAction: 'accept', reviewRecipient: { memberId: human.memberId } })
+    expect(team.ledger.taskBoard(worker.actor, { workspaceId: alpha, mine: true }).open[0]).toMatchObject({ canAccept: false })
+  })
+
+  it('keeps the final Human check on the original request and personal board after a handoff and reread', async () => {
+    const team = await seed()
+    const lead = await team.add('lead', { owner: true })
+    const author = await team.add('author')
+    const base = { workspaceId: alpha, projectRef: team.projectRef }
+    await team.ledger.postMainMessage({ ...base, actor: human, requestId: requestId('main'), body: 'I will verify the live view.' })
+    const post = team.ledger.mainStreamHistory(human, base).entries.find(entry => entry.kind === 'message')
+    if (!post) throw new Error('missing original request')
+    const started = (await team.ledger.startThread({ ...base, actor: lead.actor, kind: 'task', body: 'Adjust spacing',
+      requestId: requestId('linked'), sourceMainRefs: [post.message.messageRef] })).value
+    if (started.kind !== 'committed' || !started.task) throw new Error('missing linked Task')
+    const { task } = started
+    await claim(team, task, author.actor, 'done')
+    const pending = () => team.ledger.taskBoard(human, { ...base, pending: true }).open
+    expect(pending()).toHaveLength(0)
+    expect((await handOver(team, task, lead.actor, human.memberId)).kind).toBe('committed')
+    await readTask(team, task, human)
+    await team.reopen()
+    expect(pending()).toMatchObject([{ nextAction: 'accept', task: { taskRef: task.taskRef, status: 'in_review' } }])
+    const source = () => team.ledger.mainStreamHistory(human, base).entries.find(row => row.sequence === post.sequence)
+    expect(source()?.taskCards).toMatchObject([{ card: { task: { taskRef: task.taskRef, reviewRecipient: { memberId: human.memberId } } } }])
+    const read = await readTask(team, task, human)
+    await team.ledger.changeTask({ actor: human, workspaceId: alpha, requestId: requestId('sign-off'),
+      action: 'accept', taskRef: task.taskRef, baseRevision: read.thread.revision })
+    expect(pending()).toHaveLength(0)
+    expect(source()?.taskCards).toMatchObject([{ card: { task: { taskRef: task.taskRef, resolution: 'accepted' } } }])
+  })
+
+  it('refreshes the original discussion and Project when review moves off a suspended Member and back', async () => {
+    const team = await seed()
+    const reviewer = await team.add('reviewer', { owner: true })
+    const executor = await team.add('executor')
+    const base = { actor: human, workspaceId: alpha, projectRef: team.projectRef }
+    const source = (await team.ledger.startThread({ ...base, requestId: requestId('source'), kind: 'discussion', body: 'Plan' })).value
+    if (source.kind !== 'committed') throw new Error('Missing discussion')
+    const threadRef = source.thread.threadRef
+    const started = (await team.ledger.startThread({ ...base, requestId: requestId('work'), kind: 'task',
+      accountable: reviewer.memberId, sourceThreadRefs: [threadRef], body: 'Ship it' })).value
+    if (started.kind !== 'committed' || !started.task) throw new Error('Missing Task')
+    await claim(team, started.task, executor.actor, 'done')
+    const original = () => team.ledger.threadHistory(human, { workspaceId: alpha, threadRef })
+    const check = (memberId: AgentTeamMemberId) => {
+      expect(original().thread.revision).toBe(source.thread.revision)
+      expect(original().taskCards?.[0]?.card.task.reviewRecipient?.memberId).toBe(memberId)
+      const history = team.ledger.threadHistory(human, { workspaceId: alpha, threadRef: started.thread.threadRef })
+      expect(history.responsibility?.reviewRecipient?.memberId).toBe(memberId)
+      expect(history.responsibility?.nextAction).toBe(memberId === human.memberId ? 'accept' : undefined)
+      const scopes = team.ledger.changeScopesOf([...team.table.entries()].at(-1)![1])
+      expect(scopes).toContainEqual({ kind: 'project', projectRef: team.projectRef })
+      expect(scopes).toContainEqual({ kind: 'thread', threadRef })
+    }
+    await team.ledger.suspendMember({ requestId: requestId('suspend'), actor: human, memberId: reviewer.memberId })
+    check(human.memberId)
+    await team.ledger.resumeMember({ requestId: requestId('resume'), actor: human, memberId: reviewer.memberId })
+    check(reviewer.memberId)
+  })
+
+  it('invalidates the Task, Project, and linked source discussion when archiving an accountable Member without active Claims', async () => {
+    const team = await seed()
+    const lead = await team.add('lead', { owner: true })
+    const base = { actor: human, workspaceId: alpha, projectRef: team.projectRef }
+    const source = (await team.ledger.startThread({ ...base, requestId: requestId('src-arch'), kind: 'discussion', body: 'Backlog' })).value
+    if (source.kind !== 'committed') throw new Error('Missing discussion')
+    const started = (await team.ledger.startThread({ ...base, requestId: requestId('task-arch'), kind: 'task',
+      accountable: lead.memberId, sourceThreadRefs: [source.thread.threadRef], body: 'Triage release' })).value
+    if (started.kind !== 'committed' || !started.task) throw new Error('Missing Task')
+
+    await team.ledger.archiveMember({ requestId: requestId('arch-lead'), actor: human, memberId: lead.memberId })
+    const archiveOp = [...team.table.entries()].at(-1)![1]
+    const scopes = team.ledger.changeScopesOf(archiveOp)
+    expect(scopes).toContainEqual({ kind: 'project', projectRef: team.projectRef })
+    expect(scopes).toContainEqual({ kind: 'thread', threadRef: started.thread.threadRef })
+    expect(scopes).toContainEqual({ kind: 'thread', threadRef: source.thread.threadRef })
+  })
+
+  it('advances projectionSequence when rules version 12 repairs a stranded in_progress Task', async () => {
+    const team = await seed({ rulesVersion: 10, validateLedger: false })
+    const solo = await team.add('solo', { owner: true })
+    const started = await startTask(team, human, solo.memberId)
+    await claim(team, started.task, solo.actor)
+    await team.ledger.archiveMember({ requestId: requestId('v10-arch'), actor: human, memberId: solo.memberId })
+    const beforeUpgrade = team.ledger.projectionSequence()
+    expect(team.ledger.getTask(started.task.taskRef)?.status).toBe('in_progress')
+
+    await team.reopen()
+    expect(team.ledger.getTask(started.task.taskRef)?.status).toBe('todo')
+    expect(team.ledger.projectionSequence()).toBeGreaterThan(beforeUpgrade)
+  })
+
   it('hands a Task to a plain Project member, follows it there, and replays the move from cold', async () => {
     const team = await seed()
     expect(team.ledger.status().rulesVersion).toBe(AGENT_TEAM_RULES_VERSION)
@@ -203,6 +329,65 @@ describe('Task responsibility under rules version 3', () => {
     // missed a Task whose accountable never owned the Project.
     expect(team.ledger.getTask(started.task.taskRef)?.accountable).toBe(AGENT_TEAM_HUMAN_MEMBER_ID)
     expect(() => new AgentTeamLedger(team.table).validate()).not.toThrow()
+  })
+
+  it('puts the last executor’s Task back on the Human board when that executor also held responsibility', async () => {
+    const team = await seed()
+    const lead = await team.add('lead', { owner: true })
+    const { task } = await startTask(team, lead.actor)
+    await claim(team, task, lead.actor)
+    await team.ledger.archiveMember({ requestId: requestId('archive'), actor: human, memberId: lead.memberId })
+    await readTask(team, task, human)
+    for (const ledger of [team.ledger, new AgentTeamLedger(team.table)]) {
+      const history = ledger.threadHistory(human, { workspaceId: alpha, taskRef: task.taskRef })
+      expect(history.claims).toMatchObject([{ state: 'released' }])
+      expect(history.task).toMatchObject({ accountable: human.memberId, status: 'todo' })
+      expect(ledger.taskBoard(human, { workspaceId: alpha, pending: true }).open)
+        .toMatchObject([{ task: { taskRef: task.taskRef }, nextAction: 'organize' }])
+    }
+  })
+
+  it('previews only the open Tasks returning to the Human even when a second owner remains', async () => {
+    const team = await seed()
+    const lead = await team.add('lead', { owner: true })
+    const peer = await team.add('peer', { owner: true })
+    const assigned = await startTask(team, lead.actor)
+    const other = await startTask(team, peer.actor)
+    await claim(team, other.task, lead.actor)
+    const finished = await startTask(team, lead.actor)
+    await team.ledger.changeTask({ actor: human, workspaceId: alpha, requestId: requestId('accept'),
+      taskRef: finished.task.taskRef, action: 'accept', baseRevision: finished.thread.revision })
+    const preview = team.ledger.memberImpact(lead.memberId)
+    expect(preview.projects).toMatchObject([{ projectRef: team.projectRef, lastOwner: false, returningTaskNumbers: [1] }])
+    expect(team.ledger.getTask(assigned.task.taskRef)?.accountable).toBe(lead.memberId)
+    await team.ledger.archiveMember({ requestId: requestId('archive'), actor: human, memberId: lead.memberId })
+    expect(team.ledger.taskBoard(human, { workspaceId: alpha, mine: true }).open.map(row => row.taskNumber)).toEqual([1])
+    expect(team.ledger.taskBoard(peer.actor, { workspaceId: alpha, pending: true }).open)
+      .toMatchObject([{ taskNumber: 2, nextAction: 'organize' }])
+  })
+
+  it.each([10, 11])('restores work and review owed after a version %i departure without rewriting its later transfers', async rulesVersion => {
+    const team = await seed({ rulesVersion, validateLedger: false })
+    const lead = await team.add('lead', { owner: true })
+    const peer = await team.add('peer')
+    const unfinished = (await startTask(team, lead.actor)).task
+    const delivered = (await startTask(team, lead.actor)).task
+    await claim(team, unfinished, lead.actor)
+    await claim(team, delivered, lead.actor)
+    await claim(team, delivered, peer.actor, 'done')
+    await team.ledger.archiveMember({ requestId: requestId('archive'), actor: human, memberId: lead.memberId })
+    await handOver(team, unfinished, human, peer.memberId)
+    expect(team.ledger.getTask(unfinished.taskRef)?.status).toBe('in_progress')
+    expect(team.ledger.getTask(delivered.taskRef)?.status).toBe('in_progress')
+    team.ledger.validate()
+    await team.reopen()
+    for (const ledger of [team.ledger, new AgentTeamLedger(team.table)]) {
+      ledger.validate()
+      expect(ledger.taskBoard(peer.actor, { workspaceId: alpha, pending: true }).open)
+        .toMatchObject([{ task: { taskRef: unfinished.taskRef, status: 'todo' }, nextAction: 'organize' }])
+      expect(ledger.taskBoard(human, { workspaceId: alpha, pending: true }).open)
+        .toMatchObject([{ task: { taskRef: delivered.taskRef, status: 'in_review' }, nextAction: 'accept' }])
+    }
   })
 
   it('returns a handed-over Task when its accountable leaves the Workspace', async () => {

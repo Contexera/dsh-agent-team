@@ -20,6 +20,7 @@ export type AgentTeamProjectRef = Branded<'AgentTeamProjectRef'>
 
 /** Stable identifier of one immutable Message. */
 export type AgentTeamMessageRef = Branded<'AgentTeamMessageRef'>
+export type AgentTeamTaskMainRef = AgentTeamMessageRef | AgentTeamSubscriptionEventRef
 
 /** Stable identifier of one Task. */
 export type AgentTeamTaskRef = Branded<'AgentTeamTaskRef'>
@@ -323,6 +324,8 @@ export interface AgentTeamTask {
   readonly accountable: AgentTeamMemberId
   /** Immutable discussion Threads from which this Task was derived. In-place promotion has none. */
   readonly sourceThreadRefs: readonly AgentTeamThreadRef[]
+  /** Immutable refs of same-Project Main messages or published events. */
+  readonly sourceMainRefs?: readonly AgentTeamTaskMainRef[] | undefined
 }
 
 export type AgentTeamTaskStatus = 'todo' | 'in_progress' | 'in_review' | 'done' | 'closed'

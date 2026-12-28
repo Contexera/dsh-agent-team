@@ -46,6 +46,7 @@ const sessionLogOffsetSchema = z.number().int().nonnegative().max(Number.MAX_SAF
 const contextCheckpointRefSchema = z.string().regex(/^(context-checkpoint-[0-9a-f]{64}|team-boundary-[0-9a-f]{64})$/).transform(value => value as AgentTeamContextCheckpointRef)
 const projectRefSchema = z.string().regex(/^(project|channel):[^:]+$/).transform(value => value.replace(/^channel:/, 'project:') as AgentTeamProjectRef)
 const messageRefSchema = prefixedRef<AgentTeamMessageRef>('message')
+const eventRefSchema = z.string().regex(/^event:[1-9][0-9]*$/).transform(value => value as AgentTeamSubscriptionEventRef)
 const taskRefSchema = prefixedRef<AgentTeamTaskRef>('task')
 const threadRefSchema = prefixedRef<AgentTeamThreadRef>('thread')
 const claimRefSchema = prefixedRef<AgentTeamClaimRef>('claim')
@@ -195,6 +196,7 @@ const taskSchema = z.object({
   // Records written before accountability default to the Human and no source.
   accountable: memberIdSchema.default('member:human' as AgentTeamMemberId),
   sourceThreadRefs: z.array(threadRefSchema).default([]),
+  sourceMainRefs: z.array(z.union([messageRefSchema, eventRefSchema])).min(1).optional(),
 }).strict()
 
 const threadSchema = z.object({
@@ -279,7 +281,6 @@ const mainMessageSchema = z.object({
 }).strict().transform(omitUndefined)
 
 const subscriptionRefSchema = prefixedRef<AgentTeamSubscriptionRef>('subscription')
-const eventRefSchema = z.string().regex(/^event:[1-9][0-9]*$/).transform(value => value as AgentTeamSubscriptionEventRef)
 
 const subscriptionEventSchema = z.object({
   id: z.string().min(1).max(200),

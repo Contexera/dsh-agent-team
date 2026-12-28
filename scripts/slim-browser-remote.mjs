@@ -60,6 +60,10 @@ export function slimBrowserRemoteSource(source, fileName = 'typert.remote-client
         const nextRest = restArgs.map(arg => ts.visitNode(arg, visit))
         return factory.updateCallExpression(node, node.expression, node.typeArguments, [nextSpec, ...nextRest])
       }
+      if ((ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
+        && /[\r\n]/.test(node.rawText ?? node.text)) {
+        throw new Error(`slimBrowserRemoteSource: multiline template literal in ${fileName} cannot be stripped safely`)
+      }
       return ts.visitEachChild(node, visit, context)
     }
 
@@ -72,7 +76,7 @@ export function slimBrowserRemoteSource(source, fileName = 'typert.remote-client
       throw new Error(`slimBrowserRemoteSource: expected createTypertRemoteInfo(...) call in ${fileName}`)
     }
     const printer = ts.createPrinter({ removeComments: true })
-    return printer.printFile(transformed.transformed[0])
+    return printer.printFile(transformed.transformed[0]).replace(/^[ ]+/gm, '')
   } finally {
     transformed.dispose()
   }

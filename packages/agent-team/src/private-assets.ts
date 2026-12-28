@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import type { AgentTeamAgentMember, AgentTeamMemberId } from './types.ts'
@@ -22,6 +22,27 @@ export function localMemberMemoryDirectory(memberId: AgentTeamMemberId): string 
   return dshHomePath('agent-team', 'members', memberMemoryDirectoryName(memberId))
 }
 
+/** Per-Workspace manager memory root (`memory.md` and `notes/`), isolated so unrelated Workspaces never share or overwrite management memory. */
+export function workspaceManagerMemoryDirectory(agentTeamHome: string, workspaceId: string): string {
+  return join(agentTeamHome, 'workspaces', workspaceId.replaceAll(':', '-'), 'manager')
+}
+
+const MANAGER_MEMORY_SCAFFOLD = [
+  '# Team manager memory',
+  '',
+  'Cold-start recovery index for this Workspace\'s Team manager. Writing and review rules: the bundled `manager-memory` skill.',
+  '',
+  '## Durable rules',
+  '- <rule>',
+  '',
+  '## On-demand notes',
+  '- <scenario> → `notes/<cluster>/README.md`',
+  '',
+  '## Open local state',
+  '- <unfinished local state> (<path or ref>)',
+  '',
+].join('\n')
+
 /**
  * Provisions a Member's private memory namespace: notes/, skills/, and a first-run memory.md scaffold. The per-Member skill provider scans exactly this root.
  *
@@ -43,22 +64,55 @@ export async function initializeMemberPrivateMemory(path: string, options: {
   await initializePrivateAssets(path, '# Member memory\n\nCold-start recovery index. Where knowledge belongs, writing, compaction, and demotion rules: the bundled `member-memory-manager` skill.\n\n## Durable rules\n- <rule>\n\n## On-demand notes\n- <scenario> → `notes/<cluster>/README.md`\n\n## Open local state\n- <unfinished local state> (<task, thread, or path>)\n')
 }
 
-export function initializeManagerPrivateAssets(root: string): Promise<void> {
-  return initializePrivateAssets(root, [
-    '# Team manager memory',
-    '',
-    'Cold-start recovery index for the Team manager. Writing and review rules: the bundled `manager-memory` skill.',
-    '',
-    '## Durable rules',
-    '- <rule>',
-    '',
-    '## On-demand notes',
-    '- <scenario> → `notes/<cluster>/README.md`',
-    '',
-    '## Open local state',
-    '- <unfinished local state> (<path or ref>)',
-    '',
-  ].join('\n'))
+/**
+ * Provision one Workspace's isolated manager memory (`memory.md` and `notes/`)
+ * alongside the shared `manager/skills/` root. When upgrading from an older
+ * home-wide `manager/memory.md` (and `manager/notes/`), the legacy files move
+ * once into that pointer's Workspace before scaffolding so nothing is lost and
+ * no second Workspace inherits them.
+ */
+export async function initializeWorkspaceManagerAssets(
+  workspaceMemoryRoot: string,
+  options: { readonly sharedRoot: string; readonly migrateFromLegacy?: boolean },
+): Promise<void> {
+  await mkdir(join(options.sharedRoot, 'skills'), { recursive: true })
+  await mkdir(join(workspaceMemoryRoot, 'notes'), { recursive: true })
+  if (options.migrateFromLegacy === true && resolve(workspaceMemoryRoot) !== resolve(options.sharedRoot)) {
+    await migrateLegacyManagerAssets(options.sharedRoot, workspaceMemoryRoot)
+  }
+  try {
+    await writeFile(join(workspaceMemoryRoot, 'memory.md'), MANAGER_MEMORY_SCAFFOLD, { flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+}
+
+async function migrateLegacyManagerAssets(legacyRoot: string, targetRoot: string): Promise<void> {
+  try {
+    await stat(join(targetRoot, 'memory.md'))
+    return
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  const legacyNotes = join(legacyRoot, 'notes')
+  try {
+    const notesStat = await stat(legacyNotes)
+    if (notesStat.isDirectory()) {
+      await mergeDirectoryContents(legacyNotes, join(targetRoot, 'notes'))
+      await rm(legacyNotes, { recursive: true, force: true })
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  const legacyIndex = join(legacyRoot, 'memory.md')
+  try {
+    const indexStat = await stat(legacyIndex)
+    if (indexStat.isFile()) {
+      await rename(legacyIndex, join(targetRoot, 'memory.md'))
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
 }
 
 async function initializePrivateAssets(root: string, scaffold: string): Promise<void> {
@@ -155,11 +209,11 @@ async function mergeDirectoryContents(source: string, target: string): Promise<v
     const targetPath = join(target, entry.name)
     if (entry.isDirectory()) {
       await mergeDirectoryContents(sourcePath, targetPath)
-    } else if (entry.isFile()) {
+    } else if (entry.isFile() || entry.isSymbolicLink()) {
       // rename(2) silently replaces an existing target on POSIX (EEXIST exists only on Windows, where the twin cannot exist), so probe first. Activation is the single serialized writer, so the probe-to-rename window has no race.
       let liveFilePresent = true
       try {
-        await stat(targetPath)
+        await lstat(targetPath)
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
         liveFilePresent = false

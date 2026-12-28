@@ -1,8 +1,9 @@
 /**
  * The Host decides who reads which Workspace rules: a Member reads the
- * Workspaces it participates in now, the current manager reads every registered
- * Workspace, and an ordinary Session reads none. Booted through the real Host
- * and the shipped preset rows, so the scope is the one production resolves.
+ * Workspaces it participates in now, each Workspace's current manager reads
+ * that Workspace's rules alone, and an ordinary Session reads none. Booted
+ * through the real Host and the shipped preset rows, so the scope is the one
+ * production resolves.
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -41,7 +42,7 @@ async function writeRules(workspaceId: string, text: string): Promise<string> {
 }
 
 describe('Workspace rules scope', () => {
-  it('follows a Member\'s participation, reaches the manager for every Workspace, and skips ordinary Sessions', async () => {
+  it('follows a Member\'s participation, scopes each manager to its own Workspace, and skips ordinary Sessions', async () => {
     const { ctx, workspaceId, workspaces, root } = await realHarness()
     const other = WorkspaceId('workspace:rules-other')
     workspaces.set(other, { id: other, path: join(root, 'other-checkout'), attachSession: async () => {} })
@@ -66,12 +67,20 @@ describe('Workspace rules scope', () => {
     expect(joined.map(block => block.workspaceId)).toEqual([other])
     expect(joined[0]!.text).toContain('- Other checkout rule.')
 
-    const opened = await ctx.agentTeam.openManagerSession({})
+    const opened = await ctx.agentTeam.openManagerSession({ workspaceId })
     if (opened.status !== 'ready') throw new Error(`expected a ready manager Session, got ${JSON.stringify(opened)}`)
     const manager = ctx.agents.get(opened.sessionId)!
     const curated = rulesBlocks(await step(ctx, manager))
-    expect(curated.map(block => block.workspaceId).sort()).toEqual([other, workspaceId].sort())
-    expect(curated.every(block => block.text.includes('You are the primary curator of this file.'))).toBe(true)
+    expect(curated.map(block => block.workspaceId)).toEqual([workspaceId])
+    expect(curated[0]!.text).toContain('You are the primary curator of this file.')
+
+    const otherOpened = await ctx.agentTeam.openManagerSession({ workspaceId: other })
+    if (otherOpened.status !== 'ready') throw new Error(`expected a ready other manager Session, got ${JSON.stringify(otherOpened)}`)
+    const otherManager = ctx.agents.get(otherOpened.sessionId)!
+    const otherCurated = rulesBlocks(await step(ctx, otherManager))
+    expect(otherCurated.map(block => block.workspaceId)).toEqual([other])
+    expect(otherCurated[0]!.text).toContain('- Other checkout rule.')
+    expect(otherCurated[0]!.text).toContain('You are the primary curator of this file.')
 
     const ordinary = await ctx.agents.create({ sessionId: SessionId('ordinary-workspace-rules') })
     onTestFinished(async () => { await ordinary.dispose() })

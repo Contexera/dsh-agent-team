@@ -5,13 +5,16 @@ import type { Context } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { freezeMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import { workspaceManagerMemoryDirectory } from '../src/private-assets.ts'
 import type { PrivateMemoryTag } from '../src/private-memory.ts'
 import { realHarness, requestId } from './helpers/member-harness.ts'
 
 const MANAGER_BEGIN = '<team-manager-private-memory>'
+const WORKSPACE_BEGIN = '<team-manager-workspace>'
 
-function managerRoot(): string {
-  return join(process.env.DSH_HOME!, 'agent-team', 'manager')
+function managerRoot(workspaceId: WorkspaceId): string {
+  return workspaceManagerMemoryDirectory(join(process.env.DSH_HOME!, 'agent-team'), workspaceId)
 }
 
 async function preStep(ctx: Context, agent: Agent): Promise<PreStepDecision> {
@@ -32,8 +35,16 @@ async function step(ctx: Context, agent: Agent): Promise<readonly UserMessage[]>
 function managerBlocks(messages: readonly UserMessage[]): { text: string; tag: PrivateMemoryTag }[] {
   return messages.flatMap(message => {
     const text = message.content[0]?.type === 'text' ? message.content[0].text : ''
-    const tag = (message.source as { readonly managerContext?: PrivateMemoryTag }).managerContext
-    return text.startsWith(MANAGER_BEGIN) && tag !== undefined ? [{ text, tag }] : []
+    const tag = (message.source as { readonly managerContext?: PrivateMemoryTag | { readonly category: 'workspace' } }).managerContext
+    return text.startsWith(MANAGER_BEGIN) && tag !== undefined && tag.category === 'memory' ? [{ text, tag }] : []
+  })
+}
+
+function workspaceBlocks(messages: readonly UserMessage[]): string[] {
+  return messages.flatMap(message => {
+    const text = message.content[0]?.type === 'text' ? message.content[0].text : ''
+    const tag = (message.source as { readonly managerContext?: PrivateMemoryTag | { readonly category: 'workspace' } }).managerContext
+    return text.startsWith(WORKSPACE_BEGIN) && tag?.category === 'workspace' ? [text] : []
   })
 }
 
@@ -47,9 +58,9 @@ async function openManager(ctx: Context): Promise<Agent> {
 
 describe('Team manager private memory injection', () => {
   it('injects the manager index once, then only a stale-copy notice when it changes', async () => {
-    const { ctx } = await realHarness()
+    const { ctx, workspaceId } = await realHarness()
     const agent = await openManager(ctx)
-    const root = managerRoot()
+    const root = managerRoot(workspaceId)
     const indexPath = join(root, 'memory.md')
     // The scaffold the runtime provisioned is the first thing the manager reads.
     expect(await readFile(indexPath, 'utf8')).toContain('# Team manager memory')
@@ -77,9 +88,9 @@ describe('Team manager private memory injection', () => {
   })
 
   it('restores a complete baseline when only the current notice and a truncated baseline survive', async () => {
-    const { ctx } = await realHarness()
+    const { ctx, workspaceId } = await realHarness()
     const agent = await openManager(ctx)
-    const indexPath = join(managerRoot(), 'memory.md')
+    const indexPath = join(managerRoot(workspaceId), 'memory.md')
     const baseline = managerBlocks(await step(ctx, agent))[0]
     if (baseline?.tag.variant !== 'baseline') throw new Error('expected an initial manager memory baseline')
     await writeFile(indexPath, 'Current manager index')
@@ -101,9 +112,9 @@ describe('Team manager private memory injection', () => {
   })
 
   it('distinguishes an absent index from a readable zero-byte index', async () => {
-    const { ctx } = await realHarness()
+    const { ctx, workspaceId } = await realHarness()
     const agent = await openManager(ctx)
-    const indexPath = join(managerRoot(), 'memory.md')
+    const indexPath = join(managerRoot(workspaceId), 'memory.md')
     await rm(indexPath)
     expect(managerBlocks(await step(ctx, agent))[0]?.tag.variant).toBe('unavailable')
     expect(managerBlocks(await step(ctx, agent))).toEqual([])
@@ -117,9 +128,9 @@ describe('Team manager private memory injection', () => {
   })
 
   it('keeps notes out of context and reads them only when the index names them', async () => {
-    const { ctx } = await realHarness()
+    const { ctx, workspaceId } = await realHarness()
     const agent = await openManager(ctx)
-    const root = managerRoot()
+    const root = managerRoot(workspaceId)
     await mkdir(join(root, 'notes', 'habits'), { recursive: true })
     await writeFile(join(root, 'notes', 'habits', 'README.md'), 'The Human reviews the board on Mondays.\n')
     await writeFile(join(root, 'memory.md'), '# Team manager memory\n\n## Notes index\n- habits: `notes/habits/README.md`\n')
@@ -154,9 +165,9 @@ describe('Team manager private memory injection', () => {
   })
 
   it('replaces an archived manager Session without losing the private directory', async () => {
-    const { ctx } = await realHarness()
+    const { ctx, workspaceId } = await realHarness()
     const agent = await openManager(ctx)
-    const root = managerRoot()
+    const root = managerRoot(workspaceId)
     await writeFile(join(root, 'memory.md'), '# Team manager memory\n\n## Durable rules\n- Never publish without a word.\n')
     expect(managerBlocks(await step(ctx, agent))[0]!.text).toContain('Never publish without a word.')
 
@@ -174,7 +185,7 @@ describe('Team manager private memory injection', () => {
   it('keeps one directory across a new conversation and a Host restart', async () => {
     const first = await realHarness(undefined, 'jsonl', undefined, false, undefined, 'sqlite')
     const agent = await openManager(first.ctx)
-    const root = managerRoot()
+    const root = managerRoot(first.workspaceId)
     await writeFile(join(root, 'memory.md'), '# Team manager memory\n\n## Durable rules\n- Ask before publishing.\n')
     expect(managerBlocks(await step(first.ctx, agent))[0]!.text).toContain('Ask before publishing.')
 
@@ -198,5 +209,41 @@ describe('Team manager private memory injection', () => {
     expect(carried.some(text => text.includes('Ask before publishing.'))).toBe(true)
     expect(carried.filter(text => text.startsWith(MANAGER_BEGIN))).toHaveLength(1)
     expect(carried.find(text => text.startsWith(MANAGER_BEGIN))).toContain(`Private memory directory: ${root}`)
+  })
+
+  it('injects the active Workspace block once per manager Session and keeps different Workspaces isolated', async () => {
+    const { ctx, workspaceId: alphaId, checkout: alphaCheckout, root, workspaces } = await realHarness()
+    const betaId = 'workspace:beta-ctx' as typeof alphaId
+    const betaCheckout = join(root, 'beta-ctx')
+    workspaces.set(betaId, { id: betaId, title: 'Beta Video', path: betaCheckout, attachSession: async () => {} })
+
+    const alphaOpened = await ctx.agentTeam.openManagerSession({ workspaceId: alphaId })
+    const betaOpened = await ctx.agentTeam.openManagerSession({ workspaceId: betaId })
+    if (alphaOpened.status !== 'ready' || betaOpened.status !== 'ready') throw new Error('expected ready managers')
+    const alphaAgent = ctx.agents.get(alphaOpened.sessionId)!
+    const betaAgent = ctx.agents.get(betaOpened.sessionId)!
+
+    const alphaFirst = workspaceBlocks(await step(ctx, alphaAgent))
+    expect(alphaFirst).toHaveLength(1)
+    expect(alphaFirst[0]).toContain(`Workspace: ${alphaId}`)
+    expect(alphaFirst[0]).toContain(`Checkout path: ${alphaCheckout}`)
+    expect(workspaceBlocks(await step(ctx, alphaAgent))).toHaveLength(0)
+
+    const betaFirstMessages = await step(ctx, betaAgent)
+    const betaFirst = workspaceBlocks(betaFirstMessages)
+    expect(betaFirst).toHaveLength(1)
+    expect(betaFirst[0]).toContain(`Workspace: ${betaId} (Beta Video)`)
+    expect(betaFirst[0]).toContain(`Checkout path: ${betaCheckout}`)
+
+    // Memory directories are isolated per Workspace while sharing manager/skills.
+    const betaInitialMem = managerBlocks(betaFirstMessages)
+    expect(betaInitialMem[0]?.text).toContain(`Memory index: ${join(managerRoot(betaId), 'memory.md')}`)
+    expect(betaInitialMem[0]?.text).toContain(`Private skills directory: ${join(process.env.DSH_HOME!, 'agent-team', 'manager', 'skills')}`)
+
+    await writeFile(join(managerRoot(alphaId), 'memory.md'), '# Alpha only memory\n')
+    const alphaMem = managerBlocks(await step(ctx, alphaAgent))
+    expect(alphaMem[0]?.text).toContain(`Memory index: ${join(managerRoot(alphaId), 'memory.md')}`)
+    // Rewriting Alpha's memory leaves Beta's manager memory untouched.
+    expect(managerBlocks(await step(ctx, betaAgent))).toHaveLength(0)
   })
 })

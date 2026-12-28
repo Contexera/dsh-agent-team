@@ -21,6 +21,7 @@ import type {
   AgentTeamMainStreamReadResult,
   AgentTeamMainStreamStanding,
   AgentTeamManagerDirectory,
+  AgentTeamMemberImpact,
   AgentTeamMainThreadCard,
   AgentTeamMainTimelineEntry,
   AgentTeamMainUnreadRequired,
@@ -73,7 +74,10 @@ import type {
   AgentTeamMainInboxItem,
   AgentTeamTaskBoard,
   AgentTeamTaskBoardItem,
+  AgentTeamTaskMainRef,
+  AgentTeamTaskSource,
   AgentTeamTaskBoardRequest,
+  AgentTeamTaskResponsibility,
   AgentTeamInitializedOperation,
   AgentTeamJoinProjectRequest,
   AgentTeamJoinProjectResult,
@@ -299,8 +303,10 @@ export const TASK_BOARD_FINISHED_PER_PROJECT = 5
  * membership-derived rule stays in force for the segments that ran under it. Version 10 lets a Task start or a
  * promotion name the accountable a transfer could reach: an Agent owner no longer starts as accountable and transfers
  * in a second write, and a promotion that names one records it instead of the promoter.
+ * Version 11 permits immutable links to Main messages and published subscription events on Task creation.
+ * Version 12 keeps the released Claims' status when the same departure returns responsibility to the Human.
  */
-export const AGENT_TEAM_RULES_VERSION = 10
+export const AGENT_TEAM_RULES_VERSION = 12
 
 /**
  * The bounded, single-line reason a finished run gives its Thread. It is derived
@@ -732,6 +738,7 @@ interface PreparedReadReceipt {
 }
 
 interface PreparedRead extends PreparedReadReceipt {
+  readonly reader: AgentTeamMemberId
   readonly claims: readonly AgentTeamClaim[]
   readonly anchor: AgentTeamMessage
   readonly anchorMentions: readonly AgentTeamMemberId[]
@@ -821,6 +828,8 @@ interface Projection {
   readonly mainSourcesByProject: Map<AgentTeamProjectRef, MainSource[]>
   /** Main Messages and Activities by their ref, for marker validation and reply targets. */
   readonly mainSourceByRef: Map<string, MainSource>
+  /** Immutable source links, indexed once on creation. Only the referenced Tasks supply state. */
+  readonly tasksBySource: Map<string, AgentTeamTaskRef[]>
   readonly mainMarkers: Map<string, AgentTeamMainMarker>
   /** Main stream markers bucketed per recipient Member and Project, kept sorted by sequence. */
   readonly mainMarkersByMember: Map<AgentTeamMemberId, Map<AgentTeamProjectRef, AgentTeamMainMarker[]>>
@@ -974,7 +983,7 @@ function emptyProjection(): Projection {
     anchorByThread: new Map(), taskNumberByTask: new Map(), taskCountByProject: new Map(), attentionThreadsByMember: new Map(),
     threadsByWriter: new Map(),
     directMarkersByMember: new Map(), activityMarkersByMember: new Map(), reminderMarkersByMember: new Map(), observationsByThread: new Map(), rulesVersion: 1, owners: new Map(), mentionedByProject: new Map(),
-    mainSourcesByProject: new Map(), mainSourceByRef: new Map(), mainMarkers: new Map(), mainMarkersByMember: new Map(), mainAttention: new Map(), humanMainWatermarks: new Map(),
+    mainSourcesByProject: new Map(), mainSourceByRef: new Map(), tasksBySource: new Map(), mainMarkers: new Map(), mainMarkersByMember: new Map(), mainAttention: new Map(), humanMainWatermarks: new Map(),
     subscriptions: new Map(), subscriptionsByProject: new Map(), subscriptionBaselines: new Map(), subscriptionEvents: new Map(), acceptedEventsBySequence: new Map(),
     subscriptionScriptHistory: new Map(), subscriptionResumeSequences: new Map(), workerExecutions: new Map(), workerSteerRequests: new Map() }
 }
@@ -3536,10 +3545,13 @@ export class AgentTeamLedger {
       const threadRef = this.ref('thread')
       const taskRef = request.kind === 'task' ? this.ref('task') : undefined
       const accountable = request.kind === 'task' ? this.resolveStartAccountable(project.projectRef, actor, request.accountable, 'starting') : undefined
-      if (request.kind !== 'task' && (request.accountable !== undefined || request.sourceThreadRefs !== undefined)) throw new Error('only a Task accepts accountable and sourceThreadRefs')
+      if (request.kind !== 'task' && (request.accountable !== undefined || request.sourceThreadRefs !== undefined || request.sourceMainRefs !== undefined)) throw new Error('only a Task accepts accountable and sourceThreadRefs or sourceMainRefs')
+      const sourceMainRefs = request.sourceMainRefs
+      if (sourceMainRefs !== undefined) this.validateMainSources(this.state, project.projectRef, sourceMainRefs)
       const sourceThreadRefs = request.kind === 'task' ? this.validateTaskSources(project.projectRef, request.sourceThreadRefs) : []
       const task = taskRef === undefined || accountable === undefined ? undefined
-        : Object.freeze({ taskRef, projectRef: project.projectRef, threadRef, status: 'todo' as const, resolution: 'open' as const, accountable, sourceThreadRefs })
+        : Object.freeze({ taskRef, projectRef: project.projectRef, threadRef, status: 'todo' as const, resolution: 'open' as const, accountable, sourceThreadRefs,
+          ...(sourceMainRefs?.length ? { sourceMainRefs: Object.freeze([...sourceMainRefs]) } : {}) })
       const taskActivity = task === undefined ? undefined : Object.freeze({ activityRef: this.ref('activity'), kind: 'promote' as const,
         taskRef: task.taskRef, threadRef, actor: actor.memberId, sequence })
       const thread: AgentTeamThread = Object.freeze({ threadRef, ...(taskRef === undefined ? {} : { taskRef }), revision: sequence })
@@ -4111,7 +4123,7 @@ export class AgentTeamLedger {
     }
     candidates.sort((left, right) => right.directCount - left.directCount || right.newestSequence - left.newestSequence || left.thread.threadRef.localeCompare(right.thread.threadRef))
     const selected = candidates.slice(0, limit).map(candidate => Object.freeze({ workspaceId: candidate.workspaceId, projectRef: candidate.projectRef,
-      projectName: candidate.projectName, ...(candidate.task === undefined ? {} : { task: candidate.task }),
+      projectName: candidate.projectName, ...(candidate.task === undefined ? {} : { task: candidate.task, responsibility: this.taskResponsibility(candidate.task, authorized.memberId) }),
       ...(candidate.taskNumber === undefined ? {} : { taskNumber: candidate.taskNumber }), thread: candidate.thread,
       unreadCount: candidate.unreadCount, directCount: candidate.directCount, reminders: candidate.reminders,
       previewText: boundedOpeningLine(this.threadAnchor(candidate.thread.threadRef).body, GIST_SOURCE_MAX_CHARACTERS),
@@ -4139,6 +4151,29 @@ export class AgentTeamLedger {
     return this.taskBoardFor(actor, workspaces, request)
   }
 
+  private threadTaskContext(task: AgentTeamTask | undefined, reader: AgentTeamMemberId) {
+    return task === undefined ? {} : { task, sources: this.taskSources(task), responsibility: this.taskResponsibility(task, reader) }
+  }
+
+  private reviewRecipient(task: AgentTeamTask): AgentTeamInboxActor | undefined {
+    return task.status === 'in_review' ? this.memberActor(this.verifierOfFrom(this.state, task)) : undefined
+  }
+
+  private taskResponsibility(task: AgentTeamTask, memberId: AgentTeamMemberId,
+    executor = this.hasActiveClaim(memberId, task.taskRef)): AgentTeamTaskResponsibility {
+    const human = memberId === AGENT_TEAM_HUMAN_MEMBER_ID
+    const recipient = this.reviewRecipient(task)
+    const nextAction = recipient?.memberId === memberId ? 'accept'
+      : task.status === 'todo' && task.accountable === memberId ? 'organize'
+      : task.status === 'in_progress' && executor ? 'execute' : undefined
+    return Object.freeze({
+      ...(nextAction === undefined ? {} : { nextAction }),
+      ...(recipient === undefined ? {} : { reviewRecipient: recipient }),
+      canAccept: human ? task.resolution === 'open' : recipient !== undefined
+        && this.state.members.get(memberId)?.state === 'enabled' && this.canVerifyTaskFrom(this.state, task, memberId),
+    })
+  }
+
   private taskBoardFor(authorized: AgentTeamHumanActor | AgentTeamMemberActor, workspaceIds: readonly WorkspaceId[],
     request: Omit<AgentTeamTaskBoardRequest, 'workspaceId'>): AgentTeamTaskBoard {
     const memberId = authorized.memberId
@@ -4159,8 +4194,9 @@ export class AgentTeamLedger {
       readonly accountable: boolean
     }
     const finishedByProject = new Map<AgentTeamProjectRef, FinishedCandidate[]>()
-    const buildItem = (task: AgentTeamTask, project: AgentTeamProject, newest: AgentTeamThreadFact, executor: boolean, accountable: boolean): AgentTeamTaskBoardItem =>
-      Object.freeze({ workspaceId: project.workspaceId, projectRef: project.projectRef, projectName: project.name,
+    const buildItem = (task: AgentTeamTask, project: AgentTeamProject, newest: AgentTeamThreadFact, executor: boolean, accountable: boolean): AgentTeamTaskBoardItem => {
+      const responsibility = this.taskResponsibility(task, memberId, executor)
+      return Object.freeze({ workspaceId: project.workspaceId, projectRef: project.projectRef, projectName: project.name,
         task, taskNumber: this.state.taskNumberByTask.get(task.taskRef) ?? 0, threadRef: task.threadRef,
         subject: boundedOpeningLine(this.threadAnchor(task.threadRef).body, GIST_SOURCE_MAX_CHARACTERS),
         liveClaimOwners: this.liveClaimOwners(task), accountableOwner: {
@@ -4169,15 +4205,18 @@ export class AgentTeamLedger {
         },
         lastActivitySequence: newest.sequence, lastActivityAt: newest.occurredAt,
         relation: accountable ? 'accountable' : executor ? 'executor' : authorized.kind === 'human' || this.isProjectOwnerFrom(this.state, task.projectRef, memberId) ? 'project-owner' : 'none',
-        needsAcceptance: task.status === 'in_review' && (authorized.kind === 'human' || this.canVerifyTaskFrom(this.state, task, memberId)) })
+        ...responsibility, needsAcceptance: responsibility.nextAction === 'accept' })
+    }
     for (const task of this.state.tasks.values()) {
+      if (request.pending === true && task.resolution !== 'open') continue
       if (request.projectRef !== undefined && task.projectRef !== request.projectRef) continue
       const project = this.visibleProject(this.state.projects.get(task.projectRef))
       if (project === undefined || !workspaceIds.includes(project.workspaceId)) continue
       if (authorized.kind === 'member' && !this.canReadProjectFrom(this.state, task.projectRef, memberId)) continue
       const executor = this.hasActiveClaim(memberId, task.taskRef)
       const accountable = task.accountable === memberId
-      if (request.mine === true && !executor && !accountable) continue
+      // A Member's pending work is always on an owned or claimed Task. Human may also be the fallback verifier.
+      if ((request.mine === true || (request.pending === true && authorized.kind === 'member')) && !executor && !accountable) continue
       const newest = (this.state.factsByThread.get(task.threadRef) ?? []).at(-1)
       if (newest === undefined) continue
       if (task.status === 'done' || task.status === 'closed') {
@@ -4185,7 +4224,8 @@ export class AgentTeamLedger {
         finished.push({ task, project, newest, executor, accountable })
         finishedByProject.set(task.projectRef, finished)
       } else {
-        open.push(buildItem(task, project, newest, executor, accountable))
+        const item = buildItem(task, project, newest, executor, accountable)
+        if (request.pending !== true || item.nextAction !== undefined) open.push(item)
       }
     }
     const newestFirst = (left: AgentTeamTaskBoardItem, right: AgentTeamTaskBoardItem) => right.lastActivitySequence - left.lastActivitySequence
@@ -4293,7 +4333,7 @@ export class AgentTeamLedger {
       const task = thread.taskRef === undefined ? undefined : this.state.tasks.get(thread.taskRef)
       const taskNumber = task === undefined ? undefined : taskNumbers.get(task.taskRef)
       return Object.freeze({ workspaceId, projectRef, projectName,
-        ...(task === undefined ? {} : { task }), ...(taskNumber === undefined ? {} : { taskNumber }), thread,
+        ...(task === undefined ? {} : { task, responsibility: this.taskResponsibility(task, memberId) }), ...(taskNumber === undefined ? {} : { taskNumber }), thread,
         unreadCount: 0, directCount: 0,
         previewText: boundedOpeningLine(this.threadAnchor(thread.threadRef).body, GIST_SOURCE_MAX_CHARACTERS),
         newestSequence: newest.sequence, newestOccurredAt: newest.occurredAt,
@@ -4477,9 +4517,10 @@ export class AgentTeamLedger {
     const start = Math.max(0, end - limit)
     const facts = threadFacts.slice(start, end)
     const anchor = this.threadAnchor(thread.threadRef)
-    return Object.freeze({ ...(task === undefined ? {} : { task }), thread, anchor, anchorMentions: this.state.mentionsByMessage.get(anchor.messageRef) ?? [],
+    return Object.freeze({ ...this.threadTaskContext(task, authorized.memberId), thread, anchor,
+      anchorMentions: this.state.mentionsByMessage.get(anchor.messageRef) ?? [],
       claims: task === undefined ? Object.freeze([]) : this.claimsForTask(task.taskRef), facts: Object.freeze(facts),
-      ...(task === undefined ? { taskCards: this.derivedTaskCards(thread.threadRef) } : {}),
+      taskCards: this.derivedTaskCards(thread.threadRef),
       cursor: facts.length === 0 ? before : facts[0]!.sequence, hasMore: start > 0 })
   }
 
@@ -4487,10 +4528,10 @@ export class AgentTeamLedger {
    * The Tasks this discussion spawned, as the cards the Thread renders at their creation points. Each card is the Main
    * stream's own `mainThreadCard` projection of the Task's Thread, so the two faces cannot drift apart.
    */
-  private derivedTaskCards(threadRef: AgentTeamThreadRef): readonly AgentTeamThreadTaskCard[] {
+  private derivedTaskCards(sourceRef: string): readonly AgentTeamThreadTaskCard[] {
     const cards: AgentTeamThreadTaskCard[] = []
-    for (const task of this.state.tasks.values()) {
-      if (!task.sourceThreadRefs.includes(threadRef)) continue
+    for (const taskRef of this.state.tasksBySource.get(sourceRef) ?? []) {
+      const task = this.state.tasks.get(taskRef)!
       const anchor = this.state.anchorByThread.get(task.threadRef)
       if (anchor === undefined) continue
       const card = this.mainThreadCard(task.threadRef)
@@ -5006,6 +5047,43 @@ export class AgentTeamLedger {
     return Object.freeze({ ...subscription, notify: Object.freeze([subscription.createdBy]) })
   }
 
+  /** Live delivery and immediate response differ. Suspension holds markers, withdrawal ends delivery. */
+  memberImpact(memberId: AgentTeamMemberId): AgentTeamMemberImpact {
+    const member = this.requireMember(memberId)
+    const suspended = member.state === 'suspended'
+    const projects: AgentTeamMemberImpact['projects'][number][] = []
+    const returns = new Map<AgentTeamProjectRef, number[]>()
+    for (const task of this.openResponsibilities(this.state, memberId)) {
+      const numbers = returns.get(task.projectRef) ?? []
+      numbers.push(this.state.taskNumberByTask.get(task.taskRef)!)
+      returns.set(task.projectRef, numbers)
+    }
+    const enabled = (id: AgentTeamMemberId) => this.state.members.get(id)?.state === 'enabled'
+    // If the subject is already suspended, count only the last remaining grant or address.
+    const dependsOn = (others: readonly AgentTeamMemberId[]) => suspended ? others.length === 0 : !others.some(enabled)
+    for (const project of this.state.projects.values()) {
+      const { projectRef, workspaceId } = project
+      if (this.visibleProject(project) === undefined || !this.notifyRecipientIsLive(projectRef, memberId)) continue
+      const owners = this.projectOwnerIds(projectRef)
+      const lastOwner = owners.includes(memberId) && dependsOn(owners.filter(id => id !== memberId))
+      const subscriptions: AgentTeamMemberImpact['projects'][number]['subscriptions'][number][] = []
+      for (const subscription of this.subscriptionsOfProject(projectRef)) {
+        if (subscription.state !== 'active' || !subscription.notify.includes(memberId)) continue
+        const others = subscription.notify.filter(id => id !== memberId && id !== AGENT_TEAM_HUMAN_MEMBER_ID
+          && this.notifyRecipientIsLive(projectRef, id))
+        if (!dependsOn(others)) continue
+        subscriptions.push(Object.freeze({ name: subscription.name, subscriptionRef: subscription.subscriptionRef,
+          remaining: subscription.notify.includes(AGENT_TEAM_HUMAN_MEMBER_ID) ? 'human' : others.length ? 'suspended' : 'none' }))
+      }
+      const returningTaskNumbers = returns.get(projectRef) ?? []
+      if (lastOwner || subscriptions.length || returningTaskNumbers.length) projects.push(Object.freeze({
+        projectRef, workspaceId, projectName: project.name, lastOwner,
+        returningTaskNumbers: Object.freeze(returningTaskNumbers), subscriptions: Object.freeze(subscriptions),
+      }))
+    }
+    return Object.freeze({ suspended, projects: Object.freeze(projects) })
+  }
+
   /** Active Projects the Agent Member owns, in creation order, each with what it answers for there. */
   ownedProjects(memberId: AgentTeamMemberId): readonly AgentTeamOwnedProject[] {
     return Object.freeze([...this.state.projects.values()].flatMap(project => {
@@ -5151,6 +5229,40 @@ export class AgentTeamLedger {
 
   /** Scopes invalidated by a commit: undefined wakes every waiter; [] wakes none. */
   changeScopesOf(operation: AgentTeamOperation): readonly AgentTeamChangeScope[] | undefined {
+    const direct = this.directChangeScopes(operation)
+    if (!direct?.length) return direct
+    const scopes = operation.kind === 'team/member-suspended' || operation.kind === 'team/member-resumed'
+      ? this.withReviewScopes(direct, operation.data.member.memberId) : direct
+    if (!this.state.tasksBySource.size || operation.kind === 'team/thread-attention-changed') return scopes
+    // Refresh a linked card in an already open discussion without writing a fact to that discussion.
+    const linked = new Set<AgentTeamThreadRef>()
+    for (const scope of scopes) {
+      if (scope.kind !== 'thread') continue
+      const taskRef = this.state.threads.get(scope.threadRef)?.taskRef
+      if (taskRef) for (const ref of this.state.tasks.get(taskRef)?.sourceThreadRefs ?? []) linked.add(ref)
+      if (operation.kind === 'team/thread-promoted') {
+        for (const child of this.state.tasksBySource.get(scope.threadRef) ?? []) linked.add(this.state.tasks.get(child)!.threadRef)
+      }
+    }
+    if (!linked.size) return scopes
+    for (const scope of scopes) if (scope.kind === 'thread') linked.delete(scope.threadRef)
+    return [...scopes, ...Array.from(linked, threadRef => ({ kind: 'thread' as const, threadRef }))]
+  }
+
+  /** Availability can change the default reviewer without writing a Task fact. */
+  private withReviewScopes(direct: readonly AgentTeamChangeScope[], memberId: AgentTeamMemberId): readonly AgentTeamChangeScope[] {
+    const scopes = [...direct]
+    const projects = new Set<AgentTeamProjectRef>()
+    for (const task of this.state.tasks.values()) {
+      if (task.status !== 'in_review' || task.accountable !== memberId || !this.canVerifyTaskFrom(this.state, task, memberId)) continue
+      projects.add(task.projectRef)
+      scopes.push({ kind: 'thread', threadRef: task.threadRef })
+    }
+    for (const projectRef of projects) scopes.push({ kind: 'project', projectRef })
+    return scopes
+  }
+
+  private directChangeScopes(operation: AgentTeamOperation): readonly AgentTeamChangeScope[] | undefined {
     switch (operation.kind) {
       case 'team/initialized':
         return undefined
@@ -5249,7 +5361,7 @@ export class AgentTeamLedger {
             { kind: 'project', projectRef: operation.data.projectRef },
           ],
           operation.data.tasks,
-          operation.data.activities,
+          [...operation.data.activities, ...(operation.data.transfers ?? [])],
         )
       case 'team/project-archived': {
         const scopes: AgentTeamChangeScope[] = [
@@ -5312,7 +5424,7 @@ export class AgentTeamLedger {
         return this.withReleasedActivityScopes(
           this.memberWorkspaceScopes(operation.data.member.memberId),
           operation.data.tasks,
-          operation.data.activities,
+          [...operation.data.activities, ...(operation.data.transfers ?? [])],
         )
       case 'team/member-workspace-joined':
         return [{ kind: 'workspace', workspaceId: operation.data.workspaceId }]
@@ -5320,7 +5432,7 @@ export class AgentTeamLedger {
         return this.withReleasedActivityScopes(
           [{ kind: 'workspace', workspaceId: operation.data.workspaceId }],
           operation.data.tasks,
-          operation.data.activities,
+          [...operation.data.activities, ...(operation.data.transfers ?? [])],
         )
       default:
         return assertUnhandledKind(operation)
@@ -6148,6 +6260,7 @@ export class AgentTeamLedger {
         || activity.kind !== 'promote' || activity.sequence !== operation.sequence || activity.actor !== actorMemberId()
         || activity.taskRef !== task.taskRef || activity.threadRef !== thread.threadRef) throw new Error('invalid Thread promotion')
       if (promoter !== undefined && !this.isProjectOwnerFrom(projection, projectRef, actorMemberId())) throw new Error('invalid Thread promotion: not a Project owner')
+      if (task.sourceMainRefs !== undefined) throw new Error('invalid Main sources on promotion')
       const expectedAccountable = promoter?.memberId ?? AGENT_TEAM_HUMAN_MEMBER_ID
       if (projection.rulesVersion >= 10 && (!this.startAccountableIsValidFrom(projection, projectRef, task.accountable) || task.sourceThreadRefs.length !== 0)) throw new Error('invalid Task accountability on promotion')
       if (projection.rulesVersion >= 2 && projection.rulesVersion < 10 && (task.accountable !== expectedAccountable || task.sourceThreadRefs.length !== 0)) throw new Error('invalid Task accountability on promotion')
@@ -6176,6 +6289,7 @@ export class AgentTeamLedger {
         throw new Error('invalid Thread start')
       }
       if (actor !== undefined && !this.isProjectOwnerFrom(projection, projectRef, actorMemberId())) throw new Error('invalid Thread start: not a Project owner')
+      if (task?.sourceMainRefs !== undefined) this.validateMainSources(projection, projectRef, task.sourceMainRefs)
       if (task !== undefined && (task.sourceThreadRefs.some(threadRef => {
         const source = projection.threads.get(threadRef)
         return source === undefined || source.taskRef !== undefined || this.projectRefForThreadFrom(projection, threadRef) !== projectRef
@@ -6934,7 +7048,7 @@ export class AgentTeamLedger {
       return
     }
     const returned = this.accountabilityReturnsForCleanup(projection, memberId, sequence, projectRefs)
-    const { tasks: mergedTasks, threads: mergedThreads } = this.mergeResponsibilityReturn(expectedTasks, expectedThreads, returned)
+    const { tasks: mergedTasks, threads: mergedThreads } = this.mergeResponsibilityReturn(expectedTasks, expectedThreads, returned, projection.rulesVersion)
     if (!isDeepStrictEqual(data.tasks, mergedTasks) || !isDeepStrictEqual(data.threads, mergedThreads)) throw new Error('invalid released Claim Task or Thread projection')
     this.validateAccountabilityReturns(data, returned, projection, refs)
     const expectedInbox = this.inboxDelta([], expectedAttention, [], expectedMarkers,
@@ -7293,18 +7407,19 @@ export class AgentTeamLedger {
    * believe that something it watches changed.
    */
   private applyAndAdvanceProjectionVersion(operation: AgentTeamOperation): void {
-    this.applyTo(this.state, operation)
-    const scopes = this.changeScopesOf(operation)
-    if (scopes === undefined || scopes.length !== 0) this.projectionVersion = operation.sequence
+    const repaired = this.applyTo(this.state, operation)
+    // Linked views only extend non-empty scopes. Replay needs the version, not the subscriber list.
+    const scopes = this.directChangeScopes(operation)
+    if (repaired || scopes === undefined || scopes.length !== 0) this.projectionVersion = operation.sequence
   }
 
-  private applyTo(target: Projection, operation: AgentTeamOperation): void {
+  private applyTo(target: Projection, operation: AgentTeamOperation): boolean {
     target.ordered.push(operation)
     target.occurredAtBySequence.set(operation.sequence, operation.occurredAt)
     target.byRequest.set(operation.requestId, operation)
     target.byOperation.set(operation.operationId, operation)
-    if (operation.kind === 'team/initialized') return
-    if (isAuditOnlyOperation(operation)) return
+    if (operation.kind === 'team/initialized') return false
+    if (isAuditOnlyOperation(operation)) return false
     switch (operation.kind) {
       case 'team/project-created':
       case 'team/project-owner-added':
@@ -7314,7 +7429,8 @@ export class AgentTeamLedger {
       case 'team/project-member-added':
       case 'team/project-member-removed':
       case 'team/project-archived':
-        return this.applyProjectOperation(target, operation)
+        this.applyProjectOperation(target, operation)
+        return false
       case 'team/member-added':
       case 'team/member-suspended':
       case 'team/member-resumed':
@@ -7326,7 +7442,8 @@ export class AgentTeamLedger {
       case 'team/member-workspace-left':
       case 'team/member-removed':
       case 'team/member-archived':
-        return this.applyMemberOperation(target, operation)
+        this.applyMemberOperation(target, operation)
+        return false
       case 'team/rules-version-adopted':
         return this.applyRulesVersionOperation(target, operation)
       case 'team/thread-promoted':
@@ -7335,24 +7452,29 @@ export class AgentTeamLedger {
       case 'team/thread-started':
       case 'team/thread-attention-changed':
       case 'team/thread-read':
-        return this.applyThreadOperation(target, operation)
+        this.applyThreadOperation(target, operation)
+        return false
       case 'team/main-message-posted':
       case 'team/main-stream-read':
       case 'team/main-attention-changed':
-        return this.applyMainOperation(target, operation)
+        this.applyMainOperation(target, operation)
+        return false
       case 'team/claim-created':
       case 'team/claim-done':
       case 'team/claim-released':
-        return this.applyClaimOperation(target, operation)
+        this.applyClaimOperation(target, operation)
+        return false
       case 'team/task-changed':
       case 'team/task-accountable-changed':
-        return this.applyTaskOperation(target, operation)
+        this.applyTaskOperation(target, operation)
+        return false
       case 'team/reminder-raised':
       case 'team/member-reminder-created':
       case 'team/member-reminder-cancelled':
       case 'team/member-reminder-raised':
       case 'team/member-reminder-consumed':
-        return this.applyReminderOperation(target, operation)
+        this.applyReminderOperation(target, operation)
+        return false
       case 'team/subscription-created':
       case 'team/subscription-updated':
       case 'team/subscription-paused':
@@ -7362,12 +7484,14 @@ export class AgentTeamLedger {
       case 'team/subscription-baseline':
       case 'team/subscription-events-accepted':
       case 'team/subscription-event-published':
-        return this.applySubscriptionOperation(target, operation)
+        this.applySubscriptionOperation(target, operation)
+        return false
       case 'team/worker-started':
       case 'team/worker-steer-admitted':
       case 'team/worker-steer-recorded':
       case 'team/worker-settled':
-        return this.applyWorkerOperation(target, operation)
+        this.applyWorkerOperation(target, operation)
+        return false
       default:
         assertUnhandledKind(operation)
     }
@@ -7538,11 +7662,22 @@ export class AgentTeamLedger {
   private applyRulesVersionOperation(
     target: Projection,
     operation: Extract<AgentTeamOperation, { kind: 'team/rules-version-adopted' }>,
-  ): void {
-    if (operation.kind === 'team/rules-version-adopted') {
-      target.rulesVersion = operation.data.version
-      return
+  ): boolean {
+    const previous = target.rulesVersion
+    target.rulesVersion = operation.data.version
+    if (previous >= 12 || target.rulesVersion < 12) return false
+    // A later transfer may have carried the stale status forward. Replay those records exactly,
+    // then reconcile once at the boundary, using the adoption as the new reminder baseline.
+    let repaired = false
+    for (const task of target.tasks.values()) {
+      if (task.status !== 'in_progress' || task.resolution !== 'open') continue
+      const status = this.deriveTaskStatus(task.taskRef, target.claimsByTask.get(task.taskRef) ?? [])
+      if (status !== task.status) {
+        this.recordTaskSnapshot(target, task.taskRef, Object.freeze({ ...task, status }), operation.sequence)
+        repaired = true
+      }
     }
+    return repaired
   }
 
   private applyThreadOperation(
@@ -7593,6 +7728,11 @@ export class AgentTeamLedger {
       if (task !== undefined) {
         this.recordTaskSnapshot(target, task.taskRef, task, operation.sequence)
         this.recordTaskNumber(target, task)
+        for (const ref of [...task.sourceThreadRefs, ...(task.sourceMainRefs ?? [])]) {
+          const links = target.tasksBySource.get(ref) ?? []
+          links.push(task.taskRef)
+          target.tasksBySource.set(ref, links)
+        }
       }
       target.threads.set(thread.threadRef, thread)
       target.projectRefByThread.set(anchor.threadRef, anchor.projectRef)
@@ -8241,7 +8381,7 @@ export class AgentTeamLedger {
     // the same number.
     const earlierFactCount = this.threadFactsFrom(projection, thread.threadRef)
       .filter(fact => fact.sequence < receipt.readThroughSequence).length
-    return Object.freeze({ ...receipt, claims: task === undefined ? Object.freeze([]) : this.claimsForTaskFrom(projection, task.taskRef), anchor,
+    return Object.freeze({ ...receipt, reader: memberId, claims: task === undefined ? Object.freeze([]) : this.claimsForTaskFrom(projection, task.taskRef), anchor,
       anchorMentions: projection.mentionsByMessage.get(anchor.messageRef) ?? [],
       facts: Object.freeze(combined), remainingUnreadCount, earlierFactCount })
   }
@@ -8958,12 +9098,24 @@ export class AgentTeamLedger {
     tasks: readonly AgentTeamTask[],
     threads: readonly AgentTeamThread[],
     returned: { readonly tasks: readonly AgentTeamTask[]; readonly threads: readonly AgentTeamThread[] },
+    rulesVersion: number,
   ): { readonly tasks: readonly AgentTeamTask[]; readonly threads: readonly AgentTeamThread[] } {
     const taskMap = new Map(tasks.map(task => [task.taskRef, task]))
-    for (const task of returned.tasks) taskMap.set(task.taskRef, task)
+    for (const task of returned.tasks) {
+      // Older records copied the pre-release Task over the status computed from the remaining Claims.
+      const released = taskMap.get(task.taskRef)
+      taskMap.set(task.taskRef, rulesVersion >= 12 && released !== undefined
+        ? Object.freeze({ ...released, accountable: task.accountable }) : task)
+    }
     const threadMap = new Map(threads.map(thread => [thread.threadRef, thread]))
     for (const thread of returned.threads) threadMap.set(thread.threadRef, thread)
     return { tasks: [...taskMap.values()], threads: [...threadMap.values()] }
+  }
+
+  private *openResponsibilities(projection: Projection, memberId: AgentTeamMemberId): Iterable<AgentTeamTask> {
+    for (const task of projection.tasks.values()) {
+      if (task.accountable === memberId && task.resolution === 'open') yield task
+    }
   }
 
   /**
@@ -8982,8 +9134,8 @@ export class AgentTeamLedger {
     const tasks: AgentTeamTask[] = []
     const threads: AgentTeamThread[] = []
     const markers: AgentTeamActivityMarker[] = []
-    for (const task of projection.tasks.values()) {
-      if (task.accountable !== memberId || task.resolution !== 'open' || (projectRefs !== undefined && !projectRefs.has(task.projectRef))) continue
+    for (const task of this.openResponsibilities(projection, memberId)) {
+      if (projectRefs !== undefined && !projectRefs.has(task.projectRef)) continue
       if (keepWhenStillMember && this.takesPartInProjectFrom(projection, task.projectRef, memberId, true)) continue
       const activity: AgentTeamTaskActivity = Object.freeze({ activityRef: this.ref('activity'), kind: 'transfer', taskRef: task.taskRef,
         threadRef: task.threadRef, actor: AGENT_TEAM_HUMAN_MEMBER_ID, from: memberId, to: AGENT_TEAM_HUMAN_MEMBER_ID, sequence })
@@ -9176,9 +9328,43 @@ export class AgentTeamLedger {
     return Object.freeze(sources.map(source => this.mainEntry(source, flags.has(source.sequence), flags.get(source.sequence) === true)))
   }
 
+  private taskMainSource(projection: Projection, projectRef: AgentTeamProjectRef, ref: AgentTeamTaskMainRef) {
+    const source = projection.mainSourceByRef.get(ref)
+    if (source?.kind === 'message' && source.message.projectRef === projectRef) return source
+    if (source?.kind === 'subscription-event' && source.published.projectRef === projectRef) return source
+    throw new Error(`source '${ref}' must be a Main message or published event in the Task's Project`)
+  }
+
+  private validateMainSources(projection: Projection, projectRef: AgentTeamProjectRef, refs: readonly AgentTeamTaskMainRef[]): void {
+    if (!Array.isArray(refs) || new Set(refs).size !== refs.length) throw new Error('sourceMainRefs must be a list of distinct Main refs')
+    if (refs.length && projection.rulesVersion < 11) throw new Error('Main sources require rules version 11')
+    for (const ref of refs) this.taskMainSource(projection, projectRef, ref)
+  }
+
+  private taskSources(task: AgentTeamTask): readonly AgentTeamTaskSource[] {
+    const sources: AgentTeamTaskSource[] = []
+    for (const ref of task.sourceThreadRefs) {
+      const anchor = this.threadAnchor(ref)
+      const taskRef = this.state.threads.get(ref)?.taskRef
+      sources.push({ kind: 'thread', ref, sequence: anchor.sequence, preview: boundedOpeningLine(anchor.body, GIST_SOURCE_MAX_CHARACTERS),
+        ...(taskRef === undefined ? {} : { taskRef }) })
+    }
+    for (const ref of task.sourceMainRefs ?? []) {
+      const source = this.taskMainSource(this.state, task.projectRef, ref)
+      const body = source.kind === 'message' ? source.message.body : source.published.event.title
+      sources.push({ kind: source.kind, ref, sequence: source.sequence, preview: boundedOpeningLine(body, GIST_SOURCE_MAX_CHARACTERS) })
+    }
+    return Object.freeze(sources)
+  }
+
+  private mainSourceCards(ref: AgentTeamTaskMainRef) {
+    return this.state.tasksBySource.has(ref) ? { taskCards: this.derivedTaskCards(ref) } : {}
+  }
+
   private mainEntry(source: MainSource, unread: boolean, direct: boolean): AgentTeamMainTimelineEntry {
     if (source.kind === 'subscription-event') {
-      return Object.freeze({ kind: 'subscription-event', sequence: source.sequence, occurredAt: source.published.occurredAt, unread, direct, event: source.published })
+      return Object.freeze({ kind: 'subscription-event', sequence: source.sequence, occurredAt: source.published.occurredAt, unread, direct, event: source.published,
+        ...this.mainSourceCards(source.published.eventRef) })
     }
     if (source.kind === 'activity') {
       return Object.freeze({ kind: 'activity', sequence: source.sequence, occurredAt: source.activity.occurredAt, unread, direct, activity: source.activity })
@@ -9193,6 +9379,7 @@ export class AgentTeamLedger {
       ? Object.freeze({ sender: this.printableSender(parent.message.sender), excerpt: boundedOpeningLine(parent.message.body, GIST_SOURCE_MAX_CHARACTERS) })
       : undefined
     return Object.freeze({ kind: 'message', sequence: source.sequence, occurredAt: source.message.occurredAt, unread, direct,
+      ...this.mainSourceCards(source.message.messageRef),
       message: source.message, mentions: this.state.mentionsByMessage.get(source.message.messageRef) ?? [],
       ...(replyTo === undefined ? {} : { replyTo }) })
   }
@@ -9211,11 +9398,13 @@ export class AgentTeamLedger {
     }
     const newest = facts.at(-1)!
     const task = thread.taskRef === undefined ? undefined : this.state.tasks.get(thread.taskRef)
+    const reviewRecipient = task && this.reviewRecipient(task)
     return Object.freeze({
       threadRef, anchor: Object.freeze({ messageRef: anchor.messageRef, sender: anchor.sender,
         preview: boundedOpeningLine(anchor.body, GIST_SOURCE_MAX_CHARACTERS), sequence: anchor.sequence, occurredAt: anchor.occurredAt }),
       ...(task === undefined ? {} : { task: Object.freeze({ taskRef: task.taskRef, taskNumber: this.state.taskNumberByTask.get(task.taskRef) ?? 0,
-        status: task.status, resolution: task.resolution, accountable: task.accountable, liveClaimOwners: this.liveClaimOwners(task) }) }),
+        status: task.status, resolution: task.resolution, accountable: task.accountable, liveClaimOwners: this.liveClaimOwners(task),
+        ...(reviewRecipient === undefined ? {} : { reviewRecipient }) }) }),
       replyCount, participants: Object.freeze(writers.map(memberId => this.memberActor(memberId))),
       newestSequence: newest.sequence, newestOccurredAt: newest.occurredAt, newestActor: this.inboxActorFor(newest),
     })
@@ -9282,6 +9471,7 @@ export class AgentTeamLedger {
       || operation.data.workspaceId !== request.workspaceId || operation.data.projectRef !== request.projectRef
       || operation.data.kind !== request.kind || operation.data.anchor.body !== request.body.trim()
       || (operation.data.task?.accountable ?? undefined) !== (request.kind === 'task' ? request.accountable ?? (request.actor.kind === 'member' ? request.actor.memberId : AGENT_TEAM_HUMAN_MEMBER_ID) : undefined)
+      || !this.sameList(operation.data.task?.sourceMainRefs ?? [], request.sourceMainRefs ?? [])
       || !this.sameList(operation.data.task?.sourceThreadRefs ?? [], request.kind === 'task' ? request.sourceThreadRefs ?? [] : [])
       || !this.sameList(operation.data.mentions, recipients)
       || !this.sameList(operation.data.anchor.attachments?.map(attachment => attachment.attachmentId) ?? [],
@@ -9378,6 +9568,7 @@ export class AgentTeamLedger {
       this.tasksForClaims(input.claims, input.projected),
       this.threadsForActivities(input.activities),
       returned,
+      this.state.rulesVersion,
     )
     // The responsibility return carries its own activity markers, so they are
     // the only ones added here; every other bucket is the entry's own cleanup.
@@ -10300,11 +10491,12 @@ export class AgentTeamLedger {
   private sameTask(left: AgentTeamTask, right: AgentTeamTask): boolean {
     return this.sameTaskIdentity(left, right) && left.status === right.status && left.resolution === right.resolution
       && (left.accountable ?? AGENT_TEAM_HUMAN_MEMBER_ID) === (right.accountable ?? AGENT_TEAM_HUMAN_MEMBER_ID)
-      && this.sameList(left.sourceThreadRefs ?? [], right.sourceThreadRefs ?? [])
   }
 
   private sameTaskIdentity(left: AgentTeamTask, right: AgentTeamTask): boolean {
     return left.taskRef === right.taskRef && left.projectRef === right.projectRef && left.threadRef === right.threadRef
+      && this.sameList(left.sourceThreadRefs ?? [], right.sourceThreadRefs ?? [])
+      && this.sameList(left.sourceMainRefs ?? [], right.sourceMainRefs ?? [])
   }
 
   private sameClaim(left: AgentTeamClaim, right: AgentTeamClaim): boolean {
@@ -10459,7 +10651,7 @@ export class AgentTeamLedger {
    * Attention, facts, watermark and unread count a committed one would.
    */
   private readPicture(prepared: PreparedRead): Omit<AgentTeamThreadReadResult, 'receipt'> {
-    return Object.freeze({ ...(prepared.task === undefined ? {} : { task: prepared.task }), thread: prepared.thread,
+    return Object.freeze({ ...this.threadTaskContext(prepared.task, prepared.reader), thread: prepared.thread,
       claims: prepared.claims, anchor: prepared.anchor, anchorMentions: prepared.anchorMentions, facts: prepared.facts,
       readThroughSequence: prepared.readThroughSequence, remainingUnreadCount: prepared.remainingUnreadCount,
       earlierFactCount: prepared.earlierFactCount,

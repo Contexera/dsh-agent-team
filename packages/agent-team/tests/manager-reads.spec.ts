@@ -73,6 +73,10 @@ describe('Team manager read-only Team surface', () => {
     if (done.kind !== 'committed') throw new Error(`expected a committed done, received '${done.kind}'`)
 
     const overview = ctx.agentTeam.managerOverviewForAgent(manager, {})
+    const memberRef = member.status.member.memberId
+    const detail = ctx.agentTeam.managerOverviewForAgent(manager, { memberRef }).member!
+    expect(detail.impact).toMatchObject({ projects: [{ workspaceId, projectRef, lastOwner: true }] })
+    expect(ctx.agentTeam.memberImpact({ memberId: memberRef })).toEqual(detail.impact)
     expect(overview.workspaces).toHaveLength(1)
     expect(overview.workspaces[0]).toMatchObject({ workspaceId, projectCount: 1, memberCount: 1 })
     expect(overview.projects).toHaveLength(1)

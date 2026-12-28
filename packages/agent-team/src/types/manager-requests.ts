@@ -14,7 +14,7 @@ import type {
   AgentTeamProjectRef,
   AgentTeamRequestId,
 } from "./entities.ts"
-import type { AgentTeamMemberEffect } from "./membership-requests.ts"
+import type { AgentTeamMemberEffect, AgentTeamMemberImpact } from "./membership-requests.ts"
 import type { AgentTeamOperationReceipt } from "./operation-receipt.ts"
 
 /** Classify listed Sessions from the Host's durable manager lineage and Member ledger before blank reuse. */
@@ -28,12 +28,17 @@ export interface AgentTeamSessionOwnership {
   readonly kind: 'member' | 'manager'
 }
 
-/** Open or resolve the Host-managed Team manager Session. The request carries no caller-selected identity. */
-export interface AgentTeamManagerSessionRequest {}
+/** Open or resolve the Host-managed Team manager Session for one Workspace (default Workspace when omitted). */
+export interface AgentTeamManagerSessionRequest {
+  /** Target Workspace whose manager Session to open; omitted resolves the Host's default Workspace. */
+  readonly workspaceId?: WorkspaceId
+}
 
-/** Replace the manager Session the caller currently sees, only if it is still current. */
+/** Replace the manager Session the caller currently sees, only if it is still current for that Workspace. */
 export interface AgentTeamNewManagerSessionRequest {
   readonly expectedSessionId: SessionId
+  /** Target Workspace whose manager Session to replace; omitted resolves from expectedSessionId or the Host's default Workspace. */
+  readonly workspaceId?: WorkspaceId
 }
 
 /**
@@ -130,6 +135,8 @@ export interface AgentTeamManagerMemberEntry {
   readonly memberRef: AgentTeamMemberId
   readonly handle: string
   readonly description: string
+  /** Immutable creation Workspace that anchors this Member's Session lineage and cannot be left. */
+  readonly creationWorkspaceId: WorkspaceId
   /** Every Workspace this Member participates in; the same handle in two Workspaces is two Members. */
   readonly workspaceIds: readonly WorkspaceId[]
   readonly availability: AgentTeamAgentMemberStatus['availability']
@@ -137,6 +144,8 @@ export interface AgentTeamManagerMemberEntry {
   readonly diagnostic?: AgentTeamMemberDiagnostic
   /** The route this Member is configured to run — the stored selection, which a failed live apply can leave ahead of the running one; absent means it inherits the deployment default at every activation. */
   readonly model?: AgentTeamModelSelection | undefined
+  /** Configured durable capability intent, when an allow-list narrows the standard surface. */
+  readonly capabilities?: AgentTeamMemberCapabilities | undefined
   readonly capabilityState: AgentTeamAgentMemberStatus['capabilityState']
   readonly capabilityWarnings?: readonly AgentTeamCapabilityWarning[] | undefined
   /** Projects this Member owns, with what it answers for there; empty is a fact, not a fault. */
@@ -145,10 +154,13 @@ export interface AgentTeamManagerMemberEntry {
 
 /** One Member read by ref: the detail a later write needs, and nothing beyond it. */
 export interface AgentTeamManagerMemberDetail {
+  readonly impact: AgentTeamMemberImpact
   readonly memberRef: AgentTeamMemberId
   readonly handle: string
   /** The Member's global standing, as the manager wrote it: the one fact that makes a single-Member read complete. */
   readonly description: string
+  /** Configured durable capability intent, when an allow-list narrows the standard surface. */
+  readonly capabilities?: AgentTeamMemberCapabilities | undefined
   /** The Member's actual private directory. Never its contents, credentials, or Session bodies. */
   readonly privateMemoryPath: string
   readonly owns: readonly AgentTeamOwnedProject[]

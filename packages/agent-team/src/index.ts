@@ -10,7 +10,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { Context, Service, type Events } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import { installModelSelection, type Agent, type AgentHandle, type InboxState } from '@deepseek-ai/dsh-agent'
@@ -60,7 +60,7 @@ export { activityFact, activityText, type ActivityFact } from './activity-facts.
 import { carriedInputOf, createTeamContextProjectionDefinition, foldTeamContextProjection, isAcceptanceNotice, TEAM_INBOX_NOTICE_SUMMARY, TEAM_RECOVERY_NOTICE_SUMMARY, type TeamContextProjectionState } from './context-projection.ts'
 import { AGENT_TEAM_HUMAN_MEMBER_ID, AgentTeamLedger, agentTeamHostActor, agentTeamHumanActor, type AgentTeamLedgerResult, type AgentTeamThreadReadOutcome } from './ledger.ts'
 import { deepCopyCapabilities, MemberRuntime, type TurnBoundary } from './member-runtime.ts'
-import { initializeMemberPrivateMemory, localMemberMemoryDirectory, memberMemoryDirectoryPath } from './private-assets.ts'
+import { initializeMemberPrivateMemory, localMemberMemoryDirectory, memberMemoryDirectoryPath, workspaceManagerMemoryDirectory } from './private-assets.ts'
 import { AGENT_TEAM_TOOL_NAMES, FILE_READ_TOOL_NAMES, isExtraToolGrantCandidate, SHELL_TOOL_NAMES } from './member-tool-policy.ts'
 import {
   EXTRA_TOOL_GRANTS_FIELD, extraToolGrantsFrom, sanitizeExtraToolGrants,
@@ -121,6 +121,8 @@ import type {
   AgentTeamClaimRequest,
   AgentTeamClaimResult,
   AgentTeamClientMemberStatus,
+  AgentTeamMemberImpact,
+  AgentTeamMemberImpactRequest,
   AgentTeamActor,
   AgentTeamAttachmentApplication,
   AgentTeamAttachmentApplicationsRequest,
@@ -1323,6 +1325,7 @@ export default class AgentTeam extends TypertRemoteService {
       const managerStore = managerDomain === undefined
         ? {
             read: unavailable,
+            list: unavailable,
             ownedSessionIds: unavailable,
             writeIfExpected: async (): Promise<never> => unavailable(),
           }
@@ -1332,6 +1335,7 @@ export default class AgentTeam extends TypertRemoteService {
         store: managerStore,
         reader: this.sessionReader,
         managerPrivateRoot: dshHomePath('agent-team', 'manager'),
+        managerMemoryRoot: workspaceId => workspaceManagerMemoryDirectory(dshHomePath('agent-team'), workspaceId),
         managerBundledSkillsRoot: MANAGER_BUNDLED_SKILLS_DIRECTORY,
         defaultAgentOptions: () => ({ ...this.ctx.agentDefaultModel.currentSelection() }),
         initializeDefaultWorkspace: async signal => {
@@ -1562,20 +1566,28 @@ export default class AgentTeam extends TypertRemoteService {
   }
 
   /**
-   * The manager Session's private memory facts, or `undefined` for any other
-   * Agent. The manager context plugin asks this instead of `memberForAgent`: the
-   * manager holds no Member identity, and a replaced generation must not keep
-   * reading the directory.
+   * The manager Session's active Workspace and private memory facts, or
+   * `undefined` for any other Agent. The manager context plugin asks this
+   * instead of `memberForAgent`: the manager holds no Member identity, and a
+   * replaced generation must not keep reading the directory.
    */
   managerMemoryForAgent(agent: Agent): ManagerPrivateMemory | undefined {
-    if (this.managerRuntime === undefined || !this.managerRuntime.isCurrentManagerAgent(agent)) return undefined
-    return Object.freeze({ root: dshHomePath('agent-team', 'manager'), cwd: agent.session.header.cwd })
+    const workspaceId = this.managerRuntime?.managerWorkspaceForAgent(agent)
+    if (workspaceId === undefined) return undefined
+    const workspace = this.ctx.workspaceRegistry.get(workspaceId)
+    const teamHome = dshHomePath('agent-team')
+    return Object.freeze({
+      root: workspaceManagerMemoryDirectory(teamHome, workspaceId),
+      skillsRoot: join(teamHome, 'manager', 'skills'),
+      cwd: agent.session.header.cwd,
+      workspace: Object.freeze({ workspaceId, title: workspace?.title, path: workspace?.path }),
+    })
   }
 
   /**
    * Which Workspace rules files this Agent reads, or `undefined` for an
    * ordinary Session or fork. A Member reads the Workspaces it participates in
-   * now; the manager, which curates them, reads every registered Workspace.
+   * now; a Workspace's Team manager reads and curates that Workspace's rules.
    * The paths are the Host's own: no caller names a Workspace or a file.
    */
   workspaceRulesForAgent(agent: Agent): WorkspaceRulesScope | undefined {
@@ -1585,37 +1597,43 @@ export default class AgentTeam extends TypertRemoteService {
       title: this.ctx.workspaceRegistry.get(workspaceId)?.title,
       file: workspaceRulesFile(home, workspaceId),
     })
-    if (this.managerRuntime?.isCurrentManagerAgent(agent) === true) {
-      const ids = this.ctx.workspaceRegistry.list().map(workspace => workspace.id).sort()
-      return Object.freeze({ reader: 'manager', workspaces: Object.freeze(ids.map(target)) })
+    const managerWorkspaceId = this.managerRuntime?.managerWorkspaceForAgent(agent)
+    if (managerWorkspaceId !== undefined) {
+      return Object.freeze({ reader: 'manager', workspaces: Object.freeze([target(managerWorkspaceId)]) })
     }
     const member = this.memberForAgent(agent)
     if (member === undefined) return undefined
     return Object.freeze({ reader: 'member', workspaces: Object.freeze(this.requireLedger().workspacesOf(member.memberId).map(target)) })
   }
 
-  members(): readonly AgentTeamAgentMemberStatus[] {
-    return this.requireLedger().listMembers().map(member => this.memberStatus(member))
+  members(filter?: WorkspaceId | AgentTeamMembersRequest): readonly AgentTeamAgentMemberStatus[] {
+    const workspaceId = typeof filter === 'string' ? filter : filter?.workspaceId
+    const ledger = this.requireLedger()
+    return ledger.listMembers()
+      .filter(member => workspaceId === undefined || ledger.participatesIn(member.memberId, workspaceId))
+      .map(member => this.memberStatus(member))
   }
 
   /**
-   * Resolve the Host-managed Team manager Session. The caller supplies no
-   * identity: the Host decides whether to create, resume, or replace.
+   * Resolve one Workspace's Host-managed Team manager Session (default
+   * Workspace when omitted). The Host decides whether to create, resume, or
+   * replace.
    */
   @Remote('managerSession')
-  async openManagerSession(_request: AgentTeamManagerSessionRequest): Promise<AgentTeamManagerSessionResult> {
+  async openManagerSession(request: AgentTeamManagerSessionRequest): Promise<AgentTeamManagerSessionResult> {
     this.requireAccepting()
-    return this.requireManagerRuntime().open()
+    return this.requireManagerRuntime().open(request.workspaceId)
   }
 
   /**
-   * Replace the manager Session this caller currently sees. A stale expected
-   * id observes the current Session instead of creating another.
+   * Replace the manager Session this caller currently sees for its Workspace.
+   * A stale expected id observes the current Session instead of creating
+   * another.
    */
   @Remote('newManagerSession')
   async newManagerSession(request: AgentTeamNewManagerSessionRequest): Promise<AgentTeamManagerSessionResult> {
     this.requireAccepting()
-    return this.requireManagerRuntime().newConversation(request.expectedSessionId)
+    return this.requireManagerRuntime().newConversation(request.expectedSessionId, request.workspaceId)
   }
 
   /** Read-only navigation lookup for branded Task refs found in message bodies. */
@@ -1679,9 +1697,14 @@ export default class AgentTeam extends TypertRemoteService {
   membersForClient(request: AgentTeamMembersRequest): readonly AgentTeamClientMemberStatus[] {
     if (request.workspaceId !== undefined) this.requireWorkspace(request.workspaceId)
     const ledger = this.requireLedger()
-    return this.members()
-      .filter(status => request.workspaceId === undefined || ledger.participatesIn(status.member.memberId, request.workspaceId))
+    return this.members(request)
       .map(({ member: { privateMemoryPath: _privateMemoryPath, ...member }, ...status }) => Object.freeze({ ...status, member: Object.freeze(member), workspaceIds: ledger.workspacesOf(member.memberId) }))
+  }
+
+  /** Human preflight only. No subscription scripts, credentials or history are needed here. */
+  @Remote('memberImpact')
+  memberImpact(request: AgentTeamMemberImpactRequest): AgentTeamMemberImpact {
+    return this.requireLedger().memberImpact(request.memberId)
   }
 
   /** Emit a current baseline, then coalesced invalidations until canceled. */
@@ -3234,7 +3257,7 @@ export default class AgentTeam extends TypertRemoteService {
       && isFactOnSurface(surface, entry, read.thread.threadRef) ? [entry.fact.message.messageRef] : [])
     const visibleActivityRefs = unread.flatMap(entry => entry.fact.kind === 'activity'
       && isFactOnSurface(surface, entry, read.thread.threadRef) ? [entry.fact.activity.activityRef] : [])
-    return { ...read, visibleMessageRefs, visibleActivityRefs }
+    return { ...read, taskCards: history.taskCards ?? [], visibleMessageRefs, visibleActivityRefs }
   }
 
   /**
@@ -3446,11 +3469,33 @@ export default class AgentTeam extends TypertRemoteService {
     return cwd
   }
 
-  workspacesForAgent(agent: Agent): readonly { readonly workspaceId: WorkspaceId; readonly path: string | undefined; readonly default: boolean }[] {
+  workspacesForAgent(agent: Agent): readonly {
+    readonly workspaceId: WorkspaceId
+    readonly path: string | undefined
+    readonly default: boolean
+    readonly title?: string | undefined
+    readonly current?: boolean | undefined
+  }[] {
     const actor = this.memberActor(agent)
-    const member = this.requireLedger().getMember(actor.memberId)!
-    return Object.freeze(this.requireLedger().workspacesOf(actor.memberId).map(workspaceId => Object.freeze({
-      workspaceId, path: this.ctx.workspaceRegistry.get(workspaceId)?.path, default: workspaceId === member.workspaceId,
+    const ledger = this.requireLedger()
+    const member = ledger.getMember(actor.memberId)!
+    const workingDirectory = (agent as { readonly ctx?: { get(name: string): unknown } }).ctx?.get('workingDirectory') as
+      | { get(session: Agent['session']): string | undefined }
+      | undefined
+    const liveCwd = (agent as { readonly session?: Agent['session'] }).session === undefined
+      ? undefined
+      : (workingDirectory?.get(agent.session) ?? (agent.session as { readonly header?: { readonly cwd?: string } }).header?.cwd)
+    const entries = ledger.workspacesOf(actor.memberId).map(workspaceId => {
+      const registered = this.ctx.workspaceRegistry.get(workspaceId)
+      return { workspaceId, path: registered?.path, title: registered?.title }
+    })
+    const activeWorkspaceId = liveCwd === undefined ? undefined : deepestWorkspaceForPath(entries, liveCwd)
+    return Object.freeze(entries.map(({ workspaceId, path, title }) => Object.freeze({
+      workspaceId,
+      path,
+      default: workspaceId === member.workspaceId,
+      ...(title === undefined ? {} : { title }),
+      ...(liveCwd === undefined ? {} : { current: workspaceId === activeWorkspaceId }),
     })))
   }
 
@@ -3913,11 +3958,13 @@ export default class AgentTeam extends TypertRemoteService {
       memberRef: member.memberId,
       handle: member.handle,
       description: member.description,
+      creationWorkspaceId: member.workspaceId,
       workspaceIds: ledger.workspacesOf(memberId),
       availability: status.availability,
       presence: status.presence,
       ...(status.diagnostic === undefined ? {} : { diagnostic: status.diagnostic }),
       ...(member.model === undefined ? {} : { model: member.model }),
+      ...(member.capabilities === undefined ? {} : { capabilities: member.capabilities }),
       capabilityState: status.capabilityState,
       ...(status.capabilityWarnings === undefined ? {} : { capabilityWarnings: status.capabilityWarnings }),
       owns: ledger.ownedProjects(memberId),
@@ -3931,9 +3978,11 @@ export default class AgentTeam extends TypertRemoteService {
       memberRef: member.memberId,
       handle: member.handle,
       description: member.description,
+      impact: ledger.memberImpact(memberId),
       // The recorded path may carry a legacy colon segment; the live directory
       // is always the sanitized spelling member-context also answers with.
       privateMemoryPath: memberMemoryDirectoryPath(member),
+      ...(member.capabilities === undefined ? {} : { capabilities: member.capabilities }),
       owns: ledger.ownedProjects(memberId),
     })
   }
@@ -5307,8 +5356,26 @@ export default class AgentTeam extends TypertRemoteService {
   async workerStartForAgent(agent: Agent, request: WorkerDelegationRequest): Promise<AgentTeamWorkerRun> {
     const actor = this.memberActor(agent)
     const target = this.workerDelegationTarget(request)
+    if (request.workspaceId !== undefined && request.workspaceId !== target.workspaceId) {
+      throw new WorkerRefusal('worker_target_conflict', `Project ${target.projectRef} is not in Workspace ${request.workspaceId}.`)
+    }
     const workingDirectory = agent.ctx.get('workingDirectory') as { get(session: Agent['session']): string } | undefined
-    const cwd = request.cwd ?? workingDirectory?.get(agent.session)
+    const sessionCwd = workingDirectory?.get(agent.session)
+    const targetPath = this.ctx.workspaceRegistry.get(target.workspaceId)?.path
+    const validTargetPath = targetPath !== undefined && isAbsolute(targetPath) ? targetPath : undefined
+    const knownWorkspaces = new Map<WorkspaceId, { readonly workspaceId: WorkspaceId; readonly path: string | undefined }>()
+    for (const workspace of this.ctx.workspaceRegistry.list()) {
+      knownWorkspaces.set(workspace.id, { workspaceId: workspace.id, path: workspace.path })
+    }
+    for (const workspaceId of this.requireLedger().workspacesOf(actor.memberId)) {
+      const registered = this.ctx.workspaceRegistry.get(workspaceId)
+      if (registered !== undefined) knownWorkspaces.set(workspaceId, { workspaceId, path: registered.path })
+    }
+    const cwdWorkspaceId = sessionCwd === undefined || validTargetPath === undefined
+      ? undefined
+      : deepestWorkspaceForPath([...knownWorkspaces.values()], sessionCwd)
+    const inOtherWorkspace = cwdWorkspaceId !== undefined && cwdWorkspaceId !== target.workspaceId
+    const cwd = request.cwd ?? (inOtherWorkspace ? validTargetPath : (sessionCwd ?? validTargetPath))
     return this.workerRegistry.start({ actor, parent: agent }, {
       requestId: request.requestId,
       workspaceId: target.workspaceId,
@@ -7557,6 +7624,26 @@ export default class AgentTeam extends TypertRemoteService {
     void tail.then(() => { if (tails.get(key) === tail) tails.delete(key) })
     return result
   }
+}
+
+/** Pick the deepest registered Workspace whose checkout contains `candidate`, handling trailing slashes and nested checkouts. */
+function deepestWorkspaceForPath(
+  workspaces: readonly { readonly workspaceId: WorkspaceId; readonly path: string | undefined }[],
+  candidate: string,
+): WorkspaceId | undefined {
+  const resolvedCandidate = resolve(candidate)
+  let match: { readonly workspaceId: WorkspaceId; readonly depth: number } | undefined
+  for (const workspace of workspaces) {
+    if (workspace.path === undefined || !isAbsolute(workspace.path)) continue
+    const resolvedRoot = resolve(workspace.path)
+    const rel = relative(resolvedRoot, resolvedCandidate)
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) {
+      if (match === undefined || resolvedRoot.length > match.depth) {
+        match = { workspaceId: workspace.workspaceId, depth: resolvedRoot.length }
+      }
+    }
+  }
+  return match?.workspaceId
 }
 
 export function lastActivityTime(events: readonly SessionEvent[]): number | null {

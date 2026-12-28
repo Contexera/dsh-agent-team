@@ -848,6 +848,123 @@ describe('addressed subscription events', () => {
     expect(reloaded.subscription(subscriptionRef)?.notify).toEqual([])
   })
 
+  it('previews the last enabled owner and event responder without rerouting, waking or revealing scripts', async () => {
+    const team = await seed({ rulesVersion: current })
+    const { ledger, owner, writer, projectRef } = team
+    const base = { actor: human, workspaceId: alpha, projectRef }
+    const create = async (name: string, notify: readonly AgentTeamMemberId[]) =>
+      subscriptionRefOf(await ledger.createSubscription({ ...base, requestId: requestId('impact'), name,
+        triggers: { interval: { minutes: 10 } }, script, credentials: [], notify, baselineIds: [] }))
+    const solo = await create('solo', [owner.memberId])
+    const shared = await create('shared', [owner.memberId, writer.memberId])
+    await create('human too', [owner.memberId, AGENT_TEAM_HUMAN_MEMBER_ID])
+    await create('silent', [])
+    const paused = await create('paused', [owner.memberId])
+    await ledger.pauseSubscription({ ...base, requestId: requestId('pause'), subscriptionRef: paused, expectedRevision: 1, reason: 'manual' })
+    const size = [...team.table.entries()].length
+    const before = ledger.memberImpact(owner.memberId)
+    expect(before).toEqual({ suspended: false, projects: [{ workspaceId: alpha, projectRef, projectName: 'alpha', lastOwner: true, returningTaskNumbers: [],
+      subscriptions: [{ name: 'solo', subscriptionRef: solo, remaining: 'none' },
+        { name: 'human too', subscriptionRef: expect.any(String), remaining: 'human' }] }] })
+    expect([...team.table.entries()]).toHaveLength(size)
+    await ledger.addProjectOwner({ ...base, requestId: requestId('peer'), memberId: writer.memberId })
+    expect(ledger.memberImpact(owner.memberId).projects[0]?.lastOwner).toBe(false)
+    await ledger.suspendMember({ actor: human, memberId: writer.memberId, requestId: requestId('suspend') })
+    const after = ledger.memberImpact(owner.memberId)
+    expect(after.projects[0]?.lastOwner).toBe(true)
+    expect(after.projects[0]?.subscriptions).toContainEqual({ name: 'shared', subscriptionRef: shared, remaining: 'suspended' })
+    expect(replayedAt(team.table, current).memberImpact(owner.memberId)).toEqual(after)
+    expect(ledger.subscription(shared)?.notify).toEqual([owner.memberId, writer.memberId].sort())
+    expect(ledger.memberImpact(writer.memberId)).toEqual({ suspended: true, projects: [] })
+    await ledger.resumeMember({ actor: human, memberId: writer.memberId, requestId: requestId('resume') })
+    expect(ledger.memberImpact(owner.memberId).projects[0]?.subscriptions).toEqual(before.projects[0]?.subscriptions)
+  })
+
+  it('locates the impact in each joined Workspace and ignores a stale recipient after withdrawal', async () => {
+    const team = await seed({ rulesVersion: current })
+    const { ledger, owner } = team
+    const beta = WorkspaceId('workspace:beta')
+    const workspace = { actor: human, workspaceId: beta }
+    await ledger.joinWorkspace({ ...workspace, memberId: owner.memberId, requestId: requestId('join') })
+    const { projectRef } = (await ledger.createProject({ ...workspace, requestId: requestId('beta'), name: 'beta',
+      description: '', memberIds: [] })).value.project
+    const ref = subscriptionRefOf(await ledger.createSubscription({ ...workspace, projectRef, requestId: requestId('cross'), name: 'nightly',
+      triggers: { interval: { minutes: 10 } }, script, credentials: [], notify: [owner.memberId], baselineIds: [] }))
+    expect(ledger.memberImpact(owner.memberId).projects).toMatchObject([
+      { workspaceId: alpha, lastOwner: true, subscriptions: [] },
+      { workspaceId: beta, projectRef, lastOwner: false, subscriptions: [{ subscriptionRef: ref, remaining: 'none' }] },
+    ])
+    await ledger.leaveWorkspace({ ...workspace, memberId: owner.memberId, requestId: requestId('leave') })
+    expect(ledger.memberImpact(owner.memberId).projects.map(item => item.workspaceId)).toEqual([alpha])
+    expect(ledger.subscription(ref)?.state).toBe('active')
+  })
+
+  it('requires genuine Main sources in the same Project and a version that understands them, including on replay', async () => {
+    const { ledger, table, projectRef } = await seed({ rulesVersion: 10 })
+    const base = { workspaceId: alpha, actor: human, projectRef }
+    await ledger.postMainMessage({ ...base, requestId: requestId('main'), body: 'Original request' })
+    const post = ledger.mainStreamHistory(human, base).entries.find(entry => entry.kind === 'message')
+    if (post?.kind !== 'message') throw new Error('missing post')
+    const ref = post.message.messageRef
+    const create = { ...base, kind: 'task' as const, body: 'Fix', requestId: requestId('link'), sourceMainRefs: [ref] }
+    await expect(ledger.startThread(create)).rejects.toThrow(/version 11/)
+    const upgraded = replayedAt(table, current)
+    await upgraded.initialize()
+    expect(() => replayedAt(table, 10)).toThrow(/adopted rules version/)
+    const other = (await upgraded.createProject({ requestId: requestId('other'), actor: human, workspaceId: alpha,
+      name: 'other', description: '', memberIds: [] })).value.project
+    const discussion = (await upgraded.startThread({ ...base, body: 'Discuss', requestId: requestId('discuss'), kind: 'discussion' })).value
+    if (discussion.kind !== 'committed') throw new Error('missing discussion')
+    const anchorRef = upgraded.threadHistory(human, { workspaceId: alpha, threadRef: discussion.thread.threadRef }).anchor.messageRef
+    await expect(upgraded.startThread({ ...create, sourceMainRefs: [ref, ref] })).rejects.toThrow(/distinct/)
+    await expect(upgraded.startThread({ ...create, kind: 'discussion' })).rejects.toThrow(/only a Task/)
+    await expect(upgraded.startThread({ ...create, projectRef: other.projectRef })).rejects.toThrow(/Task's Project/)
+    await expect(upgraded.startThread({ ...create, sourceMainRefs: [anchorRef] })).rejects.toThrow(/Main message/)
+    await upgraded.startThread(create)
+    const records = [...table.entries()].map(([key, operation]): [string, unknown] => {
+      if (operation.kind !== 'team/thread-started' || !operation.data.task) return [key, operation]
+      return [key, { ...operation, data: { ...operation.data, task: { ...operation.data.task, sourceMainRefs: [anchorRef] } } }]
+    })
+    const forged = await openTable(poolOf(records))
+    expect(() => replayedAt(forged, current)).toThrow(/Main message/)
+  })
+
+  it('links multiple Tasks back to a Main message and a published event without creating extra unread, also on replay', async () => {
+    const team = await seed({ rulesVersion: current })
+    const { ledger, projectRef } = team
+    const base = { workspaceId: alpha, projectRef }
+    await ledger.postMainMessage({ ...base, requestId: requestId('request'), actor: human, body: 'Please investigate' })
+    const post = ledger.mainStreamHistory(human, base).entries.find(entry => entry.kind === 'message')
+    const event = (await publishOne(team, await addressed(team, [team.writer.memberId])))(human)
+    if (post?.kind !== 'message' || event?.kind !== 'subscription-event') throw new Error('missing sources')
+    const refs = [post.message.messageRef, event.event.eventRef]
+    const before = ledger.mainStreamHistory(team.writer.actor, base).standing.unreadCount
+    const create = { ...base, actor: team.owner.actor, kind: 'task' as const, body: 'Repair CI', requestId: requestId('fix'), sourceMainRefs: refs }
+    const first = (await ledger.startThread(create)).value
+    if (first.kind !== 'committed' || !first.task) throw new Error('missing Task')
+    expect(first.task.sourceMainRefs).toEqual(refs)
+    const next = (await ledger.startThread({ ...create, body: 'Add coverage', requestId: requestId('test') })).value
+    if (next.kind !== 'committed' || !next.task) throw new Error('missing second Task')
+    const close = await ledger.changeTask({ ...base, actor: human, taskRef: first.task.taskRef, action: 'close',
+      requestId: requestId('close'), baseRevision: first.thread.revision })
+    expect(close.value.kind).toBe('committed')
+    for (const view of [ledger, replayedAt(team.table, current)]) {
+      const history = view.mainStreamHistory(team.writer.actor, base)
+      expect(history.standing.unreadCount).toBe(before)
+      for (const sequence of [post.sequence, event.sequence]) {
+        const source = history.entries.find(row => row.sequence === sequence)
+        expect(source?.taskCards?.map(link => [link.card.task.taskNumber, link.card.task.status])).toEqual([[1, 'closed'], [2, 'todo']])
+      }
+      const child = view.threadHistory(human, { workspaceId: alpha, taskRef: first.task.taskRef })
+      const read = view.previewThreadRead({ actor: human, workspaceId: alpha, taskRef: first.task.taskRef, requestId: requestId('preview') })
+      expect(read.sources).toEqual(child.sources)
+      expect(child.sources).toMatchObject([{ kind: 'message', ref: refs[0], preview: 'Please investigate', sequence: post.sequence },
+        { kind: 'subscription-event', ref: refs[1], preview: 'Build failed', sequence: event.sequence }])
+      expect((await view.startThread(create)).committed).toBe(false)
+      await expect(view.startThread({ ...create, sourceMainRefs: [refs[0]!] })).rejects.toThrow(/requestId|request id/i)
+    }
+  })
+
   it('marks only the addressed recipients, and leaves the owners and the Human no Inbox entry', async () => {
     const team = await seed({ rulesVersion: current })
     const subscriptionRef = await addressed(team, [team.writer.memberId])

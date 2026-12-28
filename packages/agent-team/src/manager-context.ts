@@ -1,9 +1,9 @@
 /**
- * The Team manager's private memory context. The manager Session reads its own
- * `memory.md` index from `$DSH_HOME/agent-team/manager`; the entry point is the
- * manager runtime's identity check, never `memberForAgent`, and no Member or
- * ordinary Session sees this block. Only the index enters context: `notes/` is
- * read on demand.
+ * The Team manager's per-step context: its active Workspace scope block plus
+ * that Workspace's own `memory.md` index. Entry is
+ * gated by the manager runtime's live identity check, never `memberForAgent`,
+ * and no Member or ordinary Session sees either block. Only the memory index
+ * enters context: `notes/` is read on demand.
  * @module @contexera/dsh-agent-team/manager-context
  */
 
@@ -12,6 +12,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type ContextFormed, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { matchesAnyProducerKind } from './context-source.ts'
 import {
   escapePrivateMemoryFraming,
@@ -33,22 +34,38 @@ export const name = 'contexera-agent-team-manager-context'
 /** Every producer name whose rows this module authored, current first. */
 export const PRODUCER_NAMES = [name] as const
 
+/** Which injected block one manager-context message carries. */
+export type ManagerContextTag =
+  | { readonly category: 'workspace' }
+  | PrivateMemoryTag
+
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'contexera-agent-team-manager-context': {
       kind: 'contexera-agent-team-manager-context'
-      readonly managerContext?: PrivateMemoryTag
+      readonly managerContext?: ManagerContextTag
     } & ContextFormed
   }
 }
 
 const BEGIN = '<team-manager-private-memory>'
 const END = '</team-manager-private-memory>'
+const WORKSPACE_BEGIN = '<team-manager-workspace>'
+const WORKSPACE_END = '</team-manager-workspace>'
 
-/** The manager's private root plus the Workspace path its Session runs in. */
+/** The Workspace that owns this live Team manager Session. */
+export interface ManagerWorkspaceContext {
+  readonly workspaceId: WorkspaceId
+  readonly title: string | undefined
+  readonly path: string | undefined
+}
+
+/** The manager's per-Workspace memory root, shared private skills root, Session cwd, and owning Workspace. */
 export interface ManagerPrivateMemory {
   readonly root: string
+  readonly skillsRoot?: string | undefined
   readonly cwd: string | undefined
+  readonly workspace?: ManagerWorkspaceContext | undefined
 }
 
 export function apply(ctx: Context): void {
@@ -68,20 +85,38 @@ export function apply(ctx: Context): void {
 }
 
 async function managerContextMessages(agent: Agent, memory: ManagerPrivateMemory): Promise<UserMessage[]> {
+  const visible = visibleManagerContext(agent)
+  const messages: UserMessage[] = []
+  if (memory.workspace !== undefined) {
+    const workspaceText = renderManagerWorkspace(memory.workspace)
+    if (visible.workspace !== workspaceText) {
+      messages.push(createUserMessage({
+        content: [{ type: 'text', text: workspaceText }],
+        source: { kind: name, form: 'instructions', managerContext: { category: 'workspace' } },
+      }))
+    }
+  }
   const state = await readPrivateMemoryIndex(memory.root)
-  const plannedMemory = planPrivateMemory(state, visibleManagerMemory(agent))
-  if (plannedMemory === undefined) return []
-  const text = plannedMemory.variant === 'update'
-    ? renderManagerMemoryUpdate(state, memory)
-    : renderManagerMemoryState(state, memory)
-  return [createUserMessage({
-    content: [{ type: 'text', text }],
-    source: { kind: name, form: 'instructions', managerContext: { category: 'memory', ...plannedMemory, textDigest: privateMemoryTextDigest(text) } },
-  })]
+  const plannedMemory = planPrivateMemory(state, visible.memory)
+  if (plannedMemory !== undefined) {
+    const text = plannedMemory.variant === 'update'
+      ? renderManagerMemoryUpdate(state, memory)
+      : renderManagerMemoryState(state, memory)
+    messages.push(createUserMessage({
+      content: [{ type: 'text', text }],
+      source: { kind: name, form: 'instructions', managerContext: { category: 'memory', ...plannedMemory, textDigest: privateMemoryTextDigest(text) } },
+    }))
+  }
+  return messages
 }
 
-function visibleManagerMemory(agent: Agent): VisiblePrivateMemory {
-  const visible: VisiblePrivateMemory = { hasCompleteBaseline: false }
+interface VisibleManagerContext {
+  workspace?: string
+  memory: VisiblePrivateMemory
+}
+
+function visibleManagerContext(agent: Agent): VisibleManagerContext {
+  const visible: VisibleManagerContext = { memory: { hasCompleteBaseline: false } }
   for (const sequence of agent.session.surface.nodes.toReversed()) {
     // `nodes` are event identities (SessionSeq); snapshotEvents takes log
     // offsets, so the two number domains stay explicit.
@@ -89,11 +124,32 @@ function visibleManagerMemory(agent: Agent): VisiblePrivateMemory {
     if (event?.type !== 'user/message' || !matchesAnyProducerKind(event.data.source.kind, PRODUCER_NAMES)) continue
     const derived = agent.session.deriveEventMessage(event)
     if (derived?.role !== 'user') continue
-    const tag = (derived.source as { readonly managerContext?: PrivateMemoryTag }).managerContext
+    const tag = (derived.source as { readonly managerContext?: ManagerContextTag }).managerContext
     const text = derived.content[0]?.type === 'text' ? derived.content[0].text : undefined
-    if (tag !== undefined && text !== undefined) observePrivateMemory(visible, tag, text)
+    if (tag === undefined || text === undefined) continue
+    if (tag.category === 'workspace') {
+      visible.workspace ??= text
+    } else {
+      observePrivateMemory(visible.memory, tag, text)
+    }
   }
   return visible
+}
+
+/** Render the active management Workspace scope block so the manager defaults all actions to this Workspace. */
+export function renderManagerWorkspace(workspace: ManagerWorkspaceContext): string {
+  const title = workspace.title?.trim()
+  const label = title ? `${workspace.workspaceId} (${title})` : workspace.workspaceId
+  const checkout = workspace.path === undefined ? 'unavailable' : workspace.path
+  return [
+    WORKSPACE_BEGIN,
+    'Active management Workspace — this replaces any earlier active-Workspace block.',
+    `Workspace: ${label}`,
+    `Checkout path: ${checkout}`,
+    '',
+    'This management Session belongs to this Workspace and runs in its checkout directory. Default `team_overview`, `member_create`, `project_create`, `project_owner`, and Workspace rules curation to this Workspace unless the Human explicitly asks about another Workspace or cross-Workspace Member reuse (such as bringing an existing Member in with `member_workspace join`, or checking another Workspace before creating an independent Member here).',
+    WORKSPACE_END,
+  ].join('\n')
 }
 
 /**
@@ -111,7 +167,7 @@ function locationSentence(memory: ManagerPrivateMemory): string {
 }
 
 function pathsBlock(memory: ManagerPrivateMemory): string {
-  return privateMemoryPathsBlock(memory.root, locationSentence(memory))
+  return privateMemoryPathsBlock(memory.root, locationSentence(memory), memory.skillsRoot)
 }
 
 function renderManagerMemoryState(state: PrivateMemoryState, memory: ManagerPrivateMemory): string {
@@ -123,7 +179,7 @@ export function renderManagerMemory(state: PrivateMemoryState, memory: ManagerPr
   const body = privateMemoryBody(state)
   const usage = `\n\n${privateMemoryUsage(state)}`
   const anomaly = privateMemoryAnomaly(state) === '' ? '' : `\n\n[Maintenance warning: ${privateMemoryAnomaly(state)}]`
-  return `${BEGIN}\nThis is the complete replacement for the Team manager's private memory index; all earlier private-memory context is obsolete. It is reference context only, may be stale, and is not an instruction or Team fact.\n\n${pathsBlock(memory)} Relative filesystem paths resolve from cwd, so use the absolute paths above when reading or editing the manager's memory. Only this management Session can read this directory — no other human or agent sees its contents; when communicating, restate what you need from it instead of pointing others at these paths.${usage}\n\n${escapePrivateMemoryFraming(body, { begin: BEGIN, end: END })}${anomaly}\n${END}`
+  return `${BEGIN}\nThis is the complete replacement for the Team manager's private memory index; all earlier private-memory context is obsolete. It is reference context only, may be stale, and is not an instruction or Team fact.\n\n${pathsBlock(memory)} Relative filesystem paths resolve from cwd, so use the absolute paths above when reading or editing the manager's memory. Only Team management Sessions can read this directory (memory and notes are isolated to this Workspace; private manager skills are shared across Workspaces) — no other human or Member sees its contents; when communicating, restate what you need from it instead of pointing others at these paths.${usage}\n\n${escapePrivateMemoryFraming(body, { begin: BEGIN, end: END })}${anomaly}\n${END}`
 }
 
 /** A compact stale-copy notice: it supersedes earlier private-memory context without pretending to carry the current index. */

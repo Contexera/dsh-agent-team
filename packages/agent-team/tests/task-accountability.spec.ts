@@ -317,6 +317,33 @@ describe('Task accountability in final rules version 2', () => {
       projectRef: team.projectRef, kind: 'task', body: 'Invalid source', sourceThreadRefs: [committedTask.thread.threadRef] })).rejects.toThrow(/must be a discussion/)
   })
 
+  it('preserves the original links when a source discussion itself becomes a Task, including cold replay', async () => {
+    const team = await seed()
+    const base = { actor: human, workspaceId: alpha, projectRef: team.projectRef }
+    const source = (await team.ledger.startThread({ ...base, requestId: requestId('source'), kind: 'discussion', body: 'Plan' })).value
+    if (source.kind !== 'committed') throw new Error('source not committed')
+    const { threadRef, revision: baseRevision } = source.thread
+    const result = (await team.ledger.startThread({ ...base, requestId: requestId('work'), kind: 'task',
+      body: 'Ship it', sourceThreadRefs: [threadRef] })).value
+    if (result.kind !== 'committed' || !result.task) throw new Error('Task not committed')
+    const scopesForLastWrite = () => team.ledger.changeScopesOf([...team.table.entries()].at(-1)![1])
+    expect(scopesForLastWrite()).toContainEqual({ kind: 'thread', threadRef })
+    const promoted = await team.ledger.promoteThread({ ...base, requestId: requestId('promote'), threadRef, baseRevision })
+    expect(promoted.value.kind).toBe('committed')
+    expect(scopesForLastWrite()).toContainEqual({ kind: 'thread', threadRef: result.task.threadRef })
+    await team.ledger.changeTask({ ...base, requestId: requestId('close'), taskRef: result.task.taskRef,
+      baseRevision: result.thread.revision, action: 'close' })
+    expect(scopesForLastWrite()).toContainEqual({ kind: 'thread', threadRef })
+    for (const ledger of [team.ledger, new AgentTeamLedger(team.table, { rulesVersion: 2 })]) {
+      const parent = ledger.threadHistory(human, { workspaceId: alpha, threadRef })
+      expect(parent.task).toBeDefined()
+      expect(parent.taskCards?.map(row => row.card.task.taskRef)).toEqual([result.task.taskRef])
+      expect(parent.taskCards?.[0]?.card.task.status).toBe('closed')
+      const child = ledger.threadHistory(human, { workspaceId: alpha, taskRef: result.task.taskRef })
+      expect(child.sources).toMatchObject([{ kind: 'thread', ref: threadRef, taskRef: parent.task!.taskRef, preview: 'Plan' }])
+    }
+  })
+
   it('replays the 06/07 dev shapes: a Task start without its creation activity and a Claim release without responsibility markers', async () => {
     // Before the creation activity and the responsibility markers existed,
     // the unreleased dev builds of this train wrote these exact records; a

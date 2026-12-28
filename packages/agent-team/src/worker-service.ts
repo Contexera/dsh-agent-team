@@ -122,19 +122,21 @@ export interface WorkerStartRequest {
   readonly taskRef?: AgentTeamTaskRef | undefined
   readonly engine?: WorkerEngine | undefined
   readonly task: string
-  /** Absolute working directory the Worker runs in; the caller's own directory when omitted. */
+  /** An explicit directory takes precedence over the Host's Workspace-aware default. */
   readonly cwd?: string | undefined
 }
 
 /** What one delegation asks for before the Host resolves it: a target, and the task text. */
 export interface WorkerDelegationRequest {
+  /** Optional assertion. The resolved Project supplies the execution's Workspace. */
+  readonly workspaceId?: WorkspaceId | undefined
   readonly requestId: AgentTeamRequestId
   readonly projectRef?: AgentTeamProjectRef | undefined
   readonly threadRef?: AgentTeamThreadRef | undefined
   readonly taskRef?: AgentTeamTaskRef | undefined
   readonly engine?: WorkerEngine | undefined
   readonly task: string
-  /** Absolute working directory the Worker runs in; the caller's own directory when omitted. */
+  /** An explicit directory takes precedence over the Host's Workspace-aware default. */
   readonly cwd?: string | undefined
 }
 

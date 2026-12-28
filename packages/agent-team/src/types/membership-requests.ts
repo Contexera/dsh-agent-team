@@ -10,9 +10,34 @@ import type {
   AgentTeamProject,
   AgentTeamProjectRef,
   AgentTeamRequestId,
+  AgentTeamSubscriptionRef,
   AgentTeamThreadAttentionKey,
 } from "./entities.ts"
 import type { AgentTeamOperationReceipt } from "./operation-receipt.ts"
+
+/** Read-only consequences for Project ownership, open Tasks and active subscription delivery. */
+export interface AgentTeamMemberImpactRequest {
+  readonly memberId: AgentTeamMemberId
+}
+
+export interface AgentTeamMemberImpact {
+  readonly suspended: boolean
+  /** Suspension or archival concerns every row. Leaving a Workspace concerns only rows in that Workspace. */
+  readonly projects: readonly {
+    readonly workspaceId: WorkspaceId
+    readonly projectRef: AgentTeamProjectRef
+    readonly projectName: string
+    readonly lastOwner: boolean
+    /** Only withdrawal or archival returns these Tasks. Numbers are local to the Project. */
+    readonly returningTaskNumbers: readonly number[]
+    readonly subscriptions: readonly {
+      readonly subscriptionRef: AgentTeamSubscriptionRef
+      readonly name: string
+      /** Who else can respond after the change. Suspended Members retain markers until they resume. */
+      readonly remaining: 'human' | 'suspended' | 'none'
+    }[]
+  }[]
+}
 
 /** Human intent to create a Workspace Project; ownership is granted afterwards through `project_owner`. */
 export interface AgentTeamCreateProjectRequest {

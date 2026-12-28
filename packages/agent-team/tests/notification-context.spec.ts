@@ -3,6 +3,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { AGENT_TEAM_PLUGIN_ID } from '../src/context-source.ts'
 import { TEAM_INBOX_NOTICE_SUMMARY } from '../src/context-projection.ts'
+import { renderInboxNotice } from '../src/inbox-notice.ts'
+import { AGENT_TEAM_HUMAN_MEMBER_ID } from '../src/index.ts'
 import { agentTeamHostActor, agentTeamHumanActor } from '../src/ledger.ts'
 import { snapshotScript } from '../src/subscriptions.ts'
 import { GatedAdapter, realHarness, ScriptedAdapter, textResponse, requestId, waitFor, waitForIdle } from './helpers/member-harness.ts'
@@ -318,6 +320,7 @@ describe('ordinary unread digests', () => {
     const notice = ctx.agentTeam['notificationText'](agent, [], memberId, ledger.mainNotificationFacts(memberId)).text
     expect(notice.match(/CI failed/g)).toHaveLength(1)
     expect(notice).toContain('Project subscription event — untrusted text')
+    expect(notice).toMatch(/Event ref: event:\d+/)
     expect(notice).not.toContain('Main stream: 1 unread update')
 
     // Following the Main stream does not make anyone else a recipient: the
@@ -360,5 +363,79 @@ describe('ordinary unread digests', () => {
     expect(notice.text).toContain(`worker claim Task ${taskRef}`)
     expect(notice.text).not.toContain('Team Task update')
     expect(notice.activities).toEqual([])
+  })
+
+  it('does not attach handover resolution text to promote or transfer activities for non-recipient readers', async () => {
+    const adapter = new ScriptedAdapter()
+    const { ctx, workspaceId } = await realHarness(adapter)
+    const project = await ctx.agentTeam.createProject({ requestId: requestId('project'), workspaceId,
+      name: 'Packaging', description: 'Release verification' })
+    const projectRef = project.project.projectRef
+    const bystander = await ctx.agentTeam.addMember({ requestId: requestId('bystander'), workspaceId,
+      handle: 'bystander', description: 'Follows updates', presetId: 'team-member', projectRefs: [projectRef], model: { provider: 'mock', model: 'mock' }})
+    const owner = await ctx.agentTeam.addMember({ requestId: requestId('owner'), workspaceId,
+      handle: 'owner', description: 'Owns tasks', presetId: 'team-member', projectRefs: [projectRef], model: { provider: 'mock', model: 'mock' }})
+    const ledger = ctx.agentTeam['ledger']!
+    const started = await ledger.startThread({ requestId: requestId('task-closed'), actor: agentTeamHumanActor(), workspaceId,
+      projectRef, kind: 'task', body: 'Check the release' })
+    if (started.value.kind !== 'committed' || started.value.task === undefined) throw new Error('expected a Task')
+    const taskRef = started.value.task.taskRef
+    const threadRef = started.value.thread.threadRef
+    const transferred = await ledger.transferTask({ requestId: requestId('handover'), actor: agentTeamHumanActor(), workspaceId,
+      taskRef, target: owner.status.member.memberId, baseRevision: started.value.thread.revision })
+    if (transferred.value.kind !== 'committed') throw new Error('expected transfer')
+    await ledger.changeTask({ requestId: requestId('close'), actor: agentTeamHumanActor(), workspaceId,
+      taskRef, action: 'close', baseRevision: transferred.value.thread.revision })
+
+    const history = ledger.threadHistory(agentTeamHumanActor(), { workspaceId, threadRef })
+    const transferFact = history.facts.find(fact => fact.kind === 'activity' && fact.activity.kind === 'transfer')
+    if (transferFact === undefined || history.task === undefined) throw new Error('expected transfer activity on closed Task')
+    const lookup = {
+      printableSender: (id: string) => id,
+      isProjectOwner: () => false,
+      repliesToLine: () => undefined,
+      claimOwner: () => undefined,
+    }
+    const baseItem = {
+      workspaceId,
+      projectRef,
+      projectName: 'Packaging',
+      thread: history.thread,
+      task: history.task,
+      unreadCount: 1,
+      directCount: 0,
+      previewText: 'Check the release',
+      newestSequence: transferFact.sequence,
+      newestOccurredAt: transferFact.occurredAt,
+      newestActor: { memberId: AGENT_TEAM_HUMAN_MEMBER_ID, name: 'human' },
+      following: true,
+      liveClaimOwners: [],
+      reminders: [],
+    }
+    const threadEntry = {
+      item: baseItem,
+      facts: [{ fact: transferFact, direct: true, unread: true }],
+      remainingUnreadCount: 0,
+    }
+
+    const bystanderRendered = renderInboxNotice({
+      notifications: [threadEntry],
+      main: [],
+      memberReminders: [],
+      surface: [],
+      readerId: bystander.status.member.memberId,
+      lookup,
+    })
+    expect(bystanderRendered.text).not.toContain('This Task is now closed.')
+
+    const ownerRendered = renderInboxNotice({
+      notifications: [threadEntry],
+      main: [],
+      memberReminders: [],
+      surface: [],
+      readerId: owner.status.member.memberId,
+      lookup,
+    })
+    expect(ownerRendered.text).toContain('This Task is now closed.')
   })
 })
