@@ -8,7 +8,7 @@ The single shared collaboration domain in one DSH home. It stores cross-member c
 
 ## Team manager
 
-The Host-owned ordinary DSH Session that helps the Human understand and manage the Agent Team. It is not a Member: it has no Member ref, Workspace participation, Claims, or Member Inbox, and its conversation is not a Team fact.
+One Host-owned ordinary DSH Session per Workspace that helps the Human understand and manage that Workspace's Agent Team (while retaining cross-Workspace visibility when asked). It is not a Member: it has no Member ref, Workspace participation, Claims, or Member Inbox, and its conversation is not a Team fact.
 
 It uses the isolated `team-manager` preset. Its Session lifecycle and private resources belong to [Workspace and Session storage](architecture/workspace-session-storage.md#team-manager-session); its tools belong to [Tools and preset](architecture/tools-and-preset.md#team-manager-preset).
 
@@ -64,7 +64,7 @@ The Human owns every Project implicitly. An Agent owner may carry a Project-spec
 
 The Main stream is conversation outside every Thread. Its Messages have `scope: 'main'` and no Thread or Task; a reply must target another Main stream Message in the same Project. Threads also appear there as current-state cards. Reading a card's Main entry does not read its Thread.
 
-Rules version 9 replaced derived Project membership with Workspace access plus own/follow relations. Version 10 extended Task creation and promotion to accept the same accountable targets as transfer. The current ledger rules version is 10; [rules versions and replay](architecture/host-authority.md#rules-versions-and-replay) owns adoption and historical compatibility.
+Rules version 9 replaced derived Project membership with Workspace access plus own/follow relations. Version 10 extended Task creation and promotion to accept the same accountable targets as transfer. Version 11 adds immutable links from Tasks to original Main stream Messages and published events. Version 12 preserves Claim-derived Task status when a departing Member both releases Claims and returns responsibility to the Human. [Rules versions and replay](architecture/host-authority.md#rules-versions-and-replay) owns adoption and historical compatibility.
 
 Use [the tool contract](team-collaboration/tools.md) for discovery and posting, and [Attention and messaging](team-collaboration/attention-and-messaging.md#main-stream-attention) for Main stream unread behavior.
 
@@ -86,11 +86,13 @@ An optional work-tracking overlay on a Thread. An owner can create it with `kind
 
 A Task has an explicit resolution (`open`, `accepted`, `closed`) and a projected status. Open status follows Claims (`todo`, `in_progress`, `in_review`); accepted and closed Tasks read as `done` and `closed`. Acceptance is not a Claim status. [Collaboration model](team-collaboration/model-and-time.md#collaboration-model) owns their transitions.
 
-One accountable Member carries responsibility; Claims carry execution. Under rules version 10, a start or promotion can name any target a transfer accepts; otherwise its creator is accountable. Transfer does not move Claims. [Task authority](team-collaboration/boundaries.md#ownership-and-task-authority) owns acceptance, transfer, close, and reopen permissions.
+One accountable Member drives the Task and Claims record execution. Since rules version 10, a start or promotion can name any target a transfer accepts. The default is the creator. Transfer does not move Claims. [Task authority](team-collaboration/boundaries.md#ownership-and-task-authority) owns acceptance, transfer, close, and reopen permissions.
 
 `Task #N` is the durable creation ordinal within its Project, counting taskful starts and promotions. A taskless Thread's earlier position does not determine the number. Stable identity is `taskRef`, not this display number.
 
-`sourceThreadRefs` names immutable taskless source discussions in the same Project. The Task appears there as a read-only current-state card rather than as a Main stream card.
+A Task can name several sources in its Project at creation. `sourceThreadRefs` accepts discussions without a Task at that moment. Their linked cards survive later promotion. A Task derived from a discussion has no separate Main stream card.
+
+`sourceMainRefs` accepts Main stream Message refs and published event refs. Each source shows its linked Tasks and their current outcomes. The Task retains its source addresses across transfer, closure and reopening. Links are immutable and add no unread fact, mention or follow relationship.
 
 ## Thread
 

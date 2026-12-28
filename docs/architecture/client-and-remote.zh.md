@@ -18,7 +18,7 @@ Host face declaration → generate:typert → Typert Host + Remote client → ct
 
 读取请求应明确用途。`view` 只有在需要整个请求范围的 Task、Thread、Claim 目录时才设置 `includeCatalog`，供模型侧 `team_view` 展示。Client 不请求该目录，只渲染当前页。
 
-`managerSession({})` 解析 Host 持有的 manager，不接受调用方指定身份。`newManagerSession({expectedSessionId})` 只替换调用方看到的那一代；id 过期时返回当前 Session，不另建一代。
+`managerSession({workspaceId?})` 解析对应 Workspace 的 Host 管理会话（省略时用 Host 默认 Workspace）。`newManagerSession({expectedSessionId, workspaceId?})` 只替换该区当前一代；id 过期时只观察当前 Session，不另建。
 
 两者共用结果联合：`ready` 带 Session 和 Workspace id，`no-workspace` 表示普通空状态，`unavailable` 带结构化 Host 诊断。
 
@@ -58,15 +58,15 @@ settings.section.icon       Team mark on that page's nav row
 
 ### manager 导航
 
-manager 目的地只负责进入 Session，不是另一套 Team 对话界面。`manager: true` 尚未解析出 id 时，`main` 的 conversation 替换项显示加载或错误状态，并调用 `managerSession({})`。
+manager 是按 Workspace 隔离的入口，不是另一套 Team 对话界面。`manager: true` 未解析出 id 时，`main` 替换项显示加载或错误，并调用 `managerSession({workspaceId})`。
 
-收到 `ready` 后，通过 Harness Workspace controller 打开 Session，记录运行时 id，再让出主区，由原生 Conversation 和 composer 接管。离开后才返回的结果会被丢弃。
+收到 `ready` 后，通过 Harness Workspace controller 打开 Session，记录运行时 id，再让出主区给原生 Conversation。在 manager 中切换 Workspace 会直接重定位到新 Workspace 的 manager，保留原返回目标；过期响应会被丢弃。
 
 `unavailable` 保留 Host 诊断和重试，不显示可发送的 Team composer。`no-workspace` 退出 Team 并进入 Harness 的选择或创建 Workspace 流程。
 
-浏览器只持久化 `manager: true`；`managerSessionId` 和 `returnToSessionId` 仅在运行时保留，冷启动必须重新向 Host 解析。
+浏览器持久化 `manager: true` 与所选 `workspaceId`；`managerSessionId` 和 `returnToSessionId` 仅在运行时保留，冷启动向 Host 重新解析。
 
-当前 manager Session 在屏时，Session header 用「新开对话」替换 preset 标签。它以当前 id 调用 `newManagerSession({expectedSessionId})`，打开后继并更新运行时目的地。若刷新并入的早先目录请求尚不包含 Host 返回的 id，打开时会做有界重试。
+当前 manager Session 在屏时，Session header 用「新开对话」替换 preset 标签，携带 `expectedSessionId` 与 `workspaceId` 调用 `newManagerSession`，仅替换该工作区的管理会话。若目录刷新滞后则做有界重试。
 
 显式 Team 导航会关闭 manager 目的地。退出时恢复仍然存在的普通 Session；冷启动若发现 manager 已占据主区，就从 Host 返回的 Workspace 选择最新可见的非 Team Session。没有返回目标时，走 Harness 默认 preset 和 Workspace 选择的新建流程。
 
@@ -78,7 +78,9 @@ manager 目的地只负责进入 Session，不是另一套 Team 对话界面。`
 
 该守卫只阻止空白复用。[manager 归档](workspace-session-storage.zh.md#发布与归档) 将旧历史移出活跃列表。从普通列表查看当前 manager 时仍保持固定组合。
 
-manager 在屏时，临时 slot 替换隐藏 hero preset picker、header preset label 和 permission control；切到其他 Session 就释放，还原 Harness 控件。这只是展示，不是授权锁。Host 组合与执行守卫见 [工具与 preset](tools-and-preset.zh.md#team-manager-preset)。
+manager 在屏时，临时 slot 替换隐藏 hero preset picker、header preset label 和 permission control，并接管 `conversation.hero.workspace`：空白 manager 上切换 Workspace 直接切到目标区 manager，退役历史静默禁选，不会误切入普通空白会话。
+
+切到其他 Session 时全部替换立即释放。这只是展示，不是授权锁；Host 组合与执行守卫见 [工具与 preset](tools-and-preset.zh.md#team-manager-preset)。
 
 ### Slot 声明权威
 

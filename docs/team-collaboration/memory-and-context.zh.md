@@ -8,9 +8,11 @@
 Member 把索引常态保持在 8 KiB 以内，硬顶 16 KiB；超过硬顶只注入预算内的完整开头行。注入块始终自带用量说明。维护手艺（什么配得上一行、三层结构、压实与降级）归内置 `member-memory-manager` core skill。skill 写作归 `member-skill-manager`，两套手艺同源。persona 常驻一张「信息归哪」地图（`AGENTS.md`、Workspace 规则、身份与 ownership 注入、账本、私有空间），外加一条：索引必须有界，细节留在索引点名的那篇笔记里。Member 首次生成的 `memory.md` 脚手架陈述同样的三节。职责更新唤醒和验收提醒都会要求 Member 删掉因此过时的 memory 行。
 
 ## Member 上下文注入
-Member 每一步的上下文由四个分类块组成：身份、Project ownership、Workspace 参与和私有记忆。[Workspace 规则](#workspace-规则)由另一行在旁注入。每个块都是独立的 surface message；同类的新块在语义上覆盖旧块——旧消息仍留在 Session 日志和 surface 中，直到压缩——没有变化的类别不追加内容。
+Member 每一步的上下文涵盖身份、Project ownership、Workspace 参与、待处理的 Task 和私有记忆。[Workspace 规则](#workspace-规则)由另一行在旁注入。每个块都是独立的 surface message；同类的新块在语义上覆盖旧块——旧消息仍留在 Session 日志和 surface 中，直到压缩——没有变化的类别不追加内容。
 
-ownership 和参与始终给出完整列表，包括 ownership 撤销为空，以及参与从多个 Workspace 缩为一个。每行 ownership 都写明该负责人在这一个 Project 里负责什么；没有记录的责任读作未说明——这是授权本身的普通事实，不是 Member 需要补上的缺口。
+ownership 和参与始终给出完整列表，包括 ownership 撤销为空、参与从多个 Workspace 缩为一个，并用 `[current working directory]` 标出当前 Session `workingDirectory` 所在的 Workspace。每行 ownership 都写明该负责人在这一个 Project 里负责什么；没有记录的责任读作未说明——这是授权本身的普通事实，不是 Member 需要补上的缺口。
+
+已读、压缩和 Session 换代后，Host 都通过同一份看板查询推导待办。注入块只列总数和至多六组动作、Workspace 与 Task ref，不带标题或消息正文。最后一项待办移走后，新的空列表会明确取代上下文里的旧提示。
 
 私有记忆先注入一份基线，即字节预算内的索引。`memory.md` 变化且仍有完整基线可见时，下一步只收到一条过期提示，注明文件位置和当前用量。是否已报告文件当前状态，以最新的完整记忆块为准。
 
@@ -21,14 +23,14 @@ ownership 和参与始终给出完整列表，包括 ownership 撤销为空，�
 ## Workspace 规则
 每个 Workspace 可以有一份 Team 自有的规则文件 `$DSH_HOME/agent-team/workspaces/<workspaceId>/rules.md`，放在所有仓库之外。它只装这支 Team 在这个 Workspace 共享的内容：协作约定、共享 checkout 纪律和本机环境线索。公开工程规则仍放仓库的 `AGENTS.md`，实时状态仍以账本为准。
 
-两个 Team preset 都挂载 `workspace-rules-context` 这一行，每个 Workspace 注入一个块。Member 读取它当前参与的 Workspace；team manager 读取所有已注册的 Workspace。普通 Session 和 fork 一个也不读。Host 从不创建这个文件，文件缺失时块内说明路径；只有 manager 被邀请新建它，Member 只有在记录一条自己被允许落地的规则时才创建。
+两个 Team preset 都挂载 `workspace-rules-context` 这一行，每个 Workspace 注入一个块。Member 读取它当前参与的 Workspace；每个 Workspace 的 team manager 读取该工作区自己的规则文件。普通 Session 和 fork 一个也不读。Host 从不创建这个文件，文件缺失时块内说明路径；只有 manager 被邀请新建它，Member 只有在记录一条自己被允许落地的规则时才创建。
 
 注入块写明文件路径，声明它低于 system、developer、user 指令和 `AGENTS.md`，并说明谁能改什么。manager 被告知自己是主编。Member 可以直接修正过时事实，或落地 Human 已经定下的规则（注明日期和 ref）；新立或推翻跨成员规则则先提给 Human。
 
 和私有记忆不同，文件一变就整份重新注入，因为读的人通常不是改的人。文件没变就不追加；压缩丢掉这个块之后会重新补上。预算是 8 KiB：超出时只注入预算内的完整开头行，并提示去读其余部分，文件本身绝不裁剪。
 
 ## 管理会话的记忆与 skills
-团队管理会话在 `$DSH_HOME/agent-team/manager/` 下有自己的私有空间——`memory.md`、`notes/` 与 `skills/`——它不属于任何 Member。这个目录比任何一个管理会话都活得久：重启、归档后重开、「新开对话」读的都是同一批文件，所以 Human 教给 manager 的东西不会随教它的那次对话消失。
+每个 Workspace 的团队管理会话在 `$DSH_HOME/agent-team/workspaces/<sanitizedId>/manager/` 下持有隔离的 `memory.md` 与 `notes/`，并跨区共享 `$DSH_HOME/agent-team/manager/skills/`（均不属于任何 Member）。配合 `<team-manager-workspace>` 与 `rules.md`，各区管理记忆彼此隔离并在重启、归档重开与「新开对话」中持续保留。
 
 manager 使用与 Member 相同的[私有记忆注入规则](#member-上下文注入)与 16 KiB 硬顶，但使用自己的措辞。注入块按 Session 的实际 cwd 描述私有 root 的位置。只有 `memory.md` 进入上下文；`notes/` 按块里给出的路径按需读取。
 

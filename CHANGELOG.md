@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Upgrade note**
+
+- Back up the shared Team ledger and upgrade all profiles using it together. The new Host adopts rules version 12 on startup. Hosts supporting only version 11 or earlier cannot reopen that ledger.
+
+**Added**
+
+- Adds a personal Task board filter and matching `team_task board` query. The board, Inbox and Member context distinguish work awaiting your action from work you own or are allowed to accept.
+- Links Tasks to original Main stream messages and published subscription events. Follow a request to each result, distinguish acceptance from closure and open the source from a Task.
+- Shows which open Tasks will return to you and which Projects and subscriptions depend on a Member before you archive them or withdraw them from a Workspace. This preview is also available in `team_overview`.
+- Gives each Workspace its own persistent Team manager Session rooted at that Workspace's checkout directory (loading its `AGENTS.md`, `<team-manager-workspace>` block, and `rules.md`), with workspace-qualified default titles (`团队管理 · <Workspace>`), isolated per-Workspace manager `memory.md` and `notes/` (while sharing `manager/skills/`), seamless Workspace switching inside Team manager, and lossless one-time migration of legacy single-pointer manager Sessions and memory.
+- Opens the current Workspace on Tasks awaiting your action, Projects and teammates. Five starter templates let you reuse or create teammates and review each Project’s owners and responsibilities before saving. Keyboard focus highlights the description toggles and owner checkboxes.
+- Adds a “Copy setup” flow in Add Agent → Use existing (prefilling description, model, and capabilities into an independent new Agent), subtle cross-Workspace badges (`跨 N 区` / `N WS`) on shared teammates, and direct join/withdraw Workspace controls (withdrawal asks for confirmation) inside the Edit Agent dialog.
+
+**Improved**
+
+- Identifies the reviewer on Tasks, highlights acceptance when it is your turn and distinguishes accepted work from unaccepted closures across the board, Inbox and original request.
+- Keeps the owner visible beside long linked Task titles and the Project name on screen on narrow displays. Stale personal actions disappear if the global board fails to refresh, with a retry available.
+- Keeps top-level Inbox and Task board global above the Workspace selector divider while adding `<Workspace> / <Project>` provenance and per-Workspace filter chips on multi-Workspace Task boards, and surfaces Workspace names, creation-Workspace tags, and configured capabilities in `team_overview`.
+- Flags handle conflicts upfront before bringing an existing Agent into another Workspace and updates member guidance to favor general-purpose persistent teammates over narrow functional role silos.
+
+**Fixed**
+
+- Restores Tasks to the correct board after a departing Member releases their last active Claim and returns responsibility. The upgrade also repairs previously stranded open Tasks.
+- Keeps derived Tasks visible in their source discussion after it becomes a Task, and retires outdated handover instructions after a second transfer.
+- Rejects conflicting Workspace and Worker target selections before dispatch, including on retries.
+- Resolves `@Handle` targets within the active Workspace scope (ignoring archived predecessors and rejecting non-participating handles cleanly), includes Workspace ids on multi-Workspace `team_task board` rows, tags the live `workingDirectory` checkout in Member Workspace context and `team_view`, and defaults cross-Workspace `team_worker` delegations to the target Project's checkout when the Member's Session cwd sits in another Workspace.
+
 **Other**
 
 - Certified against DSH `0.3.0-rc.2` and widened `engines.dsh` and all 56 `@deepseek-ai/dsh-*` peer ranges from `>=0.3.0-rc.1 <0.3.0-rc.2` to `>=0.3.0-rc.1 <0.3.1`.

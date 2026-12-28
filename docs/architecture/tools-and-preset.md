@@ -7,6 +7,7 @@ This page owns tool rosters, preset composition, and model-guidance placement. [
 ## Member preset
 
 - `team-member` in `cordis.patch.yml` is the sole Member composition (isolated under `isolate: { agentPresets: true }`). It adds coding capabilities, Team tools/guidance, Workspace instructions, bounded private memory, and [Workspace rules](../team-collaboration/memory-and-context.md#workspace-rules). Ordinary Sessions never receive Team prompts, tools, or memory.
+- Members keep a Task open for outstanding required checks. If only the Human can complete acceptance, the accountable hands it back with evidence. A separate activation step goes in a brief reply to the original request. This guidance leaves Host permissions unchanged.
 - Tool schemas (`tools`), system-prompt guidance sections, and on-demand skills (`<available_skills>` → `skill` tool) are separate input layers; a nested preset group isolates Team's skills registry and router ([Host authority](host-authority.md#member-capabilities-and-skills)).
 - `tool-fs` explicitly pins `applyPatch: false` (`shipping.spec.ts` asserts this) so `edit` remains the sole file-modification tool even if Host defaults change.
 
@@ -37,13 +38,17 @@ This page owns tool rosters, preset composition, and model-guidance placement. [
 ## Team manager preset
 
 - `team-manager` (`cordis.patch.yml`) composes a separate isolated coding surface for the [Team manager](../domain-model.md#team-manager) Session, deliberately omitting Member context/time/memory/compaction-adapter, Worker/rollover policy, and `extraToolGrants`.
-- Runs at `danger-full-access` with a persona data red line: under `$DSH_HOME`, read/write only `agent-team/manager/`, curated `agent-team/workspaces/` rules, and confirmed Member private assets—never Host SQLite files, and Member Sessions only via the canonical read-only reader.
+- Runs at `danger-full-access` with a persona data red line: under `$DSH_HOME`, read/write only the active Workspace's `agent-team/workspaces/<sanitizedId>/manager/` directory, the shared `agent-team/manager/skills/` directory, curated `agent-team/workspaces/` rules, and confirmed Member private assets—never Host SQLite files, and Member Sessions only via the canonical read-only reader.
 
 ### Directory reads and management writes
 
-- **Reads:** `team_overview` (bounded directory + `sessionEvidence` locator on `memberRef`, no message bodies or credentials) and `team_models` (reads Session controller catalog directly; excludes `team-manager` from `memberPresets`).
+- **Reads:** `team_overview` (bounded directory plus `sessionEvidence` and `impact` on `memberRef`, without message bodies or credentials) and `team_models` (reads Session controller catalog directly; excludes `team-manager` from `memberPresets`).
 - **Writes:** `member_create`, `member_update` (partial merge inside ledger lock; reports `applied`/`deferred:*`/`failed:*` beside receipt), `member_state` (`suspend`/`resume`/`archive`/`recover`), `member_workspace` (`join`/`leave` non-default Workspace), `project_create`, `project_owner` (`add`/`update`/`remove` responsibility), `project_update` (partial edit or `archive` with post-commit cleanup warnings).
 - Every write rides the Host's serialized ledger path with `requestId` idempotency (changed params under a reused id reject as collision). The isolated registry default remains `team-member`.
+
+- Before suspension or archival, read `team_overview` with the Member ref across Workspaces. For withdrawal, use only the target Workspace's rows. `impact` flags Projects losing their last enabled Agent owner and active subscriptions losing their last responsive Agent. It distinguishes a remaining Human, suspended recipients only and no other recipients.
+- Each Project's `returningTaskNumbers` lists open Tasks whose responsibility would return to the Human on archive or withdrawal. Numbers are local to the Project, even when another owner remains. Suspension keeps responsibility with the Member.
+- Suspension retains delivery markers. For an already suspended Member the preview flags the last remaining Agent grant or address. Paused subscriptions and deliberate empty recipient lists are excluded. The preview has no write effect and never changes routing.
 
 ### Current-manager authorization
 

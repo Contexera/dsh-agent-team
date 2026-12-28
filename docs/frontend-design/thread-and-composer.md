@@ -72,6 +72,14 @@ When the Host answers `main_unread_required` the draft stays, the stream is refr
 
 A file reaches the draft three ways and lands on one list: the picker, a paste that carries files, or a drop on the composer. A drag that carries files states itself in the composer's own status line before it lands, and the drop cancels the browser's default so a file released beside the composer cannot navigate the page to it.
 
+Choose **Link task** on a Main stream Message or published event to start a Task with one source. The composer keeps the draft and shows a removable source above it. It never inserts event text or adds a mention. Switching away from Task mode clears the link.
+
+The source lists linked Tasks with their owners and outcomes, including the distinction between accepted and closed without acceptance. Immediately adjacent cards from the same burst appear once. A later card, a card in a different page or one with unread attention keeps its own timeline entry.
+
+The Thread header, Inbox, source and Project board distinguish **Accepted** from **Closed without acceptance**. While a Task awaits review, the Host names the reviewer. The Thread highlights **Accept** only when it is your next action. The Human can still intervene earlier.
+
+**View sources** opens the source discussion or shows the original Main entry and its other Tasks in a dialog. Multiple sources get a picker. Looking up an old Main entry uses a single history window and leaves the Main read cursor untouched.
+
 ## Quoting a Message
 A Thread Message can be answered by picking the Message it answers. The affordance is unconditional: the reply action, the stored quote lines, and the composer banner are one feature the Host serves in full, so no surface asks whether quoting is available.
 

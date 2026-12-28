@@ -10,9 +10,11 @@ Upkeep craft (what earns a line, the three tiers, compaction and demotion) is ow
 The persona carries a resident map of where each kind of knowledge lives — `AGENTS.md`, the Workspace rules, the identity and ownership context, the ledger, the private space — and the rule that the index stays bounded with detail in the note it names; a Member's first-run `memory.md` scaffold states the same three sections. An ownership-update wake and the acceptance reminder each ask the Member to drop the memory lines they make stale.
 
 ## Member context injection
-A Member's per-step context is assembled as four classified blocks: identity, Project ownership, Workspace participation, and private memory. [Workspace rules](#workspace-rules) arrive through their own row beside them. Each block is a separate surface message; a later block of the same class supersedes the earlier one semantically — the earlier message stays in the Session log and surface until compaction — and an unchanged class appends nothing.
+A Member's per-step context covers identity, Project ownership, Workspace participation, pending Task actions and private memory. [Workspace rules](#workspace-rules) arrive through their own row beside them. Each block is a separate surface message; a later block of the same class supersedes the earlier one semantically — the earlier message stays in the Session log and surface until compaction — and an unchanged class appends nothing.
 
-Ownership and participation are always stated in full, including an empty ownership list and a participation list that shrank from several Workspaces to one. Each ownership line names what that owner answers for in the Project, and an unspecified responsibility is stated as unspecified — a neutral fact about the grant, not a gap the Member is expected to close.
+Ownership and participation are always stated in full, including an empty ownership list and a participation list that shrank from several Workspaces to one; the Workspace matching the Session's live `workingDirectory` is tagged `[current working directory]`. Each ownership line names what that owner answers for in the Project, and an unspecified responsibility is stated as unspecified — a neutral fact about the grant, not a gap the Member is expected to close.
+
+The Host derives pending actions from the same board query after a read, compaction or Session swap. The block gives the total and up to six action, Workspace and Task ref combinations. Subjects and message bodies stay out. When the last action moves away, an explicit empty update supersedes the earlier list.
 
 Private memory starts with a baseline: the index within its byte budget. When `memory.md` changes and an intact baseline is still visible, the next step gets a short stale-copy notice with the path and current usage. The newest intact memory block determines whether the current file state has already been reported.
 
@@ -23,14 +25,14 @@ A missing or unreadable index produces a notice with that state and its path, no
 ## Workspace rules
 Each Workspace can carry one Team-owned rules file, `$DSH_HOME/agent-team/workspaces/<workspaceId>/rules.md`, outside every repository. It holds what only this Team shares in this Workspace: collaboration conventions, shared-checkout discipline, and local environment clues. Public engineering rules stay in the repository's `AGENTS.md`; live state stays in the ledger.
 
-The `workspace-rules-context` row, mounted in both Team presets, injects one block per Workspace. A Member reads the Workspaces it participates in now; the Team manager reads every registered Workspace. Ordinary Sessions and forks read none. The Host never creates the file, so a missing file is stated with its path; only the manager is invited to start it, and a Member creates it only to record a rule its editing terms allow.
+The `workspace-rules-context` row, mounted in both Team presets, injects one block per Workspace. A Member reads the Workspaces it participates in now; a Workspace's Team manager reads that Workspace's rules file. Ordinary Sessions and forks read none. The Host never creates the file, so a missing file is stated with its path; only the manager is invited to start it, and a Member creates it only to record a rule its editing terms allow.
 
 The block names the file, states that it ranks below system, developer and user instructions and below `AGENTS.md`, and states who may edit what. The manager is told it is the primary curator. A Member may directly correct a stale fact or record a rule the Human already settled, citing date and ref, but proposes a new or overturned cross-Member rule to the Human instead.
 
 Unlike private memory, a changed file is injected in full again, because the reader is usually not the writer. An unchanged file appends nothing, and a compaction that drops the block brings it back. The budget is 8 KiB: past it, only whole leading lines up to the budget are injected, with a note to read the rest, and the file itself is never trimmed.
 
 ## Team manager memory and skills
-The Team manager Session keeps its own private space under `$DSH_HOME/agent-team/manager/` — `memory.md`, `notes/`, and `skills/` — and it is not a Member's. The directory outlives every manager Session: a restart, a reopen after archival, and "new conversation" all read the same files, so what the Human taught the manager survives the conversation that taught it.
+Each Workspace's Team manager Session owns an isolated `memory.md` and `notes/` under `$DSH_HOME/agent-team/workspaces/<sanitizedWorkspaceId>/manager/`, while `$DSH_HOME/agent-team/manager/skills/` is shared across all management Sessions and belongs to no Member. Along with `<team-manager-workspace>` and `rules.md`, each Workspace's management memory stays isolated across restarts, archival, and "new conversation".
 
 The manager uses the same [private-memory injection rules](#member-context-injection) and 16 KiB ceiling as a Member, with its own wording. Its block describes the private root relative to the actual Session cwd. Only `memory.md` enters context; `notes/` is read on demand from the paths the block names.
 

@@ -12,7 +12,10 @@
 
 - 所有变更通过 Host 权威提交单条持久化操作；投影、Inbox、工具、Remote 响应与 UI 严格派生自已提交操作，绝不维护并行权威。
 - 只有显式读取提交已读状态。当前 Session 可见性可满足[变更围栏](../team-collaboration/boundaries.zh.md#mutation-fences)并决定[上下文感知展示](../team-collaboration/tools.zh.md#team_thread)（`selectedThroughSequence`），但重放绝不依赖 Session。
-- 重放逐条精确重算期望 Inbox 增量。校验规则通过单调递增的 `team/rules-version-adopted` 标记演进（当前为版本 10，见 `ledger.ts`/`spec.ts`）；各段按其前序标记原样重放、无需数据迁移，旧构建遇到更高版本标记直接拒绝加载。
+- 重放逐条精确重算期望 Inbox 增量。校验规则通过单调递增的 `team/rules-version-adopted` 标记演进（当前为版本 12，见 `ledger.ts`/`spec.ts`）。各段按其前序标记重放，不改写旧记录。旧构建遇到更高版本标记会拒绝加载。
+
+- 版本 12 让离队成员同时交回推进责任和执行工作时，Task 状态仍由剩余 Claim 决定。采用此版本时，Host 按认领记录校正仍处于 `in_progress` 的未结任务，让早先离队后遗漏的安排和验收重新出现在待办里。
+- 重放时校验每个 Task 来源都在创建前已经存在、属于同一 Project 且类型正确。Host 根据 Task 创建记录重建反向索引。变更只刷新相关视图，不向来源 Thread 追加事实，也不推进它的 revision。
 
 ### Inbox 增量与回复引用
 

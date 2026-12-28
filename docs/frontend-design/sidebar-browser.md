@@ -4,7 +4,7 @@ English | [中文](sidebar-browser.zh.md)
 
 ## Workspace selector and lists
 
-Projects and Agents list only the selected Workspace’s content. Inbox, Task board, and Team manager are global destinations placed above the selector. If there is no Workspace or the old selection is no longer available, show a message where the selector would be instead of an inactive field.
+Projects, Agents, and Team manager belong to the selected Workspace. Inbox and Task board are cross-Workspace global destinations placed above a hairline scope divider above the selector. If there is no Workspace or the old selection is no longer available, show a message where the selector would be instead of an inactive field.
 
 The trigger is the bordered single-choice field shape the creation forms already use (`.workspaceTrigger`, 12px radius, 34px line, `aria-haspopup="menu"` plus `aria-expanded`), so the line that says where the reader is does not read as the first entry of the Projects list. It carries the selected folder tint permanently because it is always showing a selection, states the selection as its own text with the full path on `title`, and opens the public `Menu` with the current Workspace checked.
 
@@ -14,9 +14,9 @@ That menu is the only way to switch Workspaces, so it takes focus on open. A por
 
 The trigger takes `aria-current="page"` while the Workspace overview is the page on screen, exactly as the old selected row did, and takes the shared hover fill for it. The field's own layer is its resting background, so the fill is what marks the page.
 
-The Team manager is a global destination like the Inbox and Task board, not a Workspace-scoped row. The expanded sidebar and narrow drawer place its card after the Task board and before the Workspace selector; the collapsed desktop rail uses a 16px sliders glyph in the same position. The rail's order is top-down 对话 → 收件箱 → 任务看板 → 团队管理 → 项目 → Agents.
+Team manager is a per-Workspace destination under the Workspace selector, not a shared global conversation. The expanded sidebar and narrow drawer place its card directly below the Workspace selector and above Projects and Agents; the collapsed desktop rail places a hairline divider between Task board and the 16px sliders glyph. The rail's order is top-down 对话 → 收件箱 → 任务看板 → [divider] → 团队管理 → 项目 → Agents.
 
-The three global faces take the digits in that order — `⌥⌘1` Inbox, `⌥⌘2` Task board, `⌥⌘3` Team manager — registered through the shell's own shortcut service, so each is one rebindable command in its reference rather than a private key handler.
+The three top destinations keep their shortcut digits — `⌥⌘1` Inbox, `⌥⌘2` Task board, `⌥⌘3` Team manager (for the selected Workspace) — registered through the shell's own shortcut service, so each is one rebindable command in its reference rather than a private key handler.
 
 Persistent Projects/Agents sections use native button headers with `aria-expanded`, default expanded. Collapse state is a per-browser preference, not a Team fact: both panels are keyed per workspace, and `sidebar-sections.ts` persists them to one localStorage key (`dsh.agent-team.sidebar-sections`) with a read-through cache and an in-memory fallback when storage is unavailable. The Workspace selector is a field rather than a section, so it keeps no preference of its own. Rows remain quiet: Projects keep `#`; Agent rows use avatars and presence.
 
@@ -46,7 +46,7 @@ A question mark beside the sidebar's Projects label, and another beside this sec
 
 When a Member's generation is swapped, the Agents panel observes the old→new Session binding and follows exactly once — only when the embedded page equals the observed old live Session id — and never redirects an archive view. The Agent editor offers a separate, confirmed request to recycle a generation through `recycleMember`. The Host may decline the request. Memory and Task state survive a generation change.
 
-The narrow rail's content icons read top-down Inbox (`IconQueueOutlineRegular`) → Task board (`IconChecklistOutlineRegular`) → Team manager (`IconSlidersTwoOutlineRegular`) → Projects (`IconListPenOutlineRegular`) → Agents (`IconAgentPresetOutlineRegular`), all at 16px; the member icon stays unused by the rail.
+The narrow rail's content icons read top-down Inbox (`IconQueueOutlineRegular`) → Task board (`IconChecklistOutlineRegular`) → divider → Team manager (`IconSlidersTwoOutlineRegular`) → Projects (`IconListPenOutlineRegular`) → Agents (`IconAgentPresetOutlineRegular`), all at 16px; the member icon stays unused by the rail.
 
 The Inbox and Task board icons are destinations: clicking one opens its page and expands the sidebar; the Projects/Agents icons expand the sidebar and focus their section header. Agent creation carries no Project page and the Agent editor carries no membership section.
 
@@ -64,9 +64,15 @@ There is no second door outside the window: a `worker:` number is never shown on
 
 The block reads through the `memberReminders` Remote and withdraws through `cancelMemberReminder`, never optimistically — the row keeps its withdraw affordance until the Host answers with the cancelled state, and then leaves the list. Project participation follows Thread activity. Creating a Project starts with its Human owner. A Member outside any Project stays reachable by DM.
 
-The Add Agent dialog uses the public `SegmentedControl` to switch between creating an Agent and bringing one from another Workspace. Arrow keys change tabs. The new Agent draft survives switching. The shared `TeamMemberRow` roster includes enabled or suspended Members who have yet to join this Workspace. A successful `joinWorkspace` appears after a refresh. Retry reuses the failed request.
+The Add Agent dialog uses the public `SegmentedControl` to switch between creating an Agent and bringing one from another Workspace. Arrow keys change tabs, and the new Agent draft survives switching. The Use existing list shows enabled or suspended Members not yet in this Workspace, with each row naming its participating Workspaces (marking its home Workspace). Handle conflicts against the current Workspace disable Bring in upfront with a warning.
 
-The row's destructive action splits by context — on a non-creation Workspace it withdraws that participation only (with its own confirm copy stating what stays), while on the creation Workspace it archives the whole Member, naming the other Workspaces it will disappear from. There is deliberately no per-Workspace badge on Agent rows: participation is visible through presence in each Workspace's list, not through labels. Members appear in every participated Workspace's list through the Host's participation projection — no Client-side filtering on top.
+Each candidate also offers Copy setup, switching to Create new with its description, model, and capabilities prefilled (blanking the handle on conflict) so unrelated Workspaces can create an independent Agent with a fresh Session and memory. Bring in calls `joinWorkspace` and retries the same request; Agent editor dialogs display each Member's participating Workspaces (marking its home Workspace) and let the Human directly join eligible Workspaces or withdraw non-home ones non-optimistically. Withdrawal asks for inline confirmation first.
+
+A Member joining another Workspace keeps their Session and memory and can read and participate in all its Projects. Grant Project ownership separately.
+
+Confirming an archive previews affected Projects, returning Task numbers and subscriptions across Workspaces. Leaving covers the selected Workspace only. A failed preview offers a retry. The preview never reassigns a recipient.
+
+The row's destructive action splits by context — on a non-creation Workspace it withdraws that participation only (with its own confirm copy stating what stays), while on the creation Workspace it archives the whole Member, naming the other Workspaces it will disappear from. Single-Workspace Agent rows carry no Workspace badge; only Members shared across >1 Workspace show a compact count chip (`{count} WS`) with participating Workspaces in `title`. Members appear through the Host's participation projection alone.
 
 Roster rows keep a 2px gap. Captions and loading or empty states use 12px type with 18px line height. On very narrow rows, the action moves below the identity.
 
@@ -95,7 +101,7 @@ What centres is the label, not the group it would lay out with the chevron. Cent
 
 The footer's settings seat (`sidebar.settings`) is deliberately left to the shipped Settings row, which keeps it in both modes. The Team's own settings page registers on `settings.section`, so it stays reachable from the sidebar it belongs to. The former 「成员 / Members」 entry and its read-only roster dialog are retired: the Agent panel already lists every Member with its actions, and the roster only restated that list.
 
-The three global cards and the Workspace selector read as one stack: every gap between them is that control's own 2px top step (the shipped list's within-group step), never the previous row's bottom, and the selector keeps its field chrome inside the same rhythm — the same unit, in the selector's own form. The Inbox card's 4px top is the stack's step off the exit slab above it, not part of the stack's internal rhythm.
+Inbox and Task board share one 2px-stepped global stack (Inbox opens 4px off the exit slab), followed by a 1px hairline scope divider. Below it, the Workspace selector and the active Workspace's Team manager row share the same 2px step, keeping the selector's field chrome inside the column's rhythm.
 
 The browsing seat paints no bottom fade of its own. DSH moved the fade out of the browsing tree into the shell's sidebar scroll region, which paints one 24px overlay over the slot content at the region's foot; a copy inside the seat would be a second gradient over the same seam, doubling the alpha mid-fade and stopping at a different inline edge. The journey asserts the seat paints no overlay of that shape, and the shell's own fade is the host's to test.
 
@@ -120,7 +126,11 @@ The number lives in the control's accessible name on both rails (`收件箱，6 
 
 While the Inbox page stands, the card/icon carries `aria-current="page"` — and the rail icon wears the card's own current-page fill, because the icon-only rail has no label and the fill is the only thing that can say where the reader is.
 
-`TeamConversation` also renders the manager gate before its Thread | Project | Inbox | Task board | welcome faces. The manager destination takes the main seat without clearing the Team face underneath; selecting Inbox or the Task board closes it and replaces that face. Selecting Inbox or the Task board also clears the Project/Thread faces and each other. From an Inbox row, Back lands on that row's Project — the Inbox is never pushed onto the back path; re-enter it through the card or the rail icon.
+`TeamConversation` renders the manager gate before Thread | Project | Inbox | Task board | `TeamWorkspaceOverview` (or welcome when no Workspace exists). The overview shows the current Workspace’s next actions, Projects and teammates. Picking the current Workspace again from a Project or Thread returns to it. Selecting Inbox or Task board closes the manager gate and clears Project/Thread faces. From an Inbox row, Back lands on that row's Project.
+
+An empty Workspace offers five templates. Once a Project or teammate exists, open them with Team templates. Only open Tasks with a Host-provided `nextAction` appear as pending. Open a row to go to its Thread. A failed board read offers retry and hides stale work.
+
+Choose an existing active teammate or create one, then review the owner grants for each new Project. Each Project suggests one owner alongside the Human. Adjust the selection and responsibility before saving. Reusing a Member preserves their identity, model and Session. Retrying in the same dialog skips confirmed writes and reuses the request ID for unchanged steps.
 
 ### Page frame and header
 
@@ -189,6 +199,8 @@ The badge subscribes the same way for its totals and re-pulls only totals (`limi
 The badge additionally refreshes from every completed durable read: the Host's changes stream deliberately never wakes on reads (a read changes no shared projection), but the read consumes this reader's unread facts, markers included. Both read paths count — a Thread's page and a Project's Main stream move the same private watermark, and the Host derives both Inbox slices from it, so a badge that listened to only one of them left a Project's unread standing after the read that consumed it.
 
 ## Task board (任务看板)
+
+The global board offers all open Tasks, pending actions and Tasks I own or execute within the selected Workspace scope. The counts follow that scope. Action labels tell the reader when to organize work, execute a Claim or review a delivery. A different default reviewer is named even when the reader also has permission to accept. Once all remaining Claims are done, cards credit the people who delivered the work while the Task awaits acceptance. A contributor who also owns the Task keeps a single avatar.
 
 The Task board entry is the Inbox entry's sibling: one card on the wide rail above the Workspace selector, its own checklist glyph at the same tertiary ink, and the rail icon immediately after Inbox. It opens the one cross-Workspace board (`TeamTaskBoardPage`), which groups every visible Workspace's open Tasks into the three open-status columns and carries the Project board's card language — dot, number, subject, accountable owner, and the 待验收 badge — without the Project board's unread badges, which stay per-Thread facts on the Project face.
 

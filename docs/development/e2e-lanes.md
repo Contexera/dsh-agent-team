@@ -63,22 +63,22 @@ Set `DSH_E2E_SCHEDULING=serial` on a constrained machine to force one serial bat
 ### `team-main-stream-and-board`
 
 - **File and command:** `scripts/e2e/team-main-stream-and-board.e2e.ts` — `npm run test:browser -- team-main-stream-and-board`
-- **Real Web/Harness contract:** Main stream posting, discussion/Task creation, Project owner dialog, Task board card focus (keyboard/mouse), and taskless thread ref-chip navigation.
+- **Real Web/Harness contract:** Main stream posting, discussion/Task creation, linked request outcomes, personal board, Project owner and archive preview dialogs, Task board card focus (keyboard/mouse), and taskless thread ref-chip navigation.
 - **Lower-layer tests:** `packages/agent-team/tests/main-read-context.spec.ts`, `body-authored-mentions.spec.ts`, and Client Main/Board specs.
 - **Trigger:** Main stream, Task board, ref-chip navigation, or Project owner dialog UI changes.
 - **Required evidence:** `artifacts/browser/main-stream/`, `ui-04/`, `ui-02/` (`1440` and `390` viewports), focus assertions.
 - **Not responsible for:** Full Team entry/exit restoration or Worker lifecycle.
-- **Scale and cost:** 4 tests.
+- **Scale and cost:** 5 tests.
 
 ### `team-manager`
 
 - **File and command:** `scripts/e2e/team-manager.e2e.ts` — `npm run test:browser -- team-manager`
-- **Real Web/Harness contract:** Shipped Conversation integration with `team-manager` preset, Manager session replacement, reload recovery, stale-read guard, Sidebar/Project owner projection, and ordinary Session restoration.
+- **Real Web/Harness contract:** Per-Workspace `team-manager` Conversation, Hero Workspace switch, replacement, reload, stale-read guard, cross-Workspace Agent import/copy, team creation from a template, the multi-Workspace Task board, Sidebar/owner projection, and ordinary Session restore.
 - **Lower-layer tests:** `packages/agent-team/tests/manager-session.spec.ts`, `manager-writes.spec.ts`, `manager-reads.spec.ts`, and `manager-skills.spec.ts`.
 - **Trigger:** `team-manager` preset, Manager session routing, `cordis.patch.yml` manager rows, or shipped Conversation slot changes.
 - **Required evidence:** `artifacts/browser/team-manager/` (`1440` and `390` viewports), ordinary Session restoration.
 - **Not responsible for:** `team-member` tool execution or live model quality.
-- **Scale and cost:** 3 tests.
+- **Scale and cost:** 5 tests.
 
 ### `team-settings-and-tools`
 
@@ -93,7 +93,7 @@ Set `DSH_E2E_SCHEDULING=serial` on a constrained machine to force one serial bat
 ### `team-subscriptions`
 
 - **File and command:** `scripts/e2e/team-subscriptions.e2e.ts` — `npm run test:browser -- team-subscriptions`
-- **Real Web/Harness contract:** Read-only Project subscription display (no Human write controls), and published subscription event projection as script data in narrow/desktop layouts.
+- **Real Web/Harness contract:** Read-only Project subscription display (no Human write controls), published events as script data in narrow/desktop layouts, and event-to-Task navigation in both directions.
 - **Lower-layer tests:** `packages/agent-team/tests/` subscription/webhook Host specs and `packages/client-agent-team/tests/` subscription specs.
 - **Trigger:** Project subscription projection, event formatting, or subscription UI layout changes.
 - **Required evidence:** `artifacts/browser/subscriptions/` (`1440` and `390` viewports).

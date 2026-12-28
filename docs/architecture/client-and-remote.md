@@ -18,7 +18,9 @@ The browser build removes model-facing schema descriptions, JSON Schema projecti
 
 Read requests state their purpose instead of sharing one projection shape. `view` takes `includeCatalog` only when the caller wants the Task/Thread/Claim catalog of the whole request scope — the address book the model-facing `team_view` renders; the Client's reads never ask for it and render the page they requested.
 
-`managerSession({})` resolves the Host-owned manager without a caller-selected identity. `newManagerSession({expectedSessionId})` replaces only the Session that caller currently sees; a stale id observes the current Session instead of creating another. Both return one union: `ready` with the Session and Workspace ids, `no-workspace` as an ordinary empty state, or `unavailable` with a structured Host diagnostic.
+`managerSession({workspaceId?})` resolves one Workspace's Host-owned manager (defaulting to the Host's default Workspace when omitted). `newManagerSession({expectedSessionId, workspaceId?})` replaces only that Workspace's Session while the caller's id is still current; a stale id observes the current Session instead of creating another.
+
+Both return one union: `ready` with the Session and Workspace ids, `no-workspace` as an ordinary empty state, or `unavailable` with a structured Host diagnostic.
 
 `sessionOwnership({sessionIds})` classifies current and retained Team Sessions as `manager` or `member`. Its authority is the private manager lineage and Member ledger, including archived and cold Sessions; id prefixes and preset labels are not ownership evidence.
 
@@ -53,11 +55,13 @@ Restoration reselects the Team panel unless another panel was already selected a
 
 ### Manager navigation
 
-The manager destination is a gate, not a Team conversation surface. While `manager: true` has no resolved id, the `main` conversation shadow renders a thin loading or error state. It calls `managerSession({})`; on `ready` it opens that Session through the shipped workspace controller, records the runtime id, and stands down so the shipped Conversation owns the main seat with its ordinary composer. A late resolution after the reader leaves is ignored.
+The manager destination is a Workspace-scoped gate, not a Team conversation surface. While `manager: true` has no resolved id, the `main` conversation shadow renders a thin loading or error state and calls `managerSession({workspaceId})`. On `ready` it opens that Session through the shipped workspace controller, records the runtime id, and yields the main seat to the shipped Conversation.
 
-`unavailable` keeps the gate with the Host diagnostic and a retry; no sendable Team composer appears. `no-workspace` leaves Team and invokes the shipped choose/create-Workspace flow. The manager destination itself persists only `manager: true`; the resolved `managerSessionId` and ordinary `returnToSessionId` stay runtime-only, so a cold restore resolves through the Host again.
+Switching Workspaces while on the manager re-aims the gate at the new Workspace's manager Session while keeping the original return target; late resolutions for an earlier Workspace or after leaving are ignored.
 
-The shipped session header replaces its preset label with a new-conversation action only while the current manager Session is displayed. It calls `newManagerSession({expectedSessionId})` with that Session id, opens the successor, and updates the runtime destination. Opening a Host-resolved id makes bounded catalog retries when reload joined an earlier pull that did not contain it.
+`unavailable` keeps the gate with the Host diagnostic and a retry; no sendable Team composer appears. `no-workspace` leaves Team and invokes the shipped choose/create-Workspace flow. The manager destination persists `manager: true` beside the selected `workspaceId`; resolved `managerSessionId` and ordinary `returnToSessionId` stay runtime-only, so a cold restore resolves through the Host again.
+
+The shipped session header replaces its preset label with a new-conversation action only while the current manager Session is displayed. It calls `newManagerSession({expectedSessionId, workspaceId})` with that Session and Workspace id, opens the successor, and updates the runtime destination without disturbing other Workspaces. Opening a Host-resolved id makes bounded catalog retries when reload joined an earlier pull that did not contain it.
 
 Explicit Team navigation closes the manager destination; leaving restores the captured ordinary Session when it still exists. If cold restoration found the manager already seated, the return target is the newest visible ordinary, non-Team Session in the Host-returned Workspace. With no surviving target, leaving uses the shipped new-Session flow with its default preset and Workspace choice.
 
@@ -67,7 +71,9 @@ The create-time guard wraps the public `ISessions.create` boundary. For an impli
 
 This guard excludes only blank reuse. [Manager archival](workspace-session-storage.md#publication-and-archival) keeps retired history out of the active list. A current manager viewed in the ordinary list still keeps its fixed composition.
 
-While a manager is displayed, temporary slot replacements remove its hero preset picker, header preset label, and permission control. They release on every other Session so the shipped controls return. This is presentation only, not a grant or authorization lock; [Tools and preset](tools-and-preset.md#team-manager-preset) owns the Host composition and execution guard.
+While a manager is displayed, temporary slot replacements remove its hero preset picker, header preset label, and permission control, and replace `conversation.hero.workspace` so picking another Workspace on a blank manager switches directly to that Workspace's manager Session instead of dropping into an ordinary blank Session.
+
+On retired manager history viewed in ordinary mode, that picker stays inert. All replacements release on every other Session so the shipped controls return. This is presentation only, not an authorization lock; [Tools and preset](tools-and-preset.md#team-manager-preset) owns the Host composition and execution guard.
 
 ### Slot declaration authority
 

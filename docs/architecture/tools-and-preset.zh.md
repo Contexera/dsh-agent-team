@@ -7,6 +7,7 @@
 ## Member preset
 
 - `cordis.patch.yml` 中的 `team-member` 是唯一 Member 组合（隔离于 `isolate: { agentPresets: true }`），挂载编码能力、Team 工具/指引、Workspace 说明、有界私有记忆与 [Workspace 规则](../team-collaboration/memory-and-context.zh.md#workspace-规则)。普通 Session 绝不接收 Team 提示、工具或记忆。
+- Member 在必要检查尚未做完时保留未结 Task。若只有 Human 能完成验收，负责人应附上证据并转交。若只差生效操作，在原请求下简短说明。此指引不改变 Host 权限。
 - 工具 schema（`tools`）、系统提示分段与按需技能（`<available_skills>` → `skill` 工具）分属三层；嵌套 preset 组隔离 Team 技能注册表与路由器（见 [Host authority](host-authority.zh.md#member-capabilities-与-skills)）。
 - `tool-fs` 显式固定 `applyPatch: false`（由 `shipping.spec.ts` 断言），确保 `edit` 始终是唯一文件修改工具。
 
@@ -37,11 +38,14 @@
 ## Team manager preset
 
 - `team-manager`（`cordis.patch.yml`）为 [Team manager](../domain-model.zh.md#team-manager) Session 提供独立隔离的编码面，刻意排除 Member 上下文/时钟/记忆/压缩适配、Worker/换代策略与 `extraToolGrants`。
-- 运行于 `danger-full-access`，persona 携带数据红线：`$DSH_HOME` 下仅读写 `agent-team/manager/`、维护的 `agent-team/workspaces/` 规则及已确认的 Member 私有资产，绝不直读 Host SQLite 文件，读取 Member Session 仅经官方只读 reader。
+- 运行于 `danger-full-access`，persona 携带数据红线：`$DSH_HOME` 下仅读写当前 Workspace 的 `agent-team/workspaces/<sanitizedId>/manager/` 目录、共享 `agent-team/manager/skills/` 目录、维护的 `agent-team/workspaces/` 规则及已确认的 Member 私有资产，绝不直读 Host SQLite 文件，读取 Member Session 仅经官方只读 reader。
 
 ### 目录读取与管理写入
 
-- **读取：** `team_overview`（有界目录，按 `memberRef` 附加 `sessionEvidence` 定位器，不含消息正文或凭据）与 `team_models`（直读 Session 控制器目录；`memberPresets` 排除 `team-manager`）。
+- 暂停或归档前，用 `team_overview` 按 Member ref 查看所有 Workspace 的影响。撤回参与时只看目标 Workspace。`impact` 标出即将失去最后一位已启用 Agent 负责人的 Project，以及将失去最后一位可响应 Agent 的活跃订阅，并区分仍有 Human、其余收件人均暂停、没有其他收件人。
+- 每个 Project 的 `returningTaskNumbers` 列出归档或退出时将交还 Human 负责的未结 Task 编号。编号属于该 Project，即使还有其他负责人也会列出。暂停保留原有任务责任。
+- 暂停保留投递标记。对已暂停的 Member，预览标出最后一份 Agent 授权或收件地址。已暂停的订阅和刻意留空的收件人列表不参与。预览不写入，也不改派。
+- **读取：** `team_overview`（有界目录，按 `memberRef` 附加 `sessionEvidence` 定位器和 `impact`，不含消息正文或凭据）与 `team_models`（直读 Session 控制器目录；`memberPresets` 排除 `team-manager`）。
 - **写入：** `member_create`、`member_update`（账本锁内局部合并；回执附 `applied`/`deferred:*`/`failed:*`）、`member_state`（`suspend`/`resume`/`archive`/`recover`）、`member_workspace`（非默认 Workspace 的 `join`/`leave`）、`project_create`、`project_owner`（`add`/`update`/`remove` 职责）、`project_update`（局部编辑或带清理告警的 `archive`）。
 - 所有写入走 Host 串行账本路径并支持 `requestId` 幂等（同 id 改参按冲突拒绝）。隔离注册表默认仍为 `team-member`。
 

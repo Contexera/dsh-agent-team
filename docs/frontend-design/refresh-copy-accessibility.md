@@ -7,7 +7,7 @@ English | [中文](refresh-copy-accessibility.zh.md)
 
 A Project change refreshes the page, but refreshes subscriptions only while the Subscriptions tab is active. Selecting that tab reads the list; loaded rows stay visible during a reread. Superseded page and subscription responses are ignored.
 
-If the finished column expands while a shorter board refresh is in flight, only that refresh's board result is ignored; its other reads still apply.
+If the **Finished** column expands while a shorter board refresh is in flight, only that refresh's board result is ignored; its other reads still apply.
 
 Thread passive changes merge into current facts; the durable read pointer advances automatically on open and on every arrival (a bounded read's remainder drains through the serial continuation loop), and `newFactsCount` only drives the pure jump hint. `loadOlder` has concurrency protection.
 

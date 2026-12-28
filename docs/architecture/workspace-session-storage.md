@@ -40,32 +40,34 @@ Diagnostics carry detail and, when available, the artifact location, Session id,
 
 ## Team manager Session
 
-The Host owns one dedicated [Team manager](../domain-model.md#team-manager) Session. Its durable destination is a singleton `pointer` row in the private `agent_team_manager` domain, in the same SQLite file as Team but outside the operation ledger. The row stores `{sessionId, workspaceId, previousSessionIds?}`; the optional lineage keeps replaced managers recognizable as Team-owned history, and old pointers without it remain readable.
+The Host owns one dedicated [Team manager](../domain-model.md#team-manager) Session per Workspace. Durable destinations live in the private `agent_team_manager` domain's `pointer` table under `workspace:<workspaceId>`, in the same SQLite file as Team but outside the operation ledger.
 
-`workspaceId` is restoration and display metadata, not a second existence authority. A pointer-store open failure is logged and leaves the manager unavailable without failing Host boot or the Team ledger.
+Each row stores `{sessionId, workspaceId, previousSessionIds?}`; the optional lineage keeps replaced managers recognizable as Team-owned history. A legacy home-wide `'current'` pointer stays readable for its recorded Workspace and migrates onto `workspace:<workspaceId>` on that Workspace's next write.
 
-First creation prefers the default Workspace initialized by the Harness controller, then tries the registry in order; when none is usable it returns `no-workspace` and creates no Session. An existing Session resumes only in a Workspace whose path exactly matches its stored cwd.
+`workspaceId` anchors the Session's checkout directory and restoration target, not a second Workspace existence authority. A pointer-store open failure is logged and leaves managers unavailable without failing Host boot or the Team ledger.
+
+An explicit `workspaceId` opens or creates that Workspace's manager Session rooted at its checkout path and titled `团队管理 · <Workspace Title>` (`团队管理` when untitled; custom renames are preserved). Omitting `workspaceId` prefers the default Workspace initialized by the Harness controller, then tries the registry in order; when none is usable it returns `no-workspace` and creates no Session. An existing Session resumes only in a Workspace whose path matches its stored cwd.
 
 ### Open and replacement rules
 
-Open, new conversation, and startup restore share one serialized chain. Concurrent first opens create one Session, and concurrent new-conversation requests with the same expected id create one successor.
+Open, new conversation, and startup restore serialize per Workspace (different Workspaces progress independently). Concurrent first opens for one Workspace create one Session, and concurrent new-conversation requests with the same expected id create one successor.
 
 | Entry point | When the registered Session is archived or missing |
 | --- | --- |
-| Open | Creates a replacement. An absent pointer also allows creation. |
-| New conversation with a stale expected id | Looks up the current pointer. If its Session is lost, returns `unavailable` without creating a replacement. |
-| Startup restore | Leaves the pointer alone for the next open. Startup can resume a Session but never creates one. |
+| Open | Creates a replacement for that Workspace. An absent pointer also allows creation. |
+| New conversation with a stale expected id | Looks up that Workspace's current pointer. If its Session is lost, returns `unavailable` without creating a replacement. |
+| Startup restore | Restores every non-archived per-Workspace pointer in parallel and leaves missing or archived pointers alone. Startup never creates a Session. |
 
 These rules also apply if archival is discovered after the stored read, or if resume reports `missing` when opening the log for writing. An unreadable log (`refused`, `corrupt`, `io`, or `unknown`) is not a missing log. Those failures and pointer read/write errors return `unavailable`, not a replacement.
 
 ### Publication and archival
 
-Replacement persists the pointer before publishing the successor, immediately denying the old manager. Each live generation owns its Agent handle, tool policy, and skill mount. Cleanup stops that handle before releasing its policy and mount. If the handle fails to stop, the guard stays installed and denies execution.
+Replacement persists that Workspace's pointer before publishing the successor, immediately denying that Workspace's old manager without affecting other Workspaces. Each live generation owns its Agent handle, tool policy, and skill mount. Cleanup stops that handle before releasing its policy and mount. If the handle fails to stop, the guard stays installed and denies execution.
 
 The Host then tries to archive the retired Session without deleting its log. An archival failure logs a warning without rolling back the successor. Workspace archival and pointer persistence are separate, so a race can leave an archived Session registered; the next open can replace it.
 
 ### Private manager resources
 
-Manager-private resources live under `$DSH_HOME/agent-team/manager`: `memory.md`, `notes/`, and `skills/`. They are not ledger facts. [Host authority](host-authority.md#member-capabilities-and-skills) owns the isolated skill roots and their precedence.
+Each Workspace's manager owns an isolated `memory.md` and `notes/` under `$DSH_HOME/agent-team/workspaces/<sanitizedWorkspaceId>/manager`, while `$DSH_HOME/agent-team/manager/skills/` stays shared across Workspaces. Legacy `$DSH_HOME/agent-team/manager/{memory.md,notes/}` files migrate losslessly once onto the legacy `'current'` pointer's Workspace. None are ledger facts. [Host authority](host-authority.md#member-capabilities-and-skills) owns skill precedence.
 
-The manager's preset row injects memory only for the exact current manager Agent, not through the Member context plugin. [Memory and context](../team-collaboration/memory-and-context.md#team-manager-memory-and-skills) owns the shared injection rules and the manager's cwd-relative wording.
+The manager's preset row injects both the active `<team-manager-workspace>` scope block and the private memory index only for a live registered manager Agent, not through the Member context plugin. [Memory and context](../team-collaboration/memory-and-context.md#team-manager-memory-and-skills) owns the shared injection rules and cwd-relative wording.

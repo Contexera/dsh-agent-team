@@ -4,7 +4,7 @@
 
 ## Workspace 选择器与侧栏列表
 
-Projects 和 Agents 列表只显示当前 Workspace 的内容。收件箱、任务看板和 Team manager 是全局入口，放在选择器上方。没有可选 Workspace 或原选择已失效时，选择器的位置显示提示，而不是不可用的空字段。
+Projects、Agents 与 Team manager 均归属当前选中的 Workspace。收件箱和任务看板是跨工作区的全局入口，放在选择器上方并由一条细分隔线隔开。没有可选 Workspace 或原选择已失效时，选择器的位置显示提示，而不是不可用的空字段。
 
 触发器沿用创建表单里单选字段的带框形态（`.workspaceTrigger`，12px 圆角、34px 行高、`aria-haspopup="menu"` 加 `aria-expanded`）。这行「你在哪」因此不被读成项目列表的第一项。触发器常驻 business 色文件夹图标，因为它始终在展示一个选择。触发器以自身文本写出所选 Workspace，完整路径挂 `title`。点击打开公共 `Menu` 并勾选当前项。
 
@@ -14,9 +14,9 @@ Projects 和 Agents 列表只显示当前 Workspace 的内容。收件箱、任�
 
 Workspace 概览是当前页时，概览携带 `aria-current='page'`。与原先被选中的那一行一致，取共享 hover 底色作为标记。字段自己的那层底色就是常态。底色才是「当前页」的记号。
 
-Team manager 和收件箱、任务看板一样是全局面，不是某个 Workspace 里的行。展开侧栏与窄抽屉把它的卡片放在任务看板之后、Workspace 选择器之前；桌面收起 rail 在同一位置使用 16px 的 sliders 图标。rail 自上而下的顺序是「对话 → 收件箱 → 任务看板 → 团队管理 → 项目 → Agents」。
+Team manager 归属当前 Workspace，不再是全 home 共用的单一会话。展开侧栏与窄抽屉把它的卡片放在 Workspace 选择器正下方、项目与 Agents 之上；桌面收起 rail 在任务看板与 16px sliders 图标之间加细分隔线。rail 自上而下是「对话 → 收件箱 → 任务看板 → 分隔线 → 团队管理 → 项目 → Agents」。
 
-三个全局面按这个顺序取数字键——`⌥⌘1` 收件箱、`⌥⌘2` 任务看板、`⌥⌘3` 团队管理——注册进壳自己的快捷键服务，所以每一条都是速查表里可改键的命令，而不是私有的 keydown。
+三个快捷键仍保持原序——`⌥⌘1` 收件箱、`⌥⌘2` 任务看板、`⌥⌘3` 当前工作区的团队管理——注册进壳自己的快捷键服务，每条都是速查表里可改键的命令，而非私有 keydown。
 
 骨架：「项目」「Agents」两个常驻分区共用原生 button 折叠头。折叠头是原生 button（`TeamSidebarSection`，`aria-expanded`，默认展开）。两个分区同处一个滚动容器，分区头右侧只放新增按钮。折叠状态是本浏览器偏好，不是 Team fact。两个面板均按工作区分键，经 `sidebar-sections.ts` 写 localStorage。key 是 `dsh.agent-team.sidebar-sections`。刷新与重挂载后保持，不进 ledger。工作区选择器是字段而非分区，自身不存折叠偏好。
 
@@ -68,13 +68,21 @@ Agent 卡片会话视图里，Agent 行的头像与文案整体是选择按钮�
 
 Member 换代时，Agents 面板观察这个 Member 的旧→新 Session 绑定。Agents 面板仅在嵌入页正是被观察的旧 live Session id 时恰好跟随一次。归档视图不跳转。
 
-窄屏 rail 的内容图标自上而下：收件箱（`IconQueueOutlineRegular`）→ 任务看板（`IconChecklistOutlineRegular`）→ Team manager（`IconSlidersTwoOutlineRegular`）→ 项目（`IconListPenOutlineRegular`）→ Agents（`IconAgentPresetOutlineRegular`），均为 16px。成员图标 rail 不用。收件箱与任务看板图标是目的地。点击打开各自页面并请求展开侧栏。Team manager 图标直接打开 manager 目的地；项目/Agents 图标点击请求展开侧栏，并聚焦对应分区头部。
+窄屏 rail 的内容图标自上而下：收件箱（`IconQueueOutlineRegular`）→ 任务看板（`IconChecklistOutlineRegular`）→ 分隔线 → Team manager（`IconSlidersTwoOutlineRegular`）→ 项目（`IconListPenOutlineRegular`）→ Agents（`IconAgentPresetOutlineRegular`），均为 16px。成员图标 rail 不用。
+
+收件箱与任务看板图标是目的地，点击打开各自页面并请求展开侧栏；Team manager 图标直接打开 manager 目的地；项目/Agents 图标点击请求展开侧栏，并聚焦对应分区头部。
 
 Agent 创建和编辑不管理 Project 参与关系。新建 Project 时只有 Human 负责人。未参与 Project 的 Member 仍可经 DM 联系。
 
-「添加 Agent」使用公共 `SegmentedControl` 切换「创建新 Agent」与「引入已有 Agent」，支持方向键切换，保留新建草稿。`TeamMemberRow` 只列出尚未加入当前 Workspace 的 enabled 或 suspended Member。提交调用 `joinWorkspace`，失败重试复用请求，成功后随 Workspace 重取显示。
+「添加 Agent」用 `SegmentedControl` 切换「创建新 Agent」与「引入已有 Agent」，支持方向键并保留草稿。引入列表展示尚未加入当前 Workspace 的 enabled/suspended 成员，注明来源工作区（标出创建工作区），并在当前区已有同名 handle 时前置禁用「引入」且提示原因。
 
-行上的破坏性动作按上下文分档。非创建 workspace 显示「从此 Workspace 撤回」。退出仅针对该参与。确认文案陈述其他 workspace 的工作、session 与私有记忆不受影响。创建 workspace 显示「归档」。全量归档，多参与时注明同时从其他 N 个 workspace 收起。Agent 行上刻意不加按 workspace 的归属徽标。参与关系就在每个已参与 workspace 列表中的出现里，依据 Host 参与投影。Client 不再叠加过滤。
+每行同时提供「复制配置」：切回新建标签页并预填说明、模型与能力配置（同名冲突时留空名称），便于为无关业务创建独立会话与记忆的新 Agent。引入调用 `joinWorkspace` 并复用重试请求；「编辑 Agent」弹窗同步展示所属工作区列表（标出创建工作区），并支持非乐观地直接加入其他工作区或撤出非创建工作区。撤出前在原处确认。
+
+同一位队友加入其他工作区后会沿用原会话和记忆，能查看并参与该区所有项目。项目负责人需要另设。
+
+确认归档时预览所有工作区受影响的项目、退回给你的任务编号和订阅。确认退出时只看所选工作区。检查失败可以重试。预览只给提示，不改派收件人。
+
+行上的破坏性动作按上下文分档。非创建 workspace 显示「从此 Workspace 撤回」，确认文案陈述其他 workspace 的工作、session 与私有记忆不受影响。创建 workspace 显示「归档」，多参与时注明同时从其他 N 个 workspace 收起。仅属于单工作区的 Agent 行不加徽标；跨多个工作区共享的成员显示轻量 `跨 N 区` 标签（`title` 列出各工作区），名单完全由 Host 参与投影驱动。
 
 名册行距为 2px，说明、加载与空状态使用 12px 字号和 18px 行高。可用宽度很小时，操作按钮移到身份信息下方。
 
@@ -100,7 +108,7 @@ Team 模式让 rail 与 shipped 新建会话按钮一同让位。两者指向的
 
 底部的 settings 座位（`sidebar.settings`）刻意留给 shipped 设置行，两种模式下都由它占着。Team 自己的设置页注册在 `settings.section`，因此仍能从它所属的侧栏抵达。原「成员」入口及其只读名册弹层就此退役：Agent 面板本来就列出每个 Member 及其动作，名册只是把那份名单只读地重述了一遍。
 
-三个全局入口与 Workspace 选择器读作**同一个叠放组**：组内每一处间距都是下方控件自己的 2px 顶步（shipped 列表的同组步距），绝不是上一行的底边距；选择器带着自己的字段外框站进同一个节奏——同一个单位，只是选择器的形态。收件箱卡的 4px 顶步是整组离开上方退出厚板的步距，不属于组内节奏。
+收件箱与任务看板按 2px 顶步组成跨 Workspace 全局组（收件箱距上方退出厚板 4px），下方以 1px 发丝线分隔范围。分隔线下方的 Workspace 选择器与当前 Workspace 的「团队管理」行沿用同样的 2px 步距，选择器带着自身字段外框保持同一节奏。
 
 浏览座位不再自己画底部渐隐。DSH 把渐隐从浏览树搬进了壳的侧栏滚动区，由壳在区域底部向 slot 内容上盖一层 24px 覆盖层；座位里再画一条就是同一接缝上的第二层渐变——中段 alpha 叠加，横向范围也不同。journey 断言座位不绘制这种形状的覆盖层，壳自己的渐隐由宿主测试。
 
@@ -122,7 +130,11 @@ macOS 桌面这一侧不需要 Team 做什么：壳在那里关掉自己的渐�
 
 Inbox 页作为屏上面孔时卡片/图标携带 `aria-current='page'`。窄轨那枚图标还带上卡片同款当前页底色。rail 没有文字，底色是 rail 唯一能说「你在这」的东西。被嵌入的 Member Session 覆盖期间，入口只是被记住的位置，不携带高亮。
 
-`TeamConversation` 还在 Thread | Project | Inbox | 任务看板 | welcome 这些面之前渲染 manager gate。manager 目的地接管主区，但不清掉下层的 Team 面；选 Inbox 或任务看板会关闭它并替换那个面。选 Inbox 或任务看板也会清掉 Project/Thread 面与彼此。从 Inbox 行进入 Thread 后，Back 落在该行 Thread 的 Project。Inbox 不进返回栈。再进 Inbox 走左侧卡片或窄轨图标。
+`TeamConversation` 在 Thread | Project | Inbox | 任务看板 | `TeamWorkspaceOverview`（无工作区时为 welcome）之前渲染 manager gate。概览展示当前工作区的待办、项目和队友。在 Project 或 Thread 里再次选择当前工作区，会回到这个页面。选 Inbox 或任务看板会关闭 manager gate 并清掉 Project/Thread 面与彼此。从 Inbox 行进入 Thread 后，返回会落在该行 Thread 的 Project。
+
+空工作区提供五套模板。有项目或队友时，点击「团队模板」再选择。「待我处理」只列出 Host 给出 `nextAction` 的未结任务，点击直达 Thread。看板读取失败时隐藏过期待办并提供重试。
+
+可以选用当前工作区已有的可用队友或新建队友，再核对各项目分工。每个新项目默认建议一位队友与你共同负责。保存前可增减负责人、修改责任。复用保留原身份、模型和会话。在同一弹窗内重试会跳过已确认的写入，参数未变的步骤沿用原请求 ID。
 
 ### 页面框架与页头
 
@@ -181,6 +193,8 @@ Inbox 页打开时订一次无 scope 的 changes，唤醒重拉列表，离开�
 徽标还会在每次 durable read 完成后直接刷新。Host 的 changes 对 read 刻意不唤醒：read 不改变任何共享 projection。这个 read 消费了读者自己的未读，含 mention marker。两条 read 路径都算：Thread 页与 Project 的 Main stream 动的是同一个私有 watermark，Host 的两段 Inbox 都由它派生，所以只听其中一条的徽标，会让某个 Project 的未读在消费它的那次 read 之后继续留着。
 
 ## 任务看板（Task board）
+
+全局看板在选中的 Workspace 范围内提供「全部任务」「待我处理」「我负责或执行」三个筛选，数量随范围更新。动作标签说明是待安排、执行 Claim 还是验收交付。如果当前轮到其他人验收，即使读者也有验收权限，仍会显示默认验收人。剩余 Claim 全部完成后，待验收卡片标明谁已交付。负责人也参与交付时，两个角色共用一个头像。
 
 「任务看板」入口是收件箱入口的兄弟：宽栏上是工作区选择器之上的一张卡片，自带 checklist 图形，墨色与收件箱同档（tertiary），桌面折叠栏中排在收件箱之后。它打开唯一的跨 Workspace 看板（`TeamTaskBoardPage`），把所有可见 Workspace 的 open Task 分进三个未完结状态列，卡片沿用 Project 看板的语言——状态点、编号、主题、负责人、待验收徽标——但不带 Project 看板的未读徽标，那仍是 Project 面上按 Thread 计的未读事实。
 

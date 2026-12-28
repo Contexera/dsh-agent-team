@@ -12,7 +12,10 @@ Team is one collaboration domain per DSH home. Its append-only SQLite ledger (`l
 
 - Mutations commit one durable operation through Host authority; projections, Inbox, tools, Remote responses, and UI derive strictly from committed operations (never parallel authority).
 - Explicit reads alone commit read-state changes. Current Session visibility can satisfy [mutation fences](../team-collaboration/boundaries.md#mutation-fences) and guide [context-aware presentation](../team-collaboration/tools.md#team_thread) (`selectedThroughSequence`), but replay never depends on a Session.
-- Replay re-derives every record's expected Inbox delta exactly. Validation rules evolve via ascending `team/rules-version-adopted` markers (currently version 10 in `ledger.ts`/`spec.ts`); each segment validates under its own preceding marker without data migration, and builds refuse ledgers adopted above their version.
+- Replay re-derives every record's expected Inbox delta exactly. Validation rules evolve via ascending `team/rules-version-adopted` markers (currently version 12 in `ledger.ts`/`spec.ts`). Each segment validates under its preceding marker without rewriting old records. Builds refuse ledgers adopted above their version.
+
+- Version 12 preserves the status derived from remaining Claims when a departing Member also returns responsibility. At adoption, the Host recomputes open `in_progress` Tasks from their Claims once, so an earlier departure cannot hide work awaiting organization or review.
+- Replay checks that every Task source predates the Task, belongs to its Project and has the required kind. The Host rebuilds the reverse index from Task starts. Updates invalidate the affected views without appending facts or advancing revisions on source Threads.
 
 ### Inbox deltas and reply references
 

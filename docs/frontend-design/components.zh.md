@@ -56,9 +56,9 @@
 ## Project 页与讨论面板（project page / discussion panel）
 
 - 归属 `TeamProjectPage.tsx`、`TeamMainStream.tsx`、`main-stream-entries.tsx`、`TeamProjectPanel.tsx` 与 `TeamTaskBoardView.tsx`（测试：[`team-project-panel.client.spec.tsx`](../../packages/client-agent-team/tests/team-project-panel.client.spec.tsx)）。
-- 三标签栏（`role="tablist"`，流动 `tabIndex`，方向键/Home/End 联动选中与焦点）：`主对话`（`mainStreamHistory` 分页）、`看板`（读取 Host `taskBoard` 投影的 4 列看板，最大宽 1240px；`done`/`closed` 合并至 `已完成`，仅在 `finishedTruncated` 为真时显示 `展开全部已完成`）、`订阅`。
+- 三标签栏（`role="tablist"`，流动 `tabIndex`，方向键/Home/End 联动选中与焦点）：`主对话`（`mainStreamHistory` 分页）、`看板`（读取 Host `taskBoard` 投影的 4 列看板，最大宽 1240px；`done` 和 `closed` 合并至「已结束」，各卡片单独标明结果。仅在 `finishedTruncated` 为真时显示「展开全部已结束任务」）、`订阅`。
 - `TeamOwnerSeat.tsx`（`accountableWord`/`accountableLabel`）统一看板、主对话卡片与 Thread 顶栏的负责人展示；认领者头像栈省略已作为负责人展示的人，无人认领显示 `待认领`，终态卡片隐藏该槽。
-- 从输入框新建 Task 后切至 `看板` 并聚焦新卡片。跨 Workspace `TeamTaskBoardPage` 复用同款卡片（3 个进行中列、卡片冠以 Project 名、无未读胶囊）。
+- 从输入框新建 Task 后切至 `看板` 并聚焦新卡片。全局 `TeamTaskBoardPage` 默认汇总全部工作区（3 个进行中列、多工作区时冠以 `<工作区> / <项目>` 并带按工作区筛选芯片、无未读胶囊）。
 - 主对话按账本顺序展示 5 类行（消息、归属活动、订阅生命周期、Thread 卡片、订阅发布事件）。未读到达的左侧细条 3 秒后消退且不引起版面抖动，持久未读保留在侧边栏与无障碍名中。
 - 无任务讨论在右侧可调宽面板打开（默认 52%、限 420–960px，支持键盘调宽并按浏览器持久化，600px 以下覆盖信息流），与 Thread 页共享 `thread:<threadRef>` 草稿与 `discussionRef` 位置持久化；升级为 Task 成功后关闭面板并跳转 Task Thread 页。
 

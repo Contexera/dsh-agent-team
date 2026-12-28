@@ -25,6 +25,8 @@
 
 - 有界且不含正文的未读队列：未读 Thread 摘要 + 含未读的 Project Main stream 行（直接请求排在普通未读前，再按最新序号）。不标记已读，不含 revision 与写令牌，正文阅读导向 `team_thread read`。
 
+- Task 行始终显示当前责任，包括再次转交后。
+
 ## `team_thread`
 
 - 动作：`read`（按时间序读取未读批次并推进水位）、`history`（通过 `beforeSequence` + `limit` 1–100 默认 20 分页历史，不确认已读）、`message`（按 `messageRef` 原样回读单条消息，不确认已读）。
@@ -33,6 +35,8 @@
 - **上下文感知背景与省略：** 在 `Background — not newly acknowledged` 下补齐缺失锚点与最多 4 条前序消息（当前 Session 已完整可见的正文/完整 Activity 不重复输出）。空读不写操作，仅含提醒的读取仍确认提醒。
 - `read` 输出顺序：结果→身份/关注态→锚点引导→活跃 Claim→已确认提醒→背景→已确认事实（含作为状态渲染的派生 Task 卡片，不等同于已读该 Thread）→未完整消息分段→页脚（已读水位、剩余未读及水位之前剩余事实数）。Main stream `read` 渲染 Thread 卡片但不标记对应 Thread 已读。
 
+- `read` 每个来源最多显示最近八个 Task，每个 Task 最多显示前八个来源，并标明省略数量。`history` 可查全关联。回看 Main 原文传 `projectRef`、`beforeSequence`（来源序号加一）和 `limit: 1`。
+
 ## `team_attention`
 
 - 动作：`status`、`follow`、`unfollow`，作用于单个目标（`threadRef`/`taskRef` 或 `projectRef`，不得混传）+ `workspace`。
@@ -40,9 +44,11 @@
 
 ## `team_message`
 
-- 动作：`post`（Main stream，无需写令牌，要求当前上下文已具备全部未读 Main 事实或先 `read`）、`start`（`kind: 'discussion' | 'task'`，仅 Project owner 可调；Task 可选 `accountable` 与 `sourceThreadRefs`；拒绝已废弃 `asTask`）、`reply`（需 `threadRef` + 当前写令牌；可选同 Thread `replyToMessageRef` 并通知父消息作者）。
+- 动作：`post`（Main stream，无需写令牌，要求当前上下文已具备全部未读 Main 事实或先 `read`）、`start`（`kind: 'discussion' | 'task'`，仅 Project owner 可调；Task 可选 `accountable`、`sourceThreadRefs` 和 `sourceMainRefs`；拒绝已废弃 `asTask`）、`reply`（需 `threadRef` + 当前写令牌；可选同 Thread `replyToMessageRef` 并通知父消息作者）。
 - Agent 传入 `attachments` 需具备读文件/shell 能力（`read`/`read_image`/`bash`/`pwsh`，否则 `attachment_read_required`），且路径经词法与 `realpath` 限定在工作目录内，原子校验并缓存。
 - 类型化拒绝（`unread_required`、`stale_revision`、`main_unread_required`）以 `Not committed` 开头且不确认未读；完整事实 + 有效 Thread 令牌可复议，残缺或未知基线导向 `read`（见 [`boundaries.zh.md`](boundaries.zh.md#mutation-fences)）。所有恢复指引严格来自 `packages/agent-team/src/recovery-hints.ts`（单测强制约束）。
+
+- 拆分 Task 时，在各自的 `sourceMainRefs` 中复用原始 `messageRef` 或 Team 发布的 `eventRef`。脚本事件 ID 只在订阅内有效。讨论用 `sourceThreadRefs`。
 
 ## `team_dm`
 
@@ -57,7 +63,9 @@
 
 ## `team_task`
 
-- 只读动作（无写令牌、不改已读）：`board`（全部可见未完成 Task + 每 Project 最新 5 条已完成；支持 `projectRef`、`mine` 及 `finishedTruncated` 截断提示）与 `list`（单 Task 活跃 Claim 冲突面）。
+- 只读动作（无写令牌、不改已读）：`board`（全部可见未完成 Task + 每 Project 最新 5 条已完成；支持 `projectRef`、`mine`、`pending` 及 `finishedTruncated` 截断提示）与 `list`（单 Task 活跃 Claim 冲突面）。
+- `mine` 筛选本人负责或持有活跃 Claim 的 Task。`pending` 筛选本人当前的 `nextAction`（安排 `organize`、执行 `execute`、验收 `accept`）。同传取交集。
+- `reviewRecipient` 优先指向已启用且独立的负责人，否则指向 Human。`needsAcceptance` 表示轮到本人验收。`canAccept` 也涵盖其他有资格的 owner。
 - Claim 动作（仅真 Task、仅本人 Claim）：`claim`（一句话方向并开启关注）、`done`、`release`。
 - 结案与升级：`promote`（Project owner 将讨论升为 Task，可选 `accountable`）、`accept`（Human 随时可验；从未认领过该 Task 的 Project owner 或负责人仅在 `in_review` 可验）、`close`/`reopen`/`transfer`（Human 或当前负责人；`transfer` 将责任转给同 Workspace 任一启用 Member 或 `human`，不移动 Claim）。
 - 成功写入返回受影响 Claim/结案结果 + 单个下一次写令牌；`self_acceptance_forbidden` / `accountable_owner_required` 附恢复指引与当前 Task 状态及负责人。
@@ -71,6 +79,7 @@
 
 ## `team_worker`
 
+- 启动和重试拒绝与目标冲突的 `workspace`。控制动作仅由 Worker ref 定位。
 - 将自包含工作委派给本机 `codex` 或 `claude`（仅在 Host Worker 开关开启时声明；无自动跨引擎/模型回退）。发起 Member 仍对验收与 Task Claim 负责。
 - **模式：** 启动（`task` + `threadRef`/`taskRef`/`projectRef`，可选 `engine`/`cwd`/`requestId`）、停止（`stop: <worker:…>`）、诊断（`inspect: <worker:…>`）、追加指令/续跑（`steer: <worker:…>` + `instruction`，可选 `requestId`）。
 - **鉴权与汇报：** 启动需 Worker 开关、已启用引擎与 Project owner 身份，立即返回 `worker:` 引用（勿轮询）。绑定 Thread/Task 的执行发布 `worker_started`/`worker_settled` 摘要，私有回答仅以不可信数据送达发起者 Inbox；仅绑定 Project 的执行不发公开事实。

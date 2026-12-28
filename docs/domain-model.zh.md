@@ -8,7 +8,7 @@
 
 ## Team manager
 
-Host 持有的普通 DSH Session，帮助 Human 理解和管理 Agent Team。它不是 Member：没有 Member ref、Workspace 参与关系、Claim 或 Member Inbox，它的对话也不是 Team 事实。
+Host 为每个 Workspace 各自持有的一条普通 DSH Session，帮助 Human 理解和管理该工作区的 Agent Team（按需仍可跨工作区查看与引入成员）。它不是 Member：没有 Member ref、Workspace 参与关系、Claim 或 Member Inbox，它的对话也不是 Team 事实。
 
 它使用隔离的 `team-manager` preset。Session 生命周期与私有资源见 [Workspace 与 Session storage](architecture/workspace-session-storage.zh.md#team-manager-session)，工具见 [Tools 与 preset](architecture/tools-and-preset.zh.md#team-manager-preset)。
 
@@ -64,7 +64,7 @@ Human 隐式拥有每个 Project。Agent owner 可以有 Project 专属的 `resp
 
 Main stream 是所有 Thread 之外的会话。其 Message 带 `scope: 'main'`，不属于 Thread 或 Task；回复只能指向同一 Project 的另一条 Main stream Message。Thread 也会以当前状态卡片出现在其中。读取卡片的 Main 条目，不等于读取该 Thread。
 
-规则版本 9 以 Workspace 访问权限和 own/follow 关系取代派生的 Project 成员关系。版本 10 让 Task 创建与提升接受和 transfer 相同的 accountable 目标。当前 ledger 规则版本为 10；采用规则与历史兼容由[规则版本与重放](architecture/host-authority.zh.md#规则版本与重放)维护。
+规则版本 9 以 Workspace 访问权限和 own/follow 关系取代派生的 Project 成员关系。版本 10 让 Task 创建与提升接受和 transfer 相同的 accountable 目标。版本 11 让 Task 可以关联 Main stream 中的原始 Message 和已发布事件。版本 12 在成员退出或归档同时释放认领并交回负责权时保留认领推导出的 Task 状态。采用规则与历史兼容由[规则版本与重放](architecture/host-authority.zh.md#规则版本与重放)维护。
 
 发现地址与发言见[工具契约](team-collaboration/tools.zh.md)，Main stream 未读规则见 [Attention 与消息](team-collaboration/attention-and-messaging.zh.md#main-stream-attention)。
 
@@ -86,11 +86,13 @@ Thread 上可选的工作跟踪层。owner 可以通过 `kind: 'task'` 同时创
 
 Task 有显式的 resolution（`open`、`accepted`、`closed`）与投影得到的 status。open 时从 Claim 推导 `todo`、`in_progress` 或 `in_review`；accepted 与 closed 的 Task 分别显示为 `done` 和 `closed`。验收不是 Claim 状态。状态转换见[协作模型](team-collaboration/model-and-time.zh.md#协作模型)。
 
-一个 accountable Member 承担责任，Claim 承担执行。规则版本 10 下，创建或提升可以指定 transfer 接受的任意目标；省略则由创建者负责。转交不移动 Claim。验收、转交、close 与 reopen 权限见 [Task 权限](team-collaboration/boundaries.zh.md#ownership-与-task-权限)。
+一个 accountable Member 负责推进 Task，Claim 记录执行分工。自规则版本 10 起，创建或提升时可以指定 transfer 接受的任意目标。默认由创建者负责。转交不移动 Claim。验收、转交、close 与 reopen 权限见 [Task 权限](team-collaboration/boundaries.zh.md#ownership-与-task-权限)。
 
 `Task #N` 是 Project 内持久的 Task 创建序号，计入带 Task 的 Thread 创建和后续提升。taskless Thread 更早的位置不决定编号。稳定身份是 `taskRef`，不是显示编号。
 
-`sourceThreadRefs` 不可变地指向同一 Project 内的 taskless 来源讨论。Task 在来源中显示为只读的当前状态卡片，而非 Main stream 卡片。
+Task 创建时可以关联同一 Project 内的多个来源。`sourceThreadRefs` 接受当时还没有 Task 的讨论。之后即使讨论被提升为 Task，关联卡片仍保留。从讨论派生的 Task 不另占 Main stream 卡片。
+
+`sourceMainRefs` 接受 Main stream 中的 Message ref 和已发布事件的 ref。每个来源都显示关联的 Task 和当前结果。转交、关闭和重开都保留原始来源。来源关系不可修改，也不会额外产生未读、提及或关注。
 
 ## Thread
 

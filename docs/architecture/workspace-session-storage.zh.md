@@ -50,34 +50,36 @@ Host 的完整存储读取统一经过 `packages/agent-team/src/stored-session-r
 
 ## Team manager Session
 
-Host 持有一个专用 [Team manager](../domain-model.zh.md#team-manager) Session。持久目的地保存在私有 `agent_team_manager` domain 的 `pointer` 表中，与 Team 共用 SQLite 文件，但不进入 operation ledger。
+Host 为每个 Workspace 各自持有一条专用 [Team manager](../domain-model.zh.md#team-manager) Session。持久指针保存在私有 `agent_team_manager` domain 的 `pointer` 表下，键为 `workspace:<workspaceId>`，与 Team 共用 SQLite 文件，但不进 ledger。
 
-唯一一行保存 `{sessionId, workspaceId, previousSessionIds?}`；可选的历史 id 让被替换的 manager 仍可识别为 Team 历史，不含该字段的旧记录仍可读取。
+每行保存 `{sessionId, workspaceId, previousSessionIds?}`；历史 id 让退役 manager 仍可识别为 Team 历史。旧版全局 `'current'` 记录对原 `workspaceId` 继续可读，并在该工作区下一次写入时无损迁到 `workspace:<workspaceId>`。
 
-`workspaceId` 只用于恢复和展示，不是 Session 是否存在的第二权威。pointer store 打不开时记录日志，manager 保持 unavailable，不阻止 Host 启动或 Team ledger 打开。
+`workspaceId` 决定管理会话的 checkout 目录与恢复目标，不是 Workspace 存在的第二权威。pointer store 打不开时记录日志，manager 保持 unavailable，不阻止 Host 启动或 Team ledger 打开。
 
-首次创建优先使用由 Harness Workspace controller 初始化的默认 Workspace，再按 registry 顺序尝试。无可用项时返回 `no-workspace`，不创建 Session。已有 Session 只在路径与其存储 cwd 完全相同的 Workspace 中恢复。
+指定 `workspaceId` 时，在该工作区的目录创建或恢复其专属管理会话，默认标题为 `团队管理 · <工作区名>`（无标题时为 `团队管理`，用户自定义重命名保留）。省略时优先选 Harness 默认 Workspace，再按 registry 顺序尝试；无可用项返回 `no-workspace`。已有 Session 只在路径与其存储 cwd 一致的 Workspace 中恢复。
 
 ### 打开与替换规则
 
-open、新开对话和启动恢复共用一条串行链。并发首次 open 只创建一个 Session；带同一 expected id 的并发新开对话只创建一个后继。
+open、新开对话和启动恢复按 Workspace 各自串行，不同 Workspace 互不阻塞。同一 Workspace 的并发首次 open 只建一条 Session；同 expected id 的并发新开对话只建一个后继。
 
 | 入口 | 已注册的 Session 已归档或缺失时 |
 | --- | --- |
-| open | 创建后继。没有 pointer 时也可以创建。 |
-| expected id 已过期的新开对话 | 查询当前 pointer。如果对应 Session 已丢失，返回 `unavailable`，不创建后继。 |
-| 启动恢复 | 不改 pointer，留待下一次 open。启动可以恢复 Session，但从不创建。 |
+| open | 为该 Workspace 创建后继；没有 pointer 时同样允许创建。 |
+| expected id 已过期的新开对话 | 查该 Workspace 当前 pointer。Session 已丢失时返回 `unavailable`，不创建后继。 |
+| 启动恢复 | 并行恢复各 Workspace 未归档的 pointer，缺失或已归档的留待下次 open。启动从不创建 Session。 |
 
 如果在读取已存日志后才发现归档，或恢复时以写模式打开日志才报告 `missing`，同样遵循这些规则。日志不可读（`refused`、`corrupt`、`io` 或 `unknown`）不等于日志缺失。这些错误和 pointer 读写失败都返回 `unavailable`，不会触发替换。
 
 ### 发布与归档
 
-替换先持久化 pointer，再发布后继并立即取消旧 manager 的授权。每个运行中的代各自持有 Agent handle、工具策略与 skill 挂载。清理时先停止该 handle，再释放策略与挂载。如果 handle 未能停止，guard 保留并拒绝执行。
+替换先持久化该 Workspace 的 pointer，再发布后继并立即取消该区旧 manager 授权，不影响其他 Workspace。每个运行中的代持有独立 Agent handle、工具策略与 skill 挂载；清理先停 handle 再释放，停止失败则保留拒绝 guard。
 
 Host 随后尝试归档退役 Session，不删除日志。归档失败只记警告，不回滚后继。Workspace 归档与 pointer 持久化彼此独立，竞态中可能留下仍指向已归档 Session 的 pointer；下一次 open 可以替换它。
 
 ### manager 私有资源
 
-manager 私有资源位于 `$DSH_HOME/agent-team/manager`：`memory.md`、`notes/` 和 `skills/`，都不是 ledger fact。隔离的 skill roots 及优先级见 [Host 权威](host-authority.zh.md#member-capabilities-与-skills)。
+各 Workspace 的 manager 在 `$DSH_HOME/agent-team/workspaces/<sanitizedId>/manager` 持有隔离的 `memory.md` 与 `notes/`，并共享 `$DSH_HOME/agent-team/manager/skills/`。
 
-manager 的专用 preset row 只为确切的当前 manager Agent 注入记忆，不经过 Member context 插件。共同的注入规则及 manager 如何按实际 cwd 描述路径，见[记忆与上下文](../team-collaboration/memory-and-context.zh.md#管理会话的记忆与-skills)。
+旧版 `manager/{memory.md,notes/}` 在为原 `'current'` 指针所属区准备时一次性无损迁入。它们都不是 ledger fact；优先级见 [Host 权威](host-authority.zh.md#member-capabilities-与-skills)。
+
+manager 的专用 preset row 只为当前活跃 manager Agent 注入 `<team-manager-workspace>` 当前工作区块与私有记忆索引，不经过 Member context 插件。注入规则与 cwd 描述见[记忆与上下文](../team-collaboration/memory-and-context.zh.md#管理会话的记忆与-skills)。

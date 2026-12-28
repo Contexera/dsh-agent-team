@@ -63,22 +63,22 @@ npm run test:browser -- --deep
 ### `team-main-stream-and-board`
 
 - **文件与命令：** `scripts/e2e/team-main-stream-and-board.e2e.ts` — `npm run test:browser -- team-main-stream-and-board`
-- **真实 Web/Harness 契约：** Main stream 发消息、创建讨论和 Task、Project owner 弹窗、Task 看板卡片焦点（键盘/鼠标）及无 Task thread 的 ref-chip 跳转。
+- **真实 Web/Harness 契约：** Main stream 发消息、创建讨论和 Task、原消息关联的任务结果、个人待办、Project owner 和归档预览弹窗、Task 看板卡片焦点（键盘/鼠标）及无 Task thread 的 ref-chip 跳转。
 - **低层测试：** `packages/agent-team/tests/main-read-context.spec.ts`、`body-authored-mentions.spec.ts` 及 Client Main/Board spec。
 - **触发条件：** Main stream、Task board、ref-chip 跳转或 Project owner 弹窗 UI 改动。
 - **必需证据：** `artifacts/browser/main-stream/`、`ui-04/`、`ui-02/`（`1440` 与 `390` 视口）、焦点断言。
 - **不负责证明：** 完整 Team 进出恢复或 Worker 生命周期。
-- **规模与成本：** 4 个测试。
+- **规模与成本：** 5 个测试。
 
 ### `team-manager`
 
 - **文件与命令：** `scripts/e2e/team-manager.e2e.ts` — `npm run test:browser -- team-manager`
-- **真实 Web/Harness 契约：** `team-manager` preset 接入 shipped Conversation、Manager Session 替换、reload 恢复、stale-read 守卫、侧栏/Project owner 投影及普通 Session 恢复。
+- **真实 Web/Harness 契约：** 按 Workspace 隔离的 `team-manager` 会话与 Hero 切换、替换与 reload 恢复、stale-read 守卫、跨工作区 Agent 引入/复制配置、从模板创建团队、多工作区任务看板、侧栏投影及普通 Session 恢复。
 - **低层测试：** `packages/agent-team/tests/manager-session.spec.ts`、`manager-writes.spec.ts`、`manager-reads.spec.ts`、`manager-skills.spec.ts`。
 - **触发条件：** `team-manager` preset、Manager Session 路由、`cordis.patch.yml` manager 行或 shipped Conversation 槽位改动。
 - **必需证据：** `artifacts/browser/team-manager/`（`1440` 与 `390` 视口）、普通 Session 恢复。
 - **不负责证明：** `team-member` 工具执行或真实模型质量。
-- **规模与成本：** 3 个测试。
+- **规模与成本：** 5 个测试。
 
 ### `team-settings-and-tools`
 
@@ -93,7 +93,7 @@ npm run test:browser -- --deep
 ### `team-subscriptions`
 
 - **文件与命令：** `scripts/e2e/team-subscriptions.e2e.ts` — `npm run test:browser -- team-subscriptions`
-- **真实 Web/Harness 契约：** 只读 Project 订阅展示（无 Human 写控件），以及已发布订阅事件在窄屏/桌面端作为脚本数据的单列投影。
+- **真实 Web/Harness 契约：** 只读 Project 订阅展示（无 Human 写控件）、已发布订阅事件在窄屏/桌面端作为脚本数据的单列投影，以及事件与 Task 双向跳转。
 - **低层测试：** `packages/agent-team/tests/` 订阅/webhook Host spec 与 `packages/client-agent-team/tests/` 订阅 spec。
 - **触发条件：** Project 订阅投影、事件格式化或订阅 UI 布局改动。
 - **必需证据：** `artifacts/browser/subscriptions/`（`1440` 与 `390` 视口）。
