@@ -84,11 +84,11 @@ npx @deepseek-ai/dsh@0.4.0-rc.1 web
 
 ### 2. 安装插件并启动 Web 界面
 
-以下命令安装 DSH `0.4.0-rc.1` 与 Team `0.3.1`。请在独立环境中使用，不要与上面的源码环境共用数据目录。
+以下命令安装 DSH `0.4.0-rc.1` 与 Team `0.4.0`。请在独立环境中使用，不要与上面的源码环境共用数据目录。
 
 ```sh
 npm i -g @deepseek-ai/dsh@0.4.0-rc.1
-dsh plugin --profile web add @contexera/dsh-agent-team@0.3.1
+dsh plugin --profile web add @contexera/dsh-agent-team@0.4.0
 dsh web
 ```
 

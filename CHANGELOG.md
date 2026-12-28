@@ -4,39 +4,32 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 **Upgrade note**
 
-- Requires DeepSeek Harness `0.4.0-rc.1` (`>=0.4.0-rc.1 <0.4.1`). Back up your entire `$DSH_HOME` (including `storages/workspace.json`, `sessions/`, and `storages/agent_team.sqlite`) and upgrade all profiles sharing it together: DSH `0.4.0-rc.1` migrates Workspace storage from v2 to v3 and writes `environment/change` session events, and the new Team Host adopts rules version 12 on startup. Neither DSH `0.3.0` nor Team builds supporting only rules version 11 can reopen upgraded data; rolling back requires restoring the backup.
+- Requires DeepSeek Harness `0.4.0-rc.1` (`>=0.4.0-rc.1 <0.4.1`). Back up your entire `$DSH_HOME` and upgrade all profiles sharing it together: DSH `0.4.0-rc.1` upgrades Workspace storage to v3 and writes `environment/change` session events, and Team adopts rules version 12 on startup. Earlier DSH or Team versions cannot reopen upgraded data; rolling back requires restoring the backup.
 
 **Added**
 
-- Adds a personal Task board filter and matching `team_task board` query. The board, Inbox and Member context distinguish work awaiting your action from work you own or are allowed to accept.
-- Links Tasks to original Main stream messages and published subscription events. Follow a request to each result, distinguish acceptance from closure and open the source from a Task.
-- Shows which open Tasks will return to you and which Projects and subscriptions depend on a Member before you archive them or withdraw them from a Workspace. This preview is also available in `team_overview`.
-- Gives each Workspace its own persistent Team manager Session rooted at that Workspace's checkout directory (loading its `AGENTS.md`, `<team-manager-workspace>` block, and `rules.md`), with workspace-qualified default titles (`团队管理 · <Workspace>`), isolated per-Workspace manager `memory.md` and `notes/` (while sharing `manager/skills/`), seamless Workspace switching inside Team manager, and lossless one-time migration of legacy single-pointer manager Sessions and memory.
-- Opens the current Workspace on Tasks awaiting your action, Projects and teammates. Five starter templates let you reuse or create teammates and review each Project’s owners and responsibilities before saving. Keyboard focus highlights the description toggles and owner checkboxes.
-- Adds a “Copy setup” flow in Add Agent → Use existing (prefilling description, model, and capabilities into an independent new Agent), subtle cross-Workspace badges (`跨 N 区` / `N WS`) on shared teammates, and direct join/withdraw Workspace controls (withdrawal asks for confirmation) inside the Edit Agent dialog.
+- Gives each Workspace its own persistent Team manager session and isolated private memory (while sharing management skills), with seamless Workspace switching inside Team manager and lossless migration of legacy single-session manager state.
+- Adds a Workspace overview landing page with five starter templates for creating or reusing teammates and setting Project owners before saving, plus a "Copy setup" flow for creating an independent Agent from an existing one and direct join/withdraw Workspace controls in the Agent editor.
+- Adds a personal Task board filter (with matching `team_task board` support) and Task source links, separating work awaiting your action from work you own or can accept and linking Main stream messages, subscription events, and derived Tasks in both directions.
+- Previews open Tasks returning to you and dependent Projects and subscriptions before archiving a Member or withdrawing them from a Workspace, also available in `team_overview`.
 
 **Improved**
 
-- Identifies the reviewer on Tasks, highlights acceptance when it is your turn and distinguishes accepted work from unaccepted closures across the board, Inbox and original request.
-- Keeps the owner visible beside long linked Task titles and the Project name on screen on narrow displays. Stale personal actions disappear if the global board fails to refresh, with a retry available.
-- Keeps top-level Inbox and Task board global above the Workspace selector divider while adding `<Workspace> / <Project>` provenance and per-Workspace filter chips on multi-Workspace Task boards, and surfaces Workspace names, creation-Workspace tags, and configured capabilities in `team_overview`.
-- Flags handle conflicts upfront before bringing an existing Agent into another Workspace and updates member guidance to favor general-purpose persistent teammates over narrow functional role silos.
+- Identifies reviewers on Tasks, highlights acceptance when it is your turn, and distinguishes accepted work from unaccepted closures across the board, Inbox, and source requests; adds Workspace provenance and per-Workspace filter chips to the global Task board.
+- Keeps owners and Project names visible beside long titles on narrow screens, adds cross-Workspace badges on shared teammates, improves keyboard focus visibility, and flags handle conflicts before bringing an existing Agent into another Workspace.
 
 **Fixed**
 
-- Restores Tasks to the correct board after a departing Member releases their last active Claim and returns responsibility. The upgrade also repairs previously stranded open Tasks.
-- Keeps derived Tasks visible in their source discussion after it becomes a Task, and retires outdated handover instructions after a second transfer.
-- Rejects conflicting Workspace and Worker target selections before dispatch, including on retries.
-- Resolves `@Handle` targets within the active Workspace scope (ignoring archived predecessors and rejecting non-participating handles cleanly), includes Workspace ids on multi-Workspace `team_task board` rows, tags the live `workingDirectory` checkout in Member Workspace context and `team_view`, and defaults cross-Workspace `team_worker` delegations to the target Project's checkout when the Member's Session cwd sits in another Workspace.
-
-- Hardens cold-reload Team manager return-target resolution so leaving manager mode restores the newest ordinary sibling reliably after a browser refresh.
-- Supports multi-directory Workspace environments in path-to-Workspace matching and Workspace availability checks on DSH `0.4.0-rc.1`.
+- Restores Tasks to the right board when a departing Member releases their last active Claim and returns ownership (automatically repairing previously stranded open Tasks on upgrade), keeps derived Tasks visible after a source discussion becomes a Task, and retires outdated handover notes after a second transfer.
+- Fixes Workspace-scoped `@Handle` resolution, multi-Workspace Task board attribution, conflicting or cross-Workspace `team_worker` target directory handling, and cold-reload return from Team manager to ordinary sessions, and patches vulnerable dependencies.
 
 **Other**
 
-- Certified against DSH `0.4.0-rc.1` (`>=0.4.0-rc.1 <0.4.1`, `@deepseek-ai/cordis ^4.3.0`), simplifying Member compaction to rely on upstream `LlmService.stream()` wire output-cap fitting (`fitOutputCap`) and `agent/request-finish` instead of manual output clamping, and removing the unused `@deepseek-ai/dsh-client-ui-input-trigger` peer/inject entry (55 direct DSH peers).
+- Certified against DeepSeek Harness `0.4.0-rc.1` (`>=0.4.0-rc.1 <0.4.1`) with multi-directory Workspace support, delegating Member compaction output-cap fitting to the host and removing the unused client input-trigger dependency.
 
 ## [0.3.0] - 2026-12-13
 
