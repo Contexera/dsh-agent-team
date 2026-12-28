@@ -23,8 +23,8 @@ export { connectFreshWorkspaceZh } from './support.ts'
 export type { WebScaffold } from './scaffold.ts'
 
 /** Name a route in the create dialog: creation requires one and the picker lists routes only. */
-export async function chooseMemberModel(page: Page, dialog: Locator): Promise<void> {
-  await dialog.getByRole('button', { name: '模型' }).click()
+export async function chooseMemberModel(page: Page, dialog: Locator, label = '模型'): Promise<void> {
+  await dialog.getByRole('button', { name: label, exact: true }).click()
   const menu = page.locator('[role="menu"]').last()
   await menu.waitFor()
   const rows = menu.getByRole('menuitem')

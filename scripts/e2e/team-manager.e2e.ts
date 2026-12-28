@@ -1,12 +1,12 @@
 import { afterEach, expect, it } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import {
-  MANAGER_SHOTS, acknowledgeReloadConnectionLoss, closeScenario, focusRing, openSidebar, openTeamPage, scaffold, settleAnimations, settleLayout,
+  MANAGER_SHOTS, acknowledgeReloadConnectionLoss, chooseMemberModel, closeScenario, focusRing, openSidebar, openTeamPage, scaffold, settleAnimations, settleLayout,
 } from './__external-agent-team-support.ts'
 
 let replayDir: string | undefined
@@ -541,3 +541,408 @@ async function inspectProjectedMemberAndOwner(
   await narrowEditor.getByRole('button', { name: '关闭', exact: true }).click()
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
 }
+
+it('isolates manager sessions per Workspace and disambiguates cross-Workspace Agent import and copy', async () => {
+  const ctx = await prepareMultiWorkspaceScenario()
+  const { devManagerId, videoManagerId } = await verifyPerWorkspaceManagersAndHeroSwitch(ctx)
+  await verifyCrossWorkspaceImportCopyAndEditor(ctx, devManagerId, videoManagerId)
+}, 240_000)
+
+async function prepareMultiWorkspaceScenario() {
+  replayDir = await mkdtemp(join(tmpdir(), 'dsh-team-manager-multi-'))
+  const videoCwd = join(replayDir, 'video-studio')
+  await mkdir(videoCwd, { recursive: true })
+  const fixture = join(replayDir, 'session.jsonl')
+  const override = join(replayDir, 'replay.override.json')
+  const videoManagerFixture = join(replayDir, 'session.1.v4.jsonl')
+  await writeFile(fixture, '{"type":"session","version":0,"id":"primary","createdAt":0}\n')
+  await writeFile(override, JSON.stringify([textResponse('这是开发工作区的独立管理会话。')]))
+  await writeFile(videoManagerFixture, managerReplayFixture([textResponse('这是视频工作区的独立管理会话。')]))
+  const { page, consoleWatch } = await openTeamPage({
+    replay: { fixture, override, childFixtures: [videoManagerFixture] },
+  })
+  const devWorkspace = scaffold!.ctx.workspaceRegistry.list()[0]!
+  const videoWorkspace = await scaffold!.ctx.workspaceRegistry.create(videoCwd, 'video-studio')
+  await page.locator('[data-team-workspace-trigger]').waitFor()
+  return { page, consoleWatch, devWorkspace, videoWorkspace }
+}
+
+type MultiWorkspaceContext = Awaited<ReturnType<typeof prepareMultiWorkspaceScenario>>
+
+async function verifyPerWorkspaceManagersAndHeroSwitch({ page, devWorkspace, videoWorkspace }: MultiWorkspaceContext) {
+  // Open Team manager in the first Workspace (team-workspace).
+  const managerEntry = page.locator('button[data-team-action="manager"]')
+  await managerEntry.click()
+  await expect.poll(async () => (await currentSessionId(page))?.startsWith('agent-team-manager-') ?? false, { timeout: 30_000 }).toBe(true)
+  const devManagerId = (await currentSessionId(page))!
+  await waitForSession(page, devManagerId)
+  expect(scaffold!.ctx.agents.get(devManagerId as SessionId)?.session.header.cwd).toBe(devWorkspace.path)
+  await expect.poll(() => managerEntry.getAttribute('aria-current')).toBe('page')
+
+  // While blank, the Hero WorkspaceChip switches directly to the other Workspace's manager Session
+  // rather than dropping into an ordinary blank Session.
+  const heroWorkspaceChip = page.locator('[data-conversation-content] button[aria-label="选择工作区"]')
+  await heroWorkspaceChip.waitFor()
+  await heroWorkspaceChip.click()
+  await page.locator('[role="menu"]').last().getByRole('menuitem', { name: 'video-studio', exact: true }).click()
+  await expect.poll(async () => {
+    const id = await currentSessionId(page)
+    return id !== undefined && id !== devManagerId && id.startsWith('agent-team-manager-')
+  }, { timeout: 30_000 }).toBe(true)
+  const videoManagerId = (await currentSessionId(page))!
+  await waitForSession(page, videoManagerId)
+  expect(scaffold!.ctx.agents.get(videoManagerId as SessionId)?.session.header.cwd).toBe(videoWorkspace.path)
+  await expect.poll(() => managerEntry.getAttribute('aria-current')).toBe('page')
+  await expect.poll(() => page.locator('[data-team-workspace-trigger]').textContent()).toContain('video-studio')
+
+  // Switch back to team-workspace via the Hero chip and verify the same manager Session is resumed.
+  await heroWorkspaceChip.click()
+  await page.locator('[role="menu"]').last().getByRole('menuitem', { name: 'team-workspace', exact: true }).click()
+  await waitForSession(page, devManagerId)
+
+  // Send a Dev-specific turn and capture the desktop screenshot.
+  const composer = page.locator('[data-composer-input][contenteditable="true"]')
+  await composer.fill('整理开发工作区的模块边界')
+  await composer.press('Enter')
+  await page.getByText('这是开发工作区的独立管理会话。', { exact: true }).waitFor({ timeout: 30_000 })
+  await settleAnimations(page)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'manager-workspace-dev-desktop.png'), fullPage: true, animations: 'disabled' })
+
+  // Switch Workspace via the sidebar selector while in Team manager: stays in manager and opens video-studio's Session.
+  await page.locator('[data-team-workspace-trigger]').click()
+  await page.locator('[role="menu"]').last().getByRole('menuitem', { name: 'video-studio', exact: true }).click()
+  await waitForSession(page, videoManagerId)
+  expect(await page.getByText('这是开发工作区的独立管理会话。', { exact: true }).count()).toBe(0)
+  await expect.poll(() => managerEntry.getAttribute('aria-current')).toBe('page')
+
+  await composer.fill('规划本期视频脚本与剪辑排期')
+  await composer.press('Enter')
+  await page.getByText('这是视频工作区的独立管理会话。', { exact: true }).waitFor({ timeout: 30_000 })
+  await settleAnimations(page)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'manager-workspace-video-desktop.png'), fullPage: true, animations: 'disabled' })
+
+  // Replacing the video-studio manager archives only video-studio's old manager; team-workspace's manager stays intact.
+  await page.getByRole('button', { name: '新开对话', exact: true }).click()
+  await expect.poll(async () => {
+    const id = await currentSessionId(page)
+    return id !== undefined && id !== videoManagerId && id !== devManagerId && id.startsWith('agent-team-manager-')
+  }, { timeout: 30_000 }).toBe(true)
+  const secondVideoManagerId = (await currentSessionId(page))!
+  await waitForSession(page, secondVideoManagerId)
+  expect(scaffold!.ctx.workspaceRegistry.archivedSessionIds).toContain(videoManagerId)
+  expect(scaffold!.ctx.workspaceRegistry.archivedSessionIds).not.toContain(devManagerId)
+
+  // Return to team-workspace and confirm its conversation is still right there.
+  await page.locator('[data-team-workspace-trigger]').click()
+  await page.locator('[role="menu"]').last().getByRole('menuitem', { name: 'team-workspace', exact: true }).click()
+  await waitForSession(page, devManagerId)
+  await page.getByText('这是开发工作区的独立管理会话。', { exact: true }).waitFor({ timeout: 10_000 })
+  return { devManagerId, videoManagerId: secondVideoManagerId }
+}
+
+async function verifyCrossWorkspaceImportCopyAndEditor(
+  { page, consoleWatch, devWorkspace, videoWorkspace }: MultiWorkspaceContext,
+  devManagerId: string,
+  _videoManagerId: string,
+) {
+  const devManager = scaffold!.ctx.agents.get(devManagerId as SessionId)!
+  const callManagerTool = async (name: string, callId: string, args: Record<string, unknown>) => {
+    const batch = await scaffold!.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: ToolCallId(callId), name, arguments: JSON.stringify(args) }],
+      agent: devManager, signal: new AbortController().signal,
+    })
+    expect(batch.results).toHaveLength(1)
+    expect(batch.results[0]!.result.isError).toBe(false)
+    return batch.results[0]!.result.value as Record<string, unknown>
+  }
+  const modelsResult = await callManagerTool('team_models', 'multi-models', {}) as {
+    default: { provider: string; model: string }
+  }
+  const route = { provider: modelsResult.default.provider, model: modelsResult.default.model }
+
+  // Seed two Members in team-workspace (one with scoped tool capabilities) and a colliding @Coder in video-studio.
+  await scaffold!.ctx.agentTeam.addMember({
+    requestId: 'multi-dev-coder' as never, workspaceId: devWorkspace.id,
+    handle: 'Coder', description: '负责核心代码实现与单元测试', model: route,
+    presetId: 'team-member', capabilities: { tools: { allow: ['read', 'grep'] } },
+  })
+  await scaffold!.ctx.agentTeam.addMember({
+    requestId: 'multi-dev-reviewer' as never, workspaceId: devWorkspace.id,
+    handle: 'Reviewer', description: '负责代码审查与质量把关', model: route,
+    presetId: 'team-member',
+  })
+  await scaffold!.ctx.agentTeam.addMember({
+    requestId: 'multi-video-coder' as never, workspaceId: videoWorkspace.id,
+    handle: 'Coder', description: '负责视频转码与字幕脚本', model: route,
+    presetId: 'team-member',
+  })
+
+  // Switch sidebar to video-studio and open「添加 Agent」→「引入已有 Agent」.
+  await page.locator('[data-team-workspace-trigger]').click()
+  await page.locator('[role="menu"]').last().getByRole('menuitem', { name: 'video-studio', exact: true }).click()
+  await expect.poll(() => page.locator('[data-team-workspace-trigger]').textContent()).toContain('video-studio')
+  await page.locator('[data-agent-row]').filter({ hasText: '负责视频转码与字幕脚本' }).waitFor({ timeout: 20_000 })
+
+  await page.getByRole('button', { name: '添加 Agent' }).click()
+  const addDialog = page.getByRole('dialog', { name: '添加 Agent' })
+  await addDialog.waitFor()
+  await addDialog.getByRole('tab', { name: '引入已有 Agent' }).click()
+
+  const coderRow = addDialog.locator('[data-team-member-row]').filter({ hasText: '负责核心代码实现与单元测试' })
+  const reviewerRow = addDialog.locator('[data-team-member-row]').filter({ hasText: '负责代码审查与质量把关' })
+  await coderRow.waitFor({ timeout: 20_000 })
+  await reviewerRow.waitFor({ timeout: 20_000 })
+
+  // Verify origin provenance, upfront handle-collision guard, and dual actions.
+  await coderRow.getByText('来自：team-workspace（在此创建）', { exact: true }).waitFor()
+  await coderRow.getByText('当前工作区已有同名 @Coder，无法直接引入；可复制配置并改名新建。', { exact: true }).waitFor()
+  expect(await coderRow.getByRole('button', { name: '引入', exact: true }).isDisabled()).toBe(true)
+  const copyCoderButton = coderRow.getByRole('button', { name: '复制 @Coder 的配置以创建新 Agent', exact: true })
+  expect(await copyCoderButton.isDisabled()).toBe(false)
+  await reviewerRow.getByText('来自：team-workspace（在此创建）', { exact: true }).waitFor()
+  expect(await reviewerRow.getByRole('button', { name: '引入', exact: true }).isDisabled()).toBe(false)
+
+  await settleAnimations(page)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'agent-import-provenance-desktop.png'), fullPage: true, animations: 'disabled' })
+
+  // Capture mobile layout of the import dialog and verify zero horizontal overflow.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'agent-import-provenance-mobile.png'), fullPage: true, animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+
+  // Click「复制配置」on colliding @Coder → prefills into「创建新 Agent」with blank handle and capabilities banner.
+  await copyCoderButton.click()
+  await expect.poll(() => addDialog.getByRole('tab', { name: '创建新 Agent' }).getAttribute('aria-selected')).toBe('true')
+  await addDialog.getByText('已从 @Coder（team-workspace）复制配置。当前工作区已有同名成员，请填写新名称以创建独立 Agent。', { exact: true }).waitFor()
+  await addDialog.getByText('已带入原成员的工具/技能范围限制。', { exact: true }).waitFor()
+  expect(await addDialog.getByLabel('名称').inputValue()).toBe('')
+  expect(await addDialog.getByLabel('说明').inputValue()).toBe('负责核心代码实现与单元测试')
+
+  await settleAnimations(page)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'agent-copy-setup-desktop.png'), fullPage: true, animations: 'disabled' })
+
+  await addDialog.getByLabel('名称').fill('VideoCoder')
+  await addDialog.getByRole('button', { name: '创建 Agent', exact: true }).click()
+  await page.getByText('VideoCoder', { exact: true }).first().waitFor({ timeout: 20_000 })
+
+  // Verify VideoCoder is a brand-new independent Member (distinct memberId & sessionId) carrying copied capabilities.
+  const allMembers = await scaffold!.ctx.agentTeam.members({})
+  const devCoderEntry = allMembers.find(entry => entry.member.workspaceId === devWorkspace.id && entry.member.handle === 'Coder')
+  const videoCoder = allMembers.find(entry => entry.member.handle === 'VideoCoder')
+  expect(devCoderEntry).toBeDefined()
+  expect(videoCoder).toBeDefined()
+  expect(videoCoder!.member.memberId).not.toBe(devCoderEntry!.member.memberId)
+  expect(videoCoder!.member.sessionId).not.toBe(devCoderEntry!.member.sessionId)
+  expect(videoCoder!.member.workspaceId).toBe(videoWorkspace.id)
+  expect(videoCoder!.member.capabilities).toEqual({ tools: { allow: ['read', 'grep'] } })
+
+  // Now deliberately bring @Reviewer into video-studio and inspect its「所属工作区」section in「编辑 Agent」.
+  await page.getByRole('button', { name: '添加 Agent' }).click()
+  const secondAddDialog = page.getByRole('dialog', { name: '添加 Agent' })
+  await secondAddDialog.waitFor()
+  await secondAddDialog.getByRole('tab', { name: '引入已有 Agent' }).click()
+  const reviewerCandidate = secondAddDialog.locator('[data-team-member-row]').filter({ hasText: '负责代码审查与质量把关' })
+  await reviewerCandidate.getByRole('button', { name: '引入', exact: true }).click()
+  await page.getByText('Reviewer', { exact: true }).first().waitFor({ timeout: 20_000 })
+
+  const reviewerSidebarRow = page.locator('[data-agent-row]').filter({ hasText: 'Reviewer' }).first()
+  await reviewerSidebarRow.locator('[data-team-shared-workspaces]').waitFor({ timeout: 10_000 })
+  expect(await reviewerSidebarRow.locator('[data-team-shared-workspaces]').textContent()).toBe('跨 2 区')
+  await reviewerSidebarRow.hover()
+  await reviewerSidebarRow.getByRole('button', { name: /Reviewer 的操作/ }).click()
+  await page.getByRole('menuitem', { name: '编辑 Agent', exact: true }).click()
+  const editDialog = page.getByRole('dialog', { name: '编辑 Agent' })
+  await editDialog.waitFor()
+  const workspacesGroup = editDialog.getByRole('group', { name: '所属工作区' })
+  await workspacesGroup.waitFor()
+  await workspacesGroup.getByText('team-workspace', { exact: true }).waitFor()
+  await workspacesGroup.getByText('在此创建', { exact: true }).waitFor()
+  await workspacesGroup.getByText('video-studio', { exact: true }).waitFor()
+  await workspacesGroup.getByText('这个 Agent 在这些工作区里沿用同一段会话和自己的记忆。', { exact: true }).waitFor()
+  expect(await workspacesGroup.getByRole('button', { name: '退出', exact: true }).count()).toBe(1)
+
+  await settleAnimations(page)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'agent-editor-workspaces-desktop.png'), fullPage: true, animations: 'disabled' })
+
+  await workspacesGroup.getByRole('button', { name: '退出', exact: true }).click()
+  const leaveConfirm = workspacesGroup.getByRole('group', { name: '确认退出' })
+  await leaveConfirm.getByText('退出「video-studio」？', { exact: false }).waitFor()
+  await expect.poll(() => leaveConfirm.getByRole('button', { name: '取消', exact: true }).evaluate(button => button === document.activeElement)).toBe(true)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'agent-editor-leave-confirm-desktop.png'), fullPage: true, animations: 'disabled' })
+  await leaveConfirm.getByRole('button', { name: '取消', exact: true }).click()
+  await leaveConfirm.waitFor({ state: 'detached' })
+
+  await editDialog.getByRole('button', { name: '取消', exact: true }).click()
+
+  // A populated Workspace keeps the template entry without showing the entire gallery.
+  await page.getByRole('button', { name: '收件箱' }).click()
+  await page.locator('[data-team-inbox]').waitFor()
+  await page.locator('[data-team-workspace-trigger]').click()
+  await page.locator('[role="menu"]').last().getByRole('menuitem', { name: 'video-studio', exact: true }).click()
+  const overview = page.locator('[data-team-workspace-overview]')
+  await overview.waitFor({ timeout: 20_000 })
+  await overview.getByRole('button', { name: '团队模板', exact: true }).waitFor()
+  expect(await overview.locator('[data-team-template-card]').count()).toBe(0)
+  await settleAnimations(page)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'workspace-overview-desktop.png'), fullPage: true, animations: 'disabled' })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'workspace-overview-mobile.png'), fullPage: true, animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+
+  expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
+}
+
+it('creates a team from a template in an empty Workspace and tells Workspaces apart on the global Task board', async () => {
+  const { page, consoleWatch } = await openTeamPage()
+  const team = scaffold!.ctx.agentTeam
+  const devWorkspace = scaffold!.ctx.workspaceRegistry.list()[0]!
+  replayDir = await mkdtemp(join(tmpdir(), 'dsh-team-template-'))
+  const videoCwd = join(replayDir, 'video-studio')
+  await mkdir(videoCwd, { recursive: true })
+  const videoWorkspace = await scaffold!.ctx.workspaceRegistry.create(videoCwd, 'video-studio')
+  const switchWorkspace = async (name: string) => {
+    await page.locator('[data-team-workspace-trigger]').click()
+    await page.locator('[role="menu"]').last().getByRole('menuitem', { name, exact: true }).click()
+    await expect.poll(() => page.locator('[data-team-workspace-trigger]').textContent()).toContain(name)
+    await page.locator('[data-team-workspace-overview]').getByRole('heading', { name, exact: true }).waitFor()
+    await page.mouse.move(900, 900)
+  }
+
+  await switchWorkspace('video-studio')
+  const overview = page.locator('[data-team-workspace-overview]')
+  await overview.getByText('还没有队友和项目。', { exact: false }).waitFor()
+  await expect.poll(() => overview.locator('[data-team-template-card]').count()).toBe(5)
+  expect(await page.locator('button[data-team-action="manager"]').getAttribute('aria-current')).toBeNull()
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'workspace-overview-empty-desktop.png'), fullPage: true, animations: 'disabled' })
+
+  await overview.locator('[data-team-template-card="dual-peer"]').click()
+  const dialog = page.getByRole('dialog', { name: '使用团队模板' })
+  await dialog.waitFor()
+  const next = dialog.getByRole('button', { name: '下一步，确认分工', exact: true })
+  expect(await next.isDisabled()).toBe(true)
+  await chooseMemberModel(page, dialog, '新队友的默认模型')
+  await expect.poll(() => next.isDisabled()).toBe(false)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'template-dialog-desktop.png'), fullPage: true, animations: 'disabled' })
+  await dialog.getByRole('button', { name: '单独选模型', exact: true }).first().press('Tab')
+  expect(await focusRing(page, '[data-team-template-member] summary:focus'))
+    .toMatchObject({ focusVisible: true, outlineStyle: 'solid', outlineWidth: '2px' })
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'template-description-focus-desktop.png'), fullPage: true, animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'template-dialog-mobile.png'), fullPage: true, animations: 'disabled' })
+  await next.press('Enter')
+  await expect.poll(() => dialog.getByRole('heading', { name: '核对项目和分工' }).evaluate(node => document.activeElement === node)).toBe(true)
+  await page.keyboard.press('Tab')
+  expect(await focusRing(page, '[data-team-template-dialog] input[type="checkbox"]:focus'))
+    .toMatchObject({ focusVisible: true, outlineStyle: 'solid', outlineWidth: '2px' })
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'template-owner-focus-mobile.png'), fullPage: true, animations: 'disabled' })
+  expect(team.members({ workspaceId: videoWorkspace.id })).toHaveLength(0)
+  expect(await dialog.getByRole('checkbox', { name: '@nova' }).isChecked()).toBe(true)
+  const atlas = dialog.getByRole('checkbox', { name: '@atlas' })
+  expect(await atlas.isChecked()).toBe(false)
+  await atlas.press('Space')
+  await dialog.getByLabel('@atlas 的责任').fill('独立复核脚本和成片')
+  await settleLayout(page)
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'template-owners-mobile.png'), fullPage: true, animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'template-owners-desktop.png'), fullPage: true, animations: 'disabled' })
+  await dialog.getByRole('button', { name: '创建队友和项目', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden', timeout: 30_000 })
+  await page.getByRole('heading', { name: '# core', exact: true }).waitFor()
+  const view = team.view({ workspaceId: videoWorkspace.id })
+  const project = view.projects.find(entry => entry.name === 'core')!
+  const members = team.members({ workspaceId: videoWorkspace.id }).map(entry => entry.member)
+  expect(members.map(member => member.handle).sort()).toEqual(['atlas', 'nova'])
+  expect(new Set(members.map(member => member.sessionId)).size).toBe(2)
+  expect((view.owners ?? []).filter(owner => owner.projectRef === project.projectRef).map(owner => owner.memberId))
+    .toEqual(expect.arrayContaining(members.map(member => member.memberId)))
+  expect(view.owners.find(owner => owner.memberId === members.find(member => member.handle === 'atlas')!.memberId)?.responsibility)
+    .toBe('独立复核脚本和成片')
+  expect(team.members({ workspaceId: devWorkspace.id })).toHaveLength(0)
+
+  // One Task in each Workspace: the shared board has to say which is which.
+  const devProject = await team.createProject({
+    requestId: 'e2e-template-dev-project' as never, workspaceId: devWorkspace.id, name: 'gateway', description: '',
+  })
+  await team.startThread({
+    requestId: 'e2e-template-dev-task' as never, workspaceId: devWorkspace.id,
+    projectRef: devProject.project.projectRef, kind: 'task', body: '修复登录超时',
+  })
+  await team.startThread({
+    requestId: 'e2e-template-video-task' as never, workspaceId: videoWorkspace.id,
+    projectRef: project.projectRef, kind: 'task', body: '写第一期视频脚本',
+  })
+
+  await page.locator('[data-team-workspace-trigger]').click()
+  await page.locator('[role="menu"]').last().getByRole('menuitem', { name: 'video-studio', exact: true }).click()
+  await overview.getByText('1 个项目 · 2 位队友 · 未完成 1 项', { exact: true }).waitFor()
+  await page.mouse.move(900, 900)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'workspace-overview-team-desktop.png'), fullPage: true, animations: 'disabled' })
+  expect(await overview.getByText('修复登录超时').count()).toBe(0)
+  const pending = overview.getByRole('region', { name: '待我处理 (1)' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  expect(await pending.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'workspace-overview-team-mobile.png'), fullPage: true, animations: 'disabled' })
+  await pending.getByRole('button', { name: /写第一期视频脚本/ }).press('Enter')
+  await page.getByRole('heading', { name: /Task #1/ }).waitFor()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+  await switchWorkspace('video-studio')
+  await overview.getByRole('button', { name: '团队模板' }).click()
+  await dialog.getByRole('combobox').selectOption({ label: '@atlas' })
+  await dialog.getByLabel('项目名称').fill('editions')
+  expect(await dialog.getByRole('button', { name: /^(新队友的默认)?模型$/ }).count()).toBe(0)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'template-reuse-desktop.png'), fullPage: true, animations: 'disabled' })
+  await next.click()
+  await dialog.getByRole('button', { name: '创建项目', exact: true }).click()
+  await page.getByRole('heading', { name: '# editions', exact: true }).waitFor()
+  const afterReuse = team.view({ workspaceId: videoWorkspace.id })
+  const editions = afterReuse.projects.find(entry => entry.name === 'editions')!
+  expect(afterReuse.owners.filter(entry => entry.projectRef === editions.projectRef).map(entry => entry.memberId))
+    .toEqual([members.find(entry => entry.handle === 'atlas')!.memberId])
+  expect(team.members({ workspaceId: videoWorkspace.id }).map(entry => entry.member.sessionId).sort())
+    .toEqual(members.map(entry => entry.sessionId).sort())
+
+  await page.getByRole('button', { name: '任务看板', exact: true }).click()
+  const board = page.locator('[data-team-task-board]')
+  const cards = board.locator('button[class*="boardCard"]')
+  await expect.poll(() => cards.count()).toBe(2)
+  await board.getByText('team-workspace / gateway: 修复登录超时', { exact: true }).waitFor()
+  await board.getByText('video-studio / core: 写第一期视频脚本', { exact: true }).waitFor()
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'global-board-desktop.png'), fullPage: true, animations: 'disabled' })
+  await board.getByRole('button', { name: 'video-studio (1)', exact: true }).click()
+  await expect.poll(() => cards.count()).toBe(1)
+  await board.getByText('core: 写第一期视频脚本', { exact: true }).waitFor()
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'global-board-filtered-desktop.png'), fullPage: true, animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await board.getByRole('button', { name: '全部工作区 (2)', exact: true }).click()
+  await settleLayout(page)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'global-board-mobile.png'), fullPage: true, animations: 'disabled' })
+
+  expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
+}, 180_000)

@@ -1291,7 +1291,7 @@ async function switchProjectToTaskBoard(page: Page) {
   // status view has no send).
   const boardPanel = page.locator('[role="tabpanel"]')
   const boardHeadings = await boardPanel.locator('[class*="boardColumnHead"]').allTextContents()
-  expect(boardHeadings.map(text => text.replace(/\d+$/, ''))).toEqual(['待处理', '进行中', '待验收', '已完成'])
+  expect(boardHeadings.map(text => text.replace(/\d+$/, ''))).toEqual(['待处理', '进行中', '待验收', '已结束'])
   expect(await page.getByRole('textbox', { name: '消息内容' }).count()).toBe(0)
   const boardGeometry = await page.evaluate(() => {
     const round = (value: number) => Math.round(value)
@@ -2570,13 +2570,16 @@ async function transferCloseAndMendTask(page: Page, scaffold: WebScaffold, { wor
   }
   // The board names the accountable on the same card: still the Human's Task here, so the foot reads in the second person.
   expect(await taskEntryRow(page, 1).textContent()).toContain('你负责')
-  // The claimed slot of that same foot: one face and one word, no ring around it, and the whole roster still in the label.
+  // All live Claims are done. Credit delivery while the Task still awaits independent acceptance.
   const claimedFoot = taskEntryRow(page, 1)
   const claimMarks = await claimedFoot.locator('[class*="boardCardExecutor"] [role="img"]').evaluate(cluster => ({
     shadows: Array.from(cluster.children, child => getComputedStyle(child).boxShadow),
     label: cluster.getAttribute('aria-label'),
   }))
-  expect(claimMarks.label).toBe('由 @builder 认领')
+  expect(claimMarks.label).toBe('@builder 已交付')
+  expect(await claimedFoot.getAttribute('aria-description')).toContain('@builder 已交付')
+  expect(await claimedFoot.textContent()).toContain('待你验收')
+  expect(await claimedFoot.textContent()).toContain('已交付')
   expect(claimMarks.shadows).toEqual(claimMarks.shadows.map(() => 'none'))
   await page.screenshot({ path: join(UI05_SHOTS, 'board-card-claimed.png'), fullPage: true })
   await taskEntryRow(page, 1).click()

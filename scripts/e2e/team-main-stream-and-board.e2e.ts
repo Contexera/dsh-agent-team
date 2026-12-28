@@ -38,6 +38,8 @@ async function postComposeAndOpenMainStreamCards() {
   const mainTab = page.getByRole('tab', { name: '主对话' })
   await mainTab.waitFor()
   expect(await mainTab.getAttribute('aria-selected')).toBe('true')
+  const title = page.getByRole('heading', { name: '# stream-web', exact: true })
+  expect(await title.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
   const composer = page.getByRole('textbox', { name: '消息内容' })
   const send = page.getByRole('button', { name: '发送' })
   await page.getByText('主对话还没有内容').waitFor()
@@ -213,6 +215,9 @@ async function inspectMainStreamOnMobile(
   await page.setViewportSize({ width: 390, height: 844 })
   await settleLayout(page)
   await taskCard.waitFor()
+  const heading = page.getByRole('heading', { name: '# stream-web', exact: true })
+  expect(await heading.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  expect((await heading.boundingBox())!.x).toBeCloseTo((await page.getByRole('tab', { name: '主对话' }).boundingBox())!.x, 0)
   await toggle.click()
   await page.getByRole('checkbox', { name: '作为任务' }).check()
   await composer.pressSequentially('把这个给@')
@@ -262,12 +267,15 @@ async function openTaskBoardAndInspectNavigation(
   await globalCard.waitFor()
   await page.screenshot({ path: join(MAIN_STREAM_SHOTS, 'task-board-page.png'), fullPage: true })
   const stackSteps = await page.evaluate(() => {
-    const tops = ['button[aria-label="收件箱"]', 'button[aria-label="任务看板"]', 'button[aria-label="团队管理"]', '[data-team-workspace-trigger]']
+    const tops = ['button[aria-label="收件箱"]', 'button[aria-label="任务看板"]', '[data-team-workspace-trigger]', 'button[aria-label="团队管理"]']
       .map(selector => document.querySelector(selector)?.getBoundingClientRect().top)
     return [tops[1]! - tops[0]!, tops[2]! - tops[1]!, tops[3]! - tops[2]!]
   })
+  // Inbox + Task board share the 2px global step; a hairline scope divider separates them from the Workspace scope,
+  // where the Workspace selector and the active Workspace's Team manager row share the same 2px step.
   expect(stackSteps[0]).toBeGreaterThan(0)
-  expect(stackSteps).toEqual([stackSteps[0], stackSteps[0], stackSteps[0]])
+  expect(stackSteps[1]).toBeGreaterThan(stackSteps[0]!)
+  expect(stackSteps[2]).toBe(stackSteps[0])
   await globalCard.click()
   await page.getByRole('heading', { name: /Task #1/ }).waitFor()
   await expect.poll(async () => await boardRow.getAttribute('aria-current')).toBe(null)
@@ -295,6 +303,7 @@ async function openTaskBoardAndInspectNavigation(
 it('edits Project owners from the Project dialog under rules version 2 in real Web', async () => {
   const { owners, editor, page, activeScaffold, workspaceId, openEditor, consoleWatch } = await addProjectOwnerFromDialog()
   await editProjectOwnerResponsibility(page, owners, editor, activeScaffold, workspaceId)
+  await previewOwnerArchive(page, activeScaffold, workspaceId)
   await removeProjectOwnerOnMobile(page, openEditor, activeScaffold, workspaceId, consoleWatch)
 }, 180_000)
 
@@ -397,6 +406,43 @@ async function editProjectOwnerResponsibility(
   await expect.poll(() => projectsRail.evaluate(button => button === document.activeElement)).toBe(true)
 }
 
+async function previewOwnerArchive(
+  page: Page,
+  activeScaffold: NonNullable<typeof scaffold>,
+  workspaceId: Awaited<ReturnType<typeof addProjectOwnerFromDialog>>['workspaceId'],
+) {
+  const team = activeScaffold.ctx.agentTeam
+  const owner = team.view({ workspaceId }).owners[0]!
+  await team.startThread({
+    requestId: 'req:impact-task' as never, workspaceId, projectRef: owner.projectRef, kind: 'task',
+    body: '核对版本更新说明', accountable: owner.memberId,
+  })
+  const result = await team.createSubscription({
+    requestId: 'req:owner-preview' as never, workspaceId, projectRef: owner.projectRef,
+    name: '发布检查', intervalMinutes: 30, script: { scriptContent: 'exit 0' }, notify: [owner.memberId],
+  })
+  expect(result.kind).toBe('changed')
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+  const row = page.locator('[class*="agentRow"]').filter({ hasText: 'steward' }).first()
+  await row.hover()
+  await row.getByRole('button', { name: 'steward 的操作' }).click()
+  await page.getByRole('menuitem', { name: '归档', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '归档 Agent：steward' })
+  const impact = dialog.locator('[data-member-impact]')
+  await impact.getByText(/owners-web 将失去最后一位已启用的 Agent 负责人/).waitFor()
+  await impact.getByText('发布检查 · 无其他收件人').waitFor()
+  await impact.getByText(/1 项任务将交给你负责\s+#\d+/).waitFor()
+  await settleLayout(page)
+  await page.screenshot({ path: join(UI04_SHOTS, 'member-impact-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  expect(await impact.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: join(UI04_SHOTS, 'member-impact-mobile.png'), fullPage: true })
+  await dialog.getByRole('button', { name: '取消' }).click()
+  expect(team.view({ workspaceId }).owners).toHaveLength(1)
+}
+
 async function removeProjectOwnerOnMobile(
   page: Page,
   openEditor: Awaited<ReturnType<typeof addProjectOwnerFromDialog>>['openEditor'],
@@ -431,6 +477,7 @@ async function prepareTaskCreation() {
   await page.getByRole('button', { name: '新建项目' }).click()
   const createProject = page.getByRole('dialog', { name: '新建项目' })
   await createProject.getByLabel('名称').fill('delivery')
+  await createProject.getByLabel('说明').fill('独立复核交付结果，确认不同设备在实际使用时都能看到原话、项目名称和相关任务的负责人，在有分歧时给出可复查的依据。')
   await createProject.getByRole('button', { name: '创建项目' }).click()
   await page.getByRole('button', { name: '# delivery', exact: true }).click()
 
@@ -490,6 +537,85 @@ async function confirmKeyboardAndPointerTaskFocus(
   expect(mouse.focusVisible).toBe(false)
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
 }
+
+it('follows one request through the personal board and back to two distinct Task outcomes', async () => {
+  const { page, consoleWatch } = await prepareTaskCreation()
+  const composer = page.getByRole('textbox', { name: '消息内容' })
+  const request = '修复登录异常，再补一条回归测试。'
+  await composer.fill(request)
+  await composer.press('Enter')
+  const original = page.locator('[data-main-entry="message"]').filter({ hasText: request })
+  const main = page.getByRole('tab', { name: '主对话' })
+  const board = page.getByRole('tab', { name: '看板' })
+  for (const body of ['修复登录异常并排查用户在多个工作区切换登录状态时偶发的页面跳转问题以及回退到首页后无法继续访问之前已经打开的项目的情况并给出可复查的依据', '补充登录回归测试']) {
+    await original.hover()
+    const link = original.getByRole('button', { name: '从这条消息创建关联任务' })
+    await link.press('Enter')
+    await page.locator('[data-task-source-banner]').getByText(request, { exact: false }).waitFor()
+    await expect.poll(() => composer.evaluate(element => element === document.activeElement)).toBe(true)
+    expect(await composer.inputValue()).toBe('')
+    await composer.fill(body)
+    await composer.press('Enter')
+    await expect.poll(() => board.getAttribute('aria-selected')).toBe('true')
+    await main.click()
+  }
+  const linked = original.getByRole('group', { name: '关联任务 2' })
+  const first = linked.getByRole('button', { name: /#1：修复登录异常/ })
+  const ownerInRow = () => first.getByText('你负责', { exact: true }).evaluate(owner => {
+    const rect = owner.getBoundingClientRect()
+    const row = owner.closest('button')!.getBoundingClientRect()
+    return rect.width > 0 && rect.left >= row.left && rect.right <= row.right + 1
+  })
+  await settleLayout(page)
+  expect.soft(await ownerInRow()).toBe(true)
+  await first.press('Enter')
+  const source = page.getByRole('button', { name: '查看来源（1）' })
+  await source.press('Enter')
+  const dialog = page.getByRole('dialog', { name: '任务来源' })
+  await dialog.getByText(request, { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: /#2：补充登录回归测试/ }).waitFor()
+  await settleLayout(page)
+  await page.screenshot({ path: join(MAIN_STREAM_SHOTS, 'task-source-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: join(MAIN_STREAM_SHOTS, 'task-source-mobile.png'), fullPage: true })
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await expect.poll(() => source.evaluate(element => element === document.activeElement)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+  await page.getByRole('button', { name: '任务看板' }).click()
+  const pending = page.getByRole('button', { name: '待我处理 (2)' })
+  await pending.click()
+  expect(await pending.getAttribute('aria-pressed')).toBe('true')
+  await settleLayout(page)
+  await page.screenshot({ path: join(MAIN_STREAM_SHOTS, 'personal-board-desktop.png'), fullPage: true })
+  await page.locator('[data-team-task-board]').getByRole('button', { name: /Task #1/ }).click()
+  await page.getByRole('button', { name: '验收', exact: true }).click()
+  await page.getByRole('button', { name: '重新打开', exact: true }).waitFor()
+  await source.click()
+  await dialog.getByRole('button', { name: /#2：补充登录回归测试/ }).click()
+  await page.getByRole('heading', { name: /Task #2/ }).waitFor()
+  await page.getByRole('button', { name: '关闭任务' }).click()
+  await page.getByRole('button', { name: '重新打开', exact: true }).waitFor()
+  await page.getByRole('button', { name: '# delivery', exact: true }).click()
+  await main.click()
+  await linked.getByRole('button', { name: /#1：修复登录异常.* · 已验收/ }).waitFor()
+  await linked.getByRole('button', { name: /#2：补充登录回归测试 · 已关闭，未验收/ }).waitFor()
+  expect(await page.locator('[data-main-card="task"]').count()).toBe(0)
+  await settleLayout(page)
+  await page.screenshot({ path: join(MAIN_STREAM_SHOTS, 'request-outcomes-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  await linked.scrollIntoViewIfNeeded()
+  expect(await ownerInRow()).toBe(true)
+  const heading = await page.getByRole('heading', { name: '# delivery', exact: true }).boundingBox()
+  expect(heading!.x).toBeGreaterThanOrEqual(0)
+  expect(await maxHorizontalScroll(page, '[data-team-project]')).toBe(0)
+  await page.screenshot({ path: join(MAIN_STREAM_SHOTS, 'request-outcomes-mobile.png'), fullPage: true })
+  expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
+}, 180_000)
 
 it('opens a taskless thread from its ref chip in real Web', async () => {
   const { page, alphaShort, alphaRef, consoleWatch } = await seedDiscussionAndPostRefChip()
