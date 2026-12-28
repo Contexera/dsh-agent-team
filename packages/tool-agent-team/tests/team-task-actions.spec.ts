@@ -29,6 +29,20 @@ const fakeHost = createTestToolHost
 const call = callTool
 
 describe('team_message start passes Task accountability through', () => {
+  it('links a new Task to a request and a subscription event without accepting links on other actions', async () => {
+    const host = fakeHost()
+    const tool = teamTools().get('team_message')!
+    const sourceMainRefs = ['message:aaaa1111-0000-4000-8000-000000000001', 'event:29']
+    const start = { action: 'start', kind: 'task', projectRef: PROJECT, body: 'Investigate', sourceMainRefs }
+    expect(await call(tool, start, host)).toMatchObject({ kind: 'committed', sourceMainRefs })
+    expect(host.startThreadForAgent.mock.calls[0]![1]).toMatchObject({ sourceMainRefs })
+    for (const args of [{ action: 'post', projectRef: PROJECT }, { action: 'start', projectRef: PROJECT },
+      { action: 'reply', threadRef: THREAD, baseRevision: 9100 }]) {
+      await expect(call(tool, { ...args, body: 'message', sourceMainRefs }, host)).rejects.toThrow(/does not accept sourceMainRefs/)
+    }
+    expect(host.startThreadForAgent).toHaveBeenCalledTimes(1)
+  })
+
   it('forwards accountable and sourceThreadRefs to the Host request', async () => {
     const host = fakeHost()
     const result = await call(teamTools().get('team_message')!, { action: 'start', kind: 'task', projectRef: PROJECT, body: 'x',

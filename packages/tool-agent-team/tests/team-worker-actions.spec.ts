@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderText, teamTools } from './render-text.ts'
 import {
   TEST_PROJECT,
+  TEST_WORKSPACE,
   TEST_WORKER,
   callTool,
   createTestToolHost,
@@ -32,6 +33,21 @@ const call = callTool
 const tool = teamTools().get('team_worker')!
 
 describe('team_worker starts with a task', () => {
+  it('checks an explicit Workspace on start and rejects it on controls that only take a Worker ref', async () => {
+    const host = fakeHost()
+    const start = { projectRef: PROJECT, task: 'check the tests' }
+    await expect(call(tool, { ...start, workspace: 'workspace:missing' }, host)).rejects.toThrow(/workspace:missing/)
+    expect(host.workerStartForAgent).not.toHaveBeenCalled()
+    await call(tool, { ...start, workspace: TEST_WORKSPACE }, host)
+    expect(host.workerStartForAgent.mock.calls[0]![1]).toMatchObject({ workspaceId: TEST_WORKSPACE })
+    for (const args of [{ stop: WORKER }, { inspect: WORKER }, { steer: WORKER, instruction: 'continue' }]) {
+      await expect(call(tool, { ...args, workspace: TEST_WORKSPACE }, host)).rejects.toThrow(/workspace/i)
+    }
+    expect(host.workerStopForAgent).not.toHaveBeenCalled()
+    expect(host.workerInspectForAgent).not.toHaveBeenCalled()
+    expect(host.workerSteerForAgent).not.toHaveBeenCalled()
+  })
+
   it('passes the delegation through and never invents a stop', async () => {
     const host = fakeHost()
     const result = await call(tool, { task: 'fix the parser', threadRef: 'thread:00000000-0000-4000-8000-000000000003', engine: 'claude', cwd: CWD }, host)

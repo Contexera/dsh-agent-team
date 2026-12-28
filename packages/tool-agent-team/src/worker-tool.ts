@@ -1,4 +1,4 @@
-import { projectRefOf, service, workspaceParam } from './host-access.ts'
+import { projectRefOf, service, workspaceOf } from './host-access.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { teamWorkerOutput } from './worker-output.ts'
 import { blankToAbsent, OPTIONAL_ADDRESS_KEYS, requestId } from './tool-input.ts'
@@ -23,9 +23,9 @@ export const teamWorker = defineTool({
     steer: { type: 'string', description: 'A worker: ref this session delegated. With this the call adds one instruction in that Worker\'s same native session: pass it with instruction, and with no task, target, engine, directory, stop, or inspect. A running execution may take it in the current turn or its next turn. An ended execution that ended cleanly is resumed as a new linked execution and the receipt returns its new worker ref.' },
     instruction: { type: 'string', description: 'The one instruction to submit with steer. It is deduplicated per execution while it is pending, submitted, or has an unknown delivery outcome. An explicit native refusal did not deliver it, so the same text may be retried under a fresh request id, and a later linked execution may receive it under a fresh id.' },
     engine: { type: 'string', enum: ['codex', 'claude'], description: 'Engine to run. Omit for the Project default the Host settings name.' },
-    cwd: { type: 'string', description: 'Absolute working directory the Worker runs in. Omit to use this session\'s own directory.' },
+    cwd: { type: 'string', description: 'Absolute Worker directory. Omit to use the Session directory, or the target checkout when the Session is inside a different participating Workspace.' },
     requestId: { type: 'string', description: 'Optional idempotency key for a start or steer: resending the same value with the same request returns the execution or receipt the first call produced, even when both calls arrive at once. A changed instruction, or a resend from another Member, is refused rather than applied to a run it did not ask for.' },
-    workspace: workspaceParam,
+    workspace: { type: 'string', description: 'Optional on start. A participating Workspace id or unique 6+ hex prefix. Must agree with the Project, Thread or Task. The target determines the Workspace when omitted. Do not pass it on inspect, stop or steer.' },
   },
   output: teamWorkerOutput,
   async execute(rawArgs, exec) {
@@ -38,6 +38,9 @@ export const teamWorker = defineTool({
     }
     if (args.steer !== undefined && (args.stop !== undefined || args.inspect !== undefined)) {
       throw new Error('team_worker takes one worker ref at a time: pass steer, stop, or inspect — never two of them.')
+    }
+    if (args.workspace !== undefined && (args.inspect !== undefined || args.stop !== undefined || args.steer !== undefined)) {
+      throw new Error('team_worker accepts workspace only on start. A Worker ref already identifies the run to inspect, stop or steer.')
     }
     if (args.inspect !== undefined) {
       // Reading a diagnostic is its own call: it names one run and nothing else,
@@ -120,6 +123,7 @@ export const teamWorker = defineTool({
     const request = {
       requestId: (args.requestId ?? requestId(agent.id, exec.callId)) as Parameters<typeof host.workerStartForAgent>[1]['requestId'],
       task: args.task,
+      ...(args.workspace === undefined ? {} : { workspaceId: workspaceOf(args, agent) }),
       ...(args.projectRef === undefined ? {} : { projectRef: projectRefOf(args.projectRef) as Parameters<typeof host.workerStartForAgent>[1]['projectRef'] }),
       ...(args.threadRef === undefined ? {} : { threadRef: args.threadRef as NonNullable<Parameters<typeof host.workerStartForAgent>[1]['threadRef']> }),
       ...(args.taskRef === undefined ? {} : { taskRef: args.taskRef as NonNullable<Parameters<typeof host.workerStartForAgent>[1]['taskRef']> }),

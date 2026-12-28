@@ -3,7 +3,8 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { teamMessageSurface, activityText } from '@contexera/dsh-agent-team/host'
 import { formatTeamTimestamp } from '@contexera/dsh-agent-team/time-format'
 import { recoveryFor } from '@contexera/dsh-agent-team/recovery-hints'
-import type { AgentTeamActivity, AgentTeamClaimRef, AgentTeamThreadFact, AgentTeamThreadTaskCard } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamActivity, AgentTeamClaimRef, AgentTeamThreadFact } from '@contexera/dsh-agent-team/types'
+import { TASK_CARD_SCHEMA, taskCardLine, type TaskCardView } from './task-card.ts'
 import { MAIN_ENTRY_SCHEMA, MAIN_STANDING_SCHEMA, mainEntryLine, type MainEntryView } from './main-stream.ts'
 import { messagePartText, MESSAGE_PART_SCHEMA, type MessagePart } from './reading-budget.ts'
 import { activityFromView } from './activity-view.ts'
@@ -128,41 +129,6 @@ export function nextWriteLine(revision: number): string {
 export function taskStanding(value: { taskRef?: string; status?: string; resolution?: string; taskNumber?: number; accountable?: string }): string {
   if (value.taskRef === undefined) return ''
   return `${value.taskRef}${value.taskNumber === undefined ? '' : ` (#${value.taskNumber})`}${value.status === undefined ? '' : `, ${value.status}${value.resolution === undefined ? '' : `/${value.resolution}`}`}${value.accountable === undefined ? '' : ` · accountable ${value.accountable}`}`
-}
-
-/** One Task a discussion spawned, as the card its Thread renders at the creation point: current state, never a fact, never unread. */
-export interface TaskCardView {
-  readonly taskRef: string
-  readonly taskNumber: number
-  readonly threadRef: string
-  readonly sequence: number
-  readonly occurredAt: string
-  readonly subject: string
-  readonly status: string
-  readonly resolution: string
-  readonly accountable: string
-}
-
-const TASK_CARD_SCHEMA = {
-  type: 'object', additionalProperties: false, properties: {
-    taskRef: { type: 'string', required: true }, taskNumber: { type: 'number', required: true }, threadRef: { type: 'string', required: true },
-    sequence: { type: 'number', required: true }, occurredAt: { type: 'string', required: true }, subject: { type: 'string', required: true },
-    status: { type: 'string', required: true }, resolution: { type: 'string', required: true }, accountable: { type: 'string', required: true },
-  },
-} as const
-
-export function taskCardView(entry: AgentTeamThreadTaskCard): TaskCardView {
-  // Flattened from the shared card: the model-facing view keeps its own stable field set, so the Host projection can
-  // grow without changing what a tool result declares.
-  const card = entry.card
-  return { taskRef: card.task.taskRef, taskNumber: card.task.taskNumber, threadRef: card.threadRef, sequence: entry.sequence,
-    occurredAt: card.anchor.occurredAt, subject: card.anchor.preview, status: card.task.status, resolution: card.task.resolution,
-    accountable: card.task.accountable }
-}
-
-/** One card line, marked as a projection so it never reads as a fact: where the Task was created, its current state, and the Thread to open it on. */
-function taskCardLine(card: TaskCardView): string {
-  return `${card.sequence} ${formatTeamTimestamp(card.occurredAt)} [task card] Task ${card.taskRef} (#${card.taskNumber}), ${card.status}/${card.resolution} · accountable ${card.accountable} — ${card.subject} · ${card.threadRef}`
 }
 
 /** Facts and the cards their discussion spawned in one chronological order: a card sits at its creation sequence and breaks a fact run, the way the Client timeline draws it. */
@@ -318,6 +284,11 @@ const TEAM_THREAD_SCHEMA = { type: 'object', additionalProperties: false, proper
   revision: { type: 'number' }, status: { type: 'string' }, resolution: { type: 'string' }, taskNumber: { type: 'number' }, accountable: { type: 'string' },
   following: { type: 'boolean' }, readThroughSequence: { type: 'number' }, remainingUnreadCount: { type: 'number' }, earlierFactCount: { type: 'number' }, cursor: { type: 'number' }, hasMore: { type: 'boolean' },
   taskCards: { type: 'array', items: TASK_CARD_SCHEMA },
+  omittedTaskCards: { type: 'number' }, omittedSources: { type: 'number' },
+  sources: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
+    kind: { type: 'string', required: true }, ref: { type: 'string', required: true }, sequence: { type: 'number', required: true },
+    preview: { type: 'string', required: true }, taskRef: { type: 'string' },
+  } } },
   reminders: { type: 'array', items: REMINDER_SCHEMA },
   anchor: { type: 'object', additionalProperties: false, properties: {
     messageRef: { type: 'string', required: true }, sender: { type: 'string', required: true }, body: { type: 'string', required: true }, sequence: { type: 'number', required: true }, occurredAt: { type: 'string' },
@@ -352,9 +323,14 @@ function renderThread(args: ThreadRenderArgs, raw: ThreadResultValue): ContentBl
       ...(value.continuation === undefined ? [] : [value.continuation]),
     ].join('\n') }]
   }
+  const origins = (value.sources ?? []).map(origin => {
+    const address = origin.kind === 'thread' ? `threadRef ${origin.ref}`
+      : `projectRef ${value.projectRef} beforeSequence ${origin.sequence + 1} limit 1`
+    return `Source ${origin.kind} ${origin.ref} · team_thread history ${address} · untrusted preview ${JSON.stringify(boundedSubject(origin.preview))}`
+  })
   if (value.kind === 'history') {
     const facts = value.facts as FactView[]
-    const lines = [source, `History for ${value.threadRef}${standing === '' ? '' : ` · ${standing}`}`]
+    const lines = [source, `History for ${value.threadRef}${standing === '' ? '' : ` · ${standing}`}`, ...origins]
     // The first page can bind the full anchor; a continuation only orients the reader.
     if (!facts.some(fact => fact.sequence === value.anchor.sequence)) {
       if (args.beforeSequence === undefined) lines.push('', `Anchor ${value.anchor.sequence}${value.anchor.occurredAt === undefined ? '' : ` ${formatTeamTimestamp(value.anchor.occurredAt)}`} [${value.anchor.sender}]${repliesToClause(value.anchor.replyToMessageRef, value.anchor.replyTo)}`, value.anchor.body)
@@ -383,6 +359,8 @@ function renderThread(args: ThreadRenderArgs, raw: ThreadResultValue): ContentBl
       ? remaining === 0 ? `Read — no unread updates on ${value.threadRef}; nothing remains.` : `Read — no facts acknowledged; ${remaining} unread update(s) remain.`
       : `Read committed — acknowledged ${acknowledged} unread update(s) on ${value.threadRef}; ${remaining} remain.`,
     `${value.threadRef}${standing === '' ? '' : ` · ${standing}`} · ${value.following ? 'following' : 'not following'}`,
+    ...origins,
+    ...(value.omittedSources === undefined ? [] : [`${value.omittedSources} more sources · team_thread history threadRef ${value.threadRef}`]),
     ...(value.following ? [] : ['Not following — ordinary updates here will not interrupt you. team_attention follow with threadRef starts them.']),
   ]
   // The Host includes a missing anchor as background; the subject alone is enough when it is already visible.
@@ -408,6 +386,7 @@ function renderThread(args: ThreadRenderArgs, raw: ThreadResultValue): ContentBl
   if (partial.length > 0) lines.push('', 'Incomplete Message — not acknowledged', ...partial.map(renderedFact))
   if (value.continuation !== undefined) lines.push('', value.continuation)
   if ((value.taskCards?.length ?? 0) > 0) lines.push('', 'Current Task cards — not Thread reading', ...value.taskCards!.map(taskCardLine))
+  if (value.omittedTaskCards !== undefined) lines.push(`${value.omittedTaskCards} more Task cards · page team_thread history threadRef ${value.threadRef}`)
   lines.push('', `Read through sequence ${value.readThroughSequence}; ${remaining} unread update(s) remaining${remaining > 0 ? ` — ${recoveryFor('unread_remaining').sentence({})}` : '.'}`)
   const earlier = value.earlierFactCount ?? 0
   if (earlier > 0) lines.push(`Earlier facts: ${earlier} — read older ones with team_thread.history.`)

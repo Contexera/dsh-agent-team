@@ -16,11 +16,11 @@ import { blankToAbsent, requestId } from './tool-input.ts'
  */
 export const teamOverview = defineTool({
   name: 'team_overview',
-  description: "Read the whole Agent Team as the manager: every Workspace in the Host directory with its checkout path, every Project with its shared goal, its owners and what each answers for, its live subscription counts and board summary, and every Member with its standing, where it participates, which model route it is configured to run, how it runs, what its capability configuration mounted, and what it owns. Read-only: no message bodies, no Thread facts, no credentials, no private file contents. Narrow with workspaceId, projectRef, or memberRef (a memberRef read adds that Member's full standing, its actual private directory, and the locator for its current Session — the Session id, the backend-resolved stored-log location, and the shipped read-only reader that inspects it — and nothing beyond them). The same handle in two Workspaces is two Members, so address one by its memberRef. An owner with no recorded responsibility reads `unspecified`, a Project with only the Human as owner is a fact rather than a fault, and a long-standing Member with no owner relation is reported the same way. A capability warning means the stored configuration named a tool this Member cannot hold: the write succeeded and the stored entry stays, but the runtime ignores it, so the Member runs narrower than the list reads, and the warning names the tools it can hold. Each collection is bounded by `limit` and a cut collection says so through `truncated`, so a large Team is paged by scope instead of silently shortened. An empty answer means the Team is empty; a directory that could not be read refuses instead. Full Thread and Task detail stays team_thread read and team_task board; creating a Member, a Project, or an owner grant rides member_create, project_create and project_owner.",
+  description: "Read the whole Agent Team as the manager: every Workspace in the Host directory with its checkout path, every Project with its shared goal, its owners and what each answers for, its live subscription counts and board summary, and every Member with its standing, where it participates, which model route it is configured to run, how it runs, what its capability configuration mounted, and what it owns. Read-only: no message bodies, no Thread facts, no credentials, no private file contents. Narrow with workspaceId, projectRef, or memberRef (a memberRef read adds that Member's full standing, its actual private directory, the impact of suspension, archive or withdrawal including the numbers of Tasks that return to the Human on departure, and the locator for its current Session — the Session id, the backend-resolved stored-log location, and the shipped read-only reader that inspects it — and nothing beyond them). The same handle in two Workspaces is two Members, so address one by its memberRef. An owner with no recorded responsibility reads `unspecified`, a Project with only the Human as owner is a fact rather than a fault, and a long-standing Member with no owner relation is reported the same way. A capability warning means the stored configuration named a tool this Member cannot hold: the write succeeded and the stored entry stays, but the runtime ignores it, so the Member runs narrower than the list reads, and the warning names the tools it can hold. Each collection is bounded by `limit` and a cut collection says so through `truncated`, so a large Team is paged by scope instead of silently shortened. An empty answer means the Team is empty; a directory that could not be read refuses instead. Full Thread and Task detail stays team_thread read and team_task board; creating a Member, a Project, or an owner grant rides member_create, project_create and project_owner.",
   parameters: {
     workspaceId: { type: 'string', description: "Narrow to one Workspace id exactly as listed in the overview. An unknown id is refused rather than answered as empty." },
     projectRef: { type: 'string', description: "Full branded Project ref exactly as returned by Team tools, including the 'project:' prefix. An unambiguous abbreviation of the first 6+ UUID hex characters also resolves; an unknown ref is refused rather than answered as empty." },
-    memberRef: { type: 'string', description: "Full branded Member ref exactly as returned by Team tools, including the 'member:' prefix. Reading one adds its full standing, its private directory path, its owned Projects, and the locator for its current Session." },
+    memberRef: { type: 'string', description: "Full branded Member ref exactly as returned by Team tools, including the 'member:' prefix. Reading one adds its full standing, its private directory path, its owned Projects, the last Agent owner and active subscription responder risks across Workspaces, and the locator for its current Session." },
     limit: { type: 'number', description: 'Maximum entries per collection — Workspaces, Projects and Members are each bounded separately — as an integer from 1 to 100; the default is 50. A collection the bound cuts is reported in `truncated`, so raise this or narrow the scope instead of assuming the Team is that small.' },
   },
   output: teamOverviewOutput,
@@ -40,8 +40,12 @@ export const teamOverview = defineTool({
     // where its log is. The overview itself stays synchronous and unchanged.
     const detail = overview.member === undefined ? undefined : {
       memberRef: overview.member.memberRef, handle: overview.member.handle, description: overview.member.description,
+      ...(overview.member.capabilities === undefined ? {} : { capabilities: managerCapabilitiesView(overview.member.capabilities) }),
       privateMemoryPath: overview.member.privateMemoryPath,
       owns: overview.member.owns.map(owned => managerOwnedProject(owned)),
+      impact: { suspended: overview.member.impact.suspended, projects: overview.member.impact.projects.map(project => ({
+        ...project, subscriptions: [...project.subscriptions], returningTaskNumbers: [...project.returningTaskNumbers],
+      })) },
       sessionEvidence: managerSessionEvidence(await host.managerSessionLocatorForAgent(agent, overview.member.memberRef)),
     }
     return {
@@ -56,6 +60,7 @@ export const teamOverview = defineTool({
         board: { open: project.board.open, inReview: project.board.inReview } })),
       members: overview.members.map(member => ({ memberRef: member.memberRef, handle: member.handle,
         description: member.description, availability: member.availability, presence: member.presence,
+        creationWorkspaceId: member.creationWorkspaceId,
         workspaceIds: [...member.workspaceIds],
         ...(member.diagnostic === undefined ? {} : { diagnostic: {
           class: member.diagnostic.class, detail: member.diagnostic.detail,
@@ -68,6 +73,7 @@ export const teamOverview = defineTool({
           provider: member.model.provider, model: member.model.model,
           ...(member.model.reasoningEffort === undefined ? {} : { reasoningEffort: member.model.reasoningEffort }),
         } }),
+        ...(member.capabilities === undefined ? {} : { capabilities: managerCapabilitiesView(member.capabilities) }),
         capabilityState: member.capabilityState,
         ...(member.capabilityWarnings === undefined ? {} : { capabilityWarnings: member.capabilityWarnings.map(warning => ({
           name: warning.name, knownNames: [...warning.knownNames],
@@ -79,6 +85,16 @@ export const teamOverview = defineTool({
     }
   },
 })
+
+function managerCapabilitiesView(capabilities: AgentTeamMemberCapabilities): {
+  tools?: { allow: string[] }
+  skills?: { allow: string[] }
+} {
+  return {
+    ...(capabilities.tools?.allow === undefined ? {} : { tools: { allow: [...capabilities.tools.allow] } }),
+    ...(capabilities.skills?.allow === undefined ? {} : { skills: { allow: [...capabilities.skills.allow] } }),
+  }
+}
 
 function managerOwnedProject(owned: AgentTeamOwnedProject): { projectRef: string; name: string; description: string; state: string; responsibility?: string } {
   return {
@@ -413,7 +429,7 @@ export const memberUpdate = defineTool({
  */
 export const memberState = defineTool({
   name: 'member_state',
-  description: "Change one Agent Member's lifecycle as the Team manager. `suspend` and `resume` are the Host's existing durable operations (a suspended Member keeps its Session and private data, and resume activates it again); `archive` hides the Member everywhere, releases its active Claims, clears its Attention, and keeps its private memory and Session log on disk — this version has no permanent-removal tool, and archived is the end state it offers. `recover` is a runtime-only repair with no ledger record: it finishes an interrupted generation swap or suspend cleanup, rebuilds a Member whose preset composition was orphaned by a reload, or restarts one whose activation failed; it needs the Workspace id whose participation the Host verifies, and it refuses a Member that is not enabled when a restart is the only path. A refusal names its reason and writes nothing; a committed write answers its receipt and the Member's standing after it. Only the live Team manager Session holds this tool.",
+  description: "Change one Agent Member's lifecycle as the Team manager. Read team_overview with memberRef before suspend or archive to identify affected Projects and active subscriptions. `suspend` and `resume` are the Host's existing durable operations (a suspended Member keeps its Session and private data, and resume activates it again); `archive` hides the Member everywhere, releases its active Claims, clears its Attention, and keeps its private memory and Session log on disk — this version has no permanent-removal tool, and archived is the end state it offers. `recover` is a runtime-only repair with no ledger record: it finishes an interrupted generation swap or suspend cleanup, rebuilds a Member whose preset composition was orphaned by a reload, or restarts one whose activation failed; it needs the Workspace id whose participation the Host verifies, and it refuses a Member that is not enabled when a restart is the only path. A refusal names its reason and writes nothing; a committed write answers its receipt and the Member's standing after it. Only the live Team manager Session holds this tool.",
   parameters: {
     action: { type: 'string', required: true, enum: ['suspend', 'resume', 'archive', 'recover'], description: "The lifecycle change to make. 'recover' is runtime-only and takes workspaceId; the other three are ledger writes that take only memberRef." },
     memberRef: { type: 'string', required: true, description: "Full branded Member ref exactly as team_overview returned it, including the 'member:' prefix." },
@@ -458,7 +474,7 @@ export const memberState = defineTool({
  */
 export const memberWorkspace = defineTool({
   name: 'member_workspace',
-  description: "Change one Agent Member's Workspace participation as the Team manager. 'join' grants participation in another Workspace as a pure relation — the Member's Session is not created, copied, or moved, and it keeps working from its original checkout; the grant itself is what lets the Member be addressed there. 'leave' withdraws one non-default Workspace: its active Claims there release, its Attention and markers on those Threads clear, while identity, Session, and remaining participations stay. The creation Workspace cannot be left — archive the Member instead — and a Member that is inactive or archived is refused with its reason. Every write carries a requestId with the same replay rule as member_create. Only the live Team manager Session holds this tool.",
+  description: "Change one Agent Member's Workspace participation as the Team manager. Before leave, read team_overview with memberRef and check the target Workspace's Projects and active subscriptions. 'join' grants participation in another Workspace as a pure relation — the Member keeps one continuous Session lineage anchored to its creation Workspace, can be addressed immediately in the joined Workspace, and switches its working directory across joined Workspaces via team_switch_workspace. 'leave' withdraws one non-default Workspace: its active Claims there release, its Attention and markers on those Threads clear, while identity, Session, and remaining participations stay. The creation Workspace cannot be left — archive the Member instead — and a Member that is inactive or archived is refused with its reason. Every write carries a requestId with the same replay rule as member_create. Only the live Team manager Session holds this tool.",
   parameters: {
     action: { type: 'string', required: true, enum: ['join', 'leave'], description: "The participation change to make: 'join' adds a Workspace, 'leave' withdraws one." },
     workspaceId: { type: 'string', required: true, description: "The Workspace id to join or leave, exactly as team_overview listed it. Leaving the Member's creation Workspace is refused." },

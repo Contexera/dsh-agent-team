@@ -4,18 +4,19 @@ import { AGENT_TEAM_HUMAN_MEMBER_ID, AgentTeamDmDeliveryError, markAgentTeamPres
 import { projectRefOf, service, workspaceOf, workspaceParam } from './host-access.ts'
 import { memberTarget } from './member-target.ts'
 import { recoveryFor } from '@contexera/dsh-agent-team/recovery-hints'
-import type { AgentTeamAttentionSource, AgentTeamClaimRef, AgentTeamInboxReminder, AgentTeamMemberReminder, AgentTeamReminderRef, AgentTeamReminderSchedule, AgentTeamMemberId, AgentTeamRequestId, AgentTeamMessageRef, AgentTeamProjectRef, AgentTeamTaskRef, AgentTeamThreadFact, AgentTeamThreadRef } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamAttentionSource, AgentTeamClaimRef, AgentTeamInboxReminder, AgentTeamMemberReminder, AgentTeamReminderRef, AgentTeamReminderSchedule, AgentTeamMemberId, AgentTeamRequestId, AgentTeamMessageRef, AgentTeamProjectRef, AgentTeamTaskMainRef, AgentTeamTaskSource, AgentTeamTaskRef, AgentTeamThreadFact, AgentTeamThreadRef } from '@contexera/dsh-agent-team/types'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mainEntryView, standingView } from './main-stream.ts'
 import { budgetReading, readingCapacity } from './reading-budget.ts'
 import { boundedSubject } from './subject.ts'
-import { activityFactView, claimView, mainStreamLines, readFactView, taskCardView, teamThreadOutput,
-  type ClaimView, type FactView, type ReplyContextView, type TaskCardView } from './thread-output.ts'
-import { boardItemView, reminderScheduleText, teamAttentionOutput, teamDmOutput, teamInboxOutput,
+import { readTaskLinks, taskCardView, type TaskCardView } from './task-card.ts'
+import { activityFactView, claimView, mainStreamLines, readFactView, teamThreadOutput,
+  type ClaimView, type FactView, type ReplyContextView } from './thread-output.ts'
+import { boardItemView, responsibilityView, reminderScheduleText, teamAttentionOutput, teamDmOutput, teamInboxOutput,
   teamMessageOutput, teamReminderOutput, teamTaskOutput, teamViewOutput } from './member-output.ts'
 import { blankToAbsent, OPTIONAL_ADDRESS_KEYS, requestId } from './tool-input.ts'
 
-const OPTIONAL_COLLECTION_KEYS = ['attachments', 'sourceThreadRefs'] as const
+const OPTIONAL_COLLECTION_KEYS = ['attachments', 'sourceThreadRefs', 'sourceMainRefs'] as const
 
 /**
  * A reminder's schedule slots, which `create` alone takes. They are normalized
@@ -73,6 +74,7 @@ export const teamInbox = defineTool({
         const taskNumber = item.taskNumber
         return { workspaceId: item.workspaceId, threadRef: item.thread.threadRef, projectRef: item.projectRef,
           ...(item.task === undefined ? {} : { taskRef: item.task.taskRef, status: item.task.status, accountable: item.task.accountable }),
+          ...(item.responsibility === undefined ? {} : responsibilityView(item.responsibility)),
           revision: item.thread.revision, unreadCount: item.unreadCount, directCount: item.directCount, newestOccurredAt: item.newestOccurredAt,
           ...(taskNumber === undefined ? {} : { taskNumber }), reminders: [...(item.reminders ?? [])] }
       }),
@@ -209,13 +211,12 @@ export const teamThread = defineTool({
       throw new Error(recoveryFor('history_only_arguments').sentence({ action: args.action }))
     }
     const view = (read: Awaited<ReturnType<AgentTeam['readThreadForAgent']>>) => {
-      const cards = read.task === undefined
-        ? (host.threadHistoryForAgent(agent, { ...base, beforeSequence: 1, limit: 1 }).taskCards ?? []).map(taskCardView) : []
-      return threadResult('read', base.workspaceId, read, read.attention, read.facts.map(entry => readFactView(entry,
+      const cards = (read.taskCards ?? []).map(taskCardView)
+      return readTaskLinks(threadResult('read', base.workspaceId, read, read.attention, read.facts.map(entry => readFactView(entry,
         entry.fact.kind === 'message' && read.visibleMessageRefs.includes(entry.fact.message.messageRef),
         entry.fact.kind === 'activity' && read.visibleActivityRefs.includes(entry.fact.activity.activityRef))), {
         readThroughSequence: read.readThroughSequence, remainingUnreadCount: read.remainingUnreadCount, reminders: [...read.reminders],
-        ...(read.earlierFactCount === undefined ? {} : { earlierFactCount: read.earlierFactCount }), taskCards: cards, ...taskNumberOf(host, base.workspaceId, read.task) })
+        ...(read.earlierFactCount === undefined ? {} : { earlierFactCount: read.earlierFactCount }), taskCards: cards, ...taskNumberOf(host, base.workspaceId, read.task) }))
     }
     let selected: ReturnType<typeof view> | undefined
     // The Host advances only through facts that fit the same render we'll return to the model.
@@ -261,7 +262,7 @@ async function mainStreamOutcome(
   }
   if (args.action !== 'read' && (args.beforeSequence !== undefined || args.limit !== undefined)) throw new Error(recoveryFor('history_only_arguments').sentence({ action: args.action }))
   const view = (read: Awaited<ReturnType<AgentTeam['readMainStreamForAgent']>>) => ({ ...base, projectRef: read.projectRef, kind: 'read',
-    entries: read.entries.map(entry => ({ ...mainEntryView(entry),
+    entries: read.entries.map(entry => ({ ...readTaskLinks(mainEntryView(entry)),
       ...(entry.kind === 'message' && read.visibleMessageRefs.includes(entry.message.messageRef) ? { bodyOmitted: true } : {}),
       ...(entry.kind === 'activity' && read.visibleActivityRefs.includes(entry.activity.activityRef) ? { activityOmitted: true } : {}) })),
     readThroughSequence: read.readThroughSequence, remainingUnreadCount: read.standing.unreadCount, standing: standingView(read.standing) })
@@ -282,11 +283,12 @@ function threadResult(
   attention: Awaited<ReturnType<AgentTeam['readThreadForAgent']>>['attention'],
   facts: FactView[],
   extra: { cursor?: number; hasMore?: boolean; readThroughSequence?: number; remainingUnreadCount?: number; earlierFactCount?: number; taskNumber?: number; taskCards?: TaskCardView[]; reminders?: AgentTeamInboxReminder[]; message?: { messageRef: string; sender: string; sequence: number; occurredAt?: string; body: string; bodyOmitted?: boolean } } = {},
-): { workspaceId: string; projectRef: string; anchor: { messageRef: string; sender: string; body: string; sequence: number; occurredAt?: string; replyToMessageRef?: string; replyTo?: ReplyContextView }; message?: { messageRef: string; sender: string; sequence: number; occurredAt?: string; body: string; bodyOmitted?: boolean }; threadRef: string; revision: number; kind: string; following: boolean; taskRef?: string; status?: string; resolution?: string; taskNumber?: number; accountable?: string; readThroughSequence?: number; remainingUnreadCount?: number; earlierFactCount?: number; cursor?: number; hasMore?: boolean; taskCards?: TaskCardView[]; reminders?: AgentTeamInboxReminder[]; claims: ClaimView[]; facts: FactView[] } {
+): { workspaceId: string; projectRef: string; anchor: { messageRef: string; sender: string; body: string; sequence: number; occurredAt?: string; replyToMessageRef?: string; replyTo?: ReplyContextView }; message?: { messageRef: string; sender: string; sequence: number; occurredAt?: string; body: string; bodyOmitted?: boolean }; threadRef: string; revision: number; kind: string; following: boolean; taskRef?: string; status?: string; resolution?: string; taskNumber?: number; accountable?: string; readThroughSequence?: number; remainingUnreadCount?: number; earlierFactCount?: number; cursor?: number; hasMore?: boolean; taskCards?: TaskCardView[]; reminders?: AgentTeamInboxReminder[]; sources?: AgentTeamTaskSource[]; claims: ClaimView[]; facts: FactView[] } {
   return {
     workspaceId, projectRef: snapshot.anchor.projectRef,
     kind, threadRef: snapshot.thread.threadRef, revision: snapshot.thread.revision,
     ...(snapshot.task === undefined ? {} : { taskRef: snapshot.task.taskRef, status: snapshot.task.status, resolution: snapshot.task.resolution, accountable: snapshot.task.accountable }),
+    ...(kind === 'message' || !snapshot.sources?.length ? {} : { sources: [...snapshot.sources] }),
     ...(extra.taskNumber === undefined ? {} : { taskNumber: extra.taskNumber }),
     following: attention !== undefined,
     ...extra,
@@ -331,12 +333,13 @@ export const teamDm = defineTool({
 
 export const teamMessage = markAgentTeamPreset(defineTool({
   name: 'team_message',
-  description: 'Post to a Project\'s Main stream, start a Thread, or reply to one. post speaks in the Project\'s Main stream — the conversation outside every Thread — and any enabled Member who participates in the Project\'s Workspace may: pass projectRef and body, mention with `@Handle`, and optionally replyToMessageRef (a Main stream Message of the same Project, whose author is delivered to). Pending Main stream entries must be complete in the current context; use team_thread read with projectRef for missing facts and acknowledgement. post has no write token. start opens a discussion or a Task (kind) and only a Project owner may — a Thread starts from a standing question or piece of work, not from conversation. Understand the Thread before replying; a write needs a current token from a drained read, your own commit, or a complete rejection that provides one. Complete Message and Activity facts in context can satisfy reading, but never acknowledge unread; every write rechecks new facts, revision, permissions and Task state. A mention supplies its Message, not earlier discussion; read missing background first. start takes kind discussion (default) or task. A mention in a start or a reply delivers its Message to that Member once and never makes them follow; `@all` is plain text under version 2 and reaches no one. A private note to one Member is team_dm, not a reply.',
+  description: 'Post to a Project\'s Main stream, start a Thread, or reply to one. post speaks in the Project\'s Main stream — the conversation outside every Thread — and any enabled Member who participates in the Project\'s Workspace may: pass projectRef and body, mention with `@Handle`, and optionally replyToMessageRef (a Main stream Message of the same Project, whose author is delivered to). Pending Main stream entries must be complete in the current context; use team_thread read with projectRef for missing facts and acknowledgement. post has no write token. Only a Project owner can start a discussion or Task. When splitting a request or event into Tasks, pass its messageRef or Team eventRef in sourceMainRefs on each Task start. Use sourceThreadRefs for source discussions. Understand the Thread before replying; a write needs a current token from a drained read, your own commit, or a complete rejection that provides one. Complete Message and Activity facts in context can satisfy reading, but never acknowledge unread; every write rechecks new facts, revision, permissions and Task state. A mention supplies its Message, not earlier discussion; read missing background first. start takes kind discussion (default) or task. A mention in a start or a reply delivers its Message to that Member once and never makes them follow; `@all` is plain text under version 2 and reaches no one. A private note to one Member is team_dm, not a reply.',
   parameters: {
     action: { type: 'string', required: true, enum: ['start', 'reply', 'post'] },
     projectRef: { type: 'string', description: "Full branded Project ref exactly as returned by Team tools, including the 'project:' prefix. An unambiguous abbreviation of the first 6+ UUID hex characters also resolves. Required by start and post." },
     kind: { type: 'string', enum: ['discussion', 'task'], description: 'start only: discussion (default) opens a Thread to talk something through; task opens a Thread that carries a Task.' },
     accountable: { type: 'string', description: "start with kind task only: who becomes accountable for the new Task — any enabled Member of this Workspace, as a memberRef, @Handle, or a unique 6+ hex prefix, or 'human'; the same targets team_task transfer reaches. The named Member follows the Thread and is woken with the Task. Omit it and the Agent owner who starts the Task is accountable, or the Human when the Human starts it. It does not change who may start a Task." },
+    sourceMainRefs: { type: 'array', items: { type: 'string' }, description: 'start with kind task only. Link to Main stream messageRefs and published eventRefs (event:…, distinct from external event IDs) in this Project. A source shows each linked Task and its current state. Links are fixed on creation.' },
     sourceThreadRefs: { type: 'array', items: { type: 'string' }, description: 'start with kind task only: the discussion Threads this Task derives from, as full branded threadRefs of the same Project. Each becomes a source of the new Task, which the card renders there instead of in the Main stream; a Task may name several. Task Threads and other Projects are refused, and a source is fixed at creation — promoting a discussion in place records no source.' },
     threadRef: { type: 'string', description: "Full branded Thread ref exactly as returned by Team tools, including the 'thread:' prefix. An unambiguous abbreviation of the first 6+ UUID hex characters also resolves." },
     taskRef: { type: 'string', description: "Optional Task ref alias for reply on a Taskful Thread. Prefer threadRef; an unambiguous abbreviation of the first 6+ UUID hex characters also resolves." },
@@ -355,11 +358,16 @@ export const teamMessage = markAgentTeamPreset(defineTool({
     const attachmentPaths = Array.isArray(rawPaths) ? rawPaths.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '') : undefined
     const paths = attachmentPaths !== undefined && attachmentPaths.length > 0 ? { attachmentPaths } : {}
     if (typeof args.body !== 'string' || args.body.trim() === '') throw new Error(`team_message needs the message text in its body parameter — a blank or missing body is usually the text landing in the reply channel instead. Put the full message in body and resend.`)
+    if (args.action !== 'start' || args.kind !== 'task') {
+      const action = args.action === 'start' ? 'start (discussion)' : args.action
+      for (const parameter of ['sourceThreadRefs', 'sourceMainRefs'] as const) {
+        if (args[parameter]?.length) throw new Error(recoveryFor('action_only_arguments').sentence({ action, parameter, owner: 'start' }))
+      }
+    }
     if (args.action === 'post') {
       // A filled-in kind doesn't change a post; an owner or source signals a misaddressed start.
       if (args.projectRef === undefined || args.taskRef !== undefined || args.threadRef !== undefined || args.baseRevision !== undefined) throw new Error(`post requires projectRef and does not accept threadRef, taskRef, or baseRevision — ${recoveryFor('post_requires_project').sentence({})}`)
       if (args.accountable !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'post', parameter: 'accountable', owner: 'start' }))
-      if (args.sourceThreadRefs !== undefined && args.sourceThreadRefs.length > 0) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'post', parameter: 'sourceThreadRefs', owner: 'start' }))
       const result = await host.postMainMessageForAgent(agent, { requestId: requestId(agent.id, exec.callId), workspaceId: workspaceOf(args, agent),
         projectRef: projectRefOf(args.projectRef) as never,
         ...(args.replyToMessageRef === undefined ? {} : { replyToMessageRef: args.replyToMessageRef as AgentTeamMessageRef }), body: args.body, ...paths })
@@ -368,7 +376,7 @@ export const teamMessage = markAgentTeamPreset(defineTool({
         return { kind: result.kind, action: 'post', projectRef: result.message.projectRef, messageRef: result.message.messageRef, occurredAt: result.receipt.occurredAt,
           following: attention.attention !== undefined }
       }
-      return { kind: result.kind, projectRef: result.projectRef, unreadCount: result.unreadCount, directCount: result.directCount, entries: result.entries.map(mainEntryView) }
+      return { kind: result.kind, projectRef: result.projectRef, unreadCount: result.unreadCount, directCount: result.directCount, entries: result.entries.map(entry => readTaskLinks(mainEntryView(entry))) }
     }
     if (args.action === 'start') {
       if (args.projectRef === undefined || args.taskRef !== undefined || args.threadRef !== undefined || args.baseRevision !== undefined) throw new Error(`start requires projectRef and does not accept threadRef, taskRef, or baseRevision — ${recoveryFor('start_requires_project').sentence({})}`)
@@ -377,10 +385,10 @@ export const teamMessage = markAgentTeamPreset(defineTool({
       if ((args as { readonly asTask?: unknown }).asTask !== undefined) throw new Error(`start does not accept asTask — pass kind: 'task' instead — ${recoveryFor('action_only_arguments').sentence({ action: 'start', parameter: 'asTask', owner: 'start' })}`)
       const kind = args.kind === 'task' ? 'task' : 'discussion'
       if (kind === 'discussion' && args.accountable !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'start (discussion)', parameter: 'accountable', owner: 'start' }))
-      if (kind === 'discussion' && args.sourceThreadRefs !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'start (discussion)', parameter: 'sourceThreadRefs', owner: 'start' }))
       const request = { requestId: requestId(agent.id, exec.callId), workspaceId: workspaceOf(args, agent), projectRef: projectRefOf(args.projectRef) as never, body: args.body, ...paths }
       const result = await host.startThreadForAgent(agent, { ...request, kind,
-        ...(args.accountable === undefined ? {} : { accountable: memberTarget(host, args.accountable) }),
+        ...(args.accountable === undefined ? {} : { accountable: memberTarget(host, args.accountable, request.workspaceId) }),
+        ...(args.sourceMainRefs === undefined ? {} : { sourceMainRefs: args.sourceMainRefs.map(ref => ref as AgentTeamTaskMainRef) }),
         ...(args.sourceThreadRefs === undefined ? {} : { sourceThreadRefs: args.sourceThreadRefs.map(ref => ref as AgentTeamThreadRef) }) })
       return messageOutcome(result, 'start')
     }
@@ -396,7 +404,6 @@ export const teamMessage = markAgentTeamPreset(defineTool({
     // `task` kind still gets named.
     if (args.kind !== undefined && args.kind !== 'discussion') throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'reply', parameter: 'kind', owner: 'start' }))
     if (args.accountable !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'reply', parameter: 'accountable', owner: 'start' }))
-    if (args.sourceThreadRefs !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'reply', parameter: 'sourceThreadRefs', owner: 'start' }))
     const result = await host.replyForAgent(agent, { requestId: requestId(agent.id, exec.callId), workspaceId: workspaceOf(args, agent),
       ...(args.threadRef === undefined ? {} : { threadRef: args.threadRef as AgentTeamThreadRef }),
       ...(args.taskRef === undefined ? {} : { taskRef: args.taskRef as AgentTeamTaskRef }),
@@ -418,6 +425,7 @@ function messageOutcome(result: Awaited<ReturnType<AgentTeam['startThreadForAgen
     const own = action === 'start' ? result.attention.find(attention => attention.memberId === result.message.sender) : undefined
     return { kind: result.kind, action, threadRef: result.thread.threadRef,
       ...(result.task === undefined ? {} : { taskRef: result.task.taskRef, accountable: result.task.accountable }),
+      ...(result.task?.sourceMainRefs?.length ? { sourceMainRefs: [...result.task.sourceMainRefs] } : {}),
       ...(result.task === undefined || result.task.sourceThreadRefs.length === 0 ? {} : { sourceThreadRefs: [...result.task.sourceThreadRefs] }),
       revision: result.thread.revision, messageRef: result.message.messageRef, occurredAt: result.receipt.occurredAt,
       ...(own === undefined ? {} : { source: own.source }) }
@@ -456,11 +464,12 @@ function withTaskAuthorityHint(error: unknown, host: AgentTeam, agent: Parameter
 
 export const teamTask = defineTool({
   name: 'team_task',
-  description: 'Work with Tasks. board lists the Task board of the Projects you can see — every open Task with its status, who is accountable for it, and the Members on it, plus each Project\'s newest finished Tasks — filtered by projectRef or to your own responsibility with mine; it is current state, not unread, so check it before you claim or when a Workspace change surprises you. promote turns a discussion Thread into a Task (Project owners only) and takes accountable to name who drives it — any target transfer accepts; a Task started with team_message start takes the same field. list, claim, done and release manage your Direction Claims. Every Task has one accountable: the Human or an Agent Member. accept finishes a Task as verified work; close ends it without acceptance; reopen returns it to open work; transfer hands accountability to another enabled Member of this Workspace or back to the Human, and the new accountable starts following the Thread. Who may do which is the Host\'s call, not yours to reason around: accept belongs to the Human, to a Project owner, or to the Task\'s own accountable, and never to a Member that held any Claim on it (an Agent may accept only an in_review Task); close, reopen and transfer belong to the Human or the current accountable. Finishing your own Claim is not acceptance, and an Agent that executed a Task cannot verify it. transfer moves responsibility only — Claims and their owners stay where they are. Mutations need a current token from a drained read, your own commit, or a complete rejection that provides one. Reconsider the facts first; each attempt rechecks them and Task permissions. list only refreshes active Claims.',
+  description: 'Work with Tasks. board lists the Task board of the Projects you can see — every open Task with its status, who is accountable for it, and the Members on it, plus each Project\'s newest finished Tasks — filter by projectRef, mine for accountability or live Claims, or pending for your current actions; it is current state, not unread, so check it before you claim or when a Workspace change surprises you. promote turns a discussion Thread into a Task (Project owners only) and takes accountable to name who drives it — any target transfer accepts; a Task started with team_message start takes the same field. list, claim, done and release manage your Direction Claims. Every Task has one accountable: the Human or an Agent Member. accept finishes a Task as verified work; close ends it without acceptance; reopen returns it to open work; transfer hands accountability to another enabled Member of this Workspace or back to the Human, and the new accountable starts following the Thread. Who may do which is the Host\'s call, not yours to reason around: accept belongs to the Human, to a Project owner, or to the Task\'s own accountable, and never to a Member that held any Claim on it (an Agent may accept only an in_review Task); close, reopen and transfer belong to the Human or the current accountable. Finishing your own Claim is not acceptance, and an Agent that executed a Task cannot verify it. transfer moves responsibility only — Claims and their owners stay where they are. Mutations need a current token from a drained read, your own commit, or a complete rejection that provides one. Reconsider the facts first; each attempt rechecks them and Task permissions. list only refreshes active Claims.',
   parameters: {
     action: { type: 'string', required: true, enum: ['board', 'list', 'claim', 'done', 'release', 'promote', 'accept', 'close', 'reopen', 'transfer'] },
     projectRef: { type: 'string', description: 'board only: limit the board to one Project.' },
     mine: { type: 'boolean', description: 'board only: only Tasks you are accountable for or hold a live Claim on.' },
+    pending: { type: 'boolean', description: 'board only: show just your next actions (organize unclaimed work, finish your Claim or review a delivery), including work already read.' },
     threadRef: { type: 'string', description: 'promote only: the discussion Thread to turn into a Task.' },
     taskRef: { type: 'string', description: "Full branded Task ref exactly as returned by Team tools, including the 'task:' prefix. An unambiguous abbreviation of the first 6+ UUID hex characters also resolves." },
     baseRevision: { type: 'number', description: "The next-write token from a fully drained team_thread read, your own last committed mutation, or a complete rejection that explicitly provides one on this Task's Thread. Copy the explicitly rendered value verbatim; never increment, derive, compare, or cite it — it is an opaque concurrency token, not a fact about the Task." },
@@ -485,18 +494,22 @@ export const teamTask = defineTool({
       if (args.accountable !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'board', parameter: 'accountable', owner: 'promote' }))
       if (args.target !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'board', parameter: 'target', owner: 'transfer' }))
       const board = host.taskBoardForAgent(agent, { ...(args.workspace === undefined ? {} : { workspaceId: workspaceOf(args, agent) }),
-        ...(args.projectRef === undefined ? {} : { projectRef: projectRefOf(args.projectRef) as AgentTeamProjectRef }), ...(args.mine === true ? { mine: true } : {}) })
-      return { kind: 'board', open: board.open.map(boardItemView), finished: board.finished.map(boardItemView), finishedTruncated: board.finishedTruncated }
+        ...(args.projectRef === undefined ? {} : { projectRef: projectRefOf(args.projectRef) as AgentTeamProjectRef }), ...(args.mine === true ? { mine: true } : {}),
+        ...(args.pending === true ? { pending: true } : {}) })
+      const multiWorkspace = args.workspace === undefined && host.workspacesForAgent(agent).length > 1
+      return { kind: 'board', ...(multiWorkspace ? { multiWorkspace: true } : {}), open: board.open.map(boardItemView), finished: board.finished.map(boardItemView), finishedTruncated: board.finishedTruncated }
     }
+    if (args.pending === true) throw new Error(recoveryFor('action_only_arguments').sentence({ action: args.action, parameter: 'pending', owner: 'board' }))
     if (args.action === 'promote') {
       if (args.taskRef !== undefined || args.direction !== undefined || args.claimRef !== undefined) throw new Error(recoveryFor('promote_takes_thread').sentence({}))
       if (args.target !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'promote', parameter: 'target', owner: 'transfer' }))
       if (args.threadRef === undefined) throw new Error(recoveryFor('promote_requires_thread').sentence({}))
       const baseRevision = args.baseRevision
       if (typeof baseRevision !== 'number' || !Number.isSafeInteger(baseRevision) || baseRevision < 1) throw new Error(recoveryFor('missing_write_token').sentence({}))
-      const result = await host.promoteThreadForAgent(agent, { requestId: requestId(agent.id, exec.callId), workspaceId: workspaceOf(args, agent),
+      const targetWorkspaceId = workspaceOf(args, agent)
+      const result = await host.promoteThreadForAgent(agent, { requestId: requestId(agent.id, exec.callId), workspaceId: targetWorkspaceId,
         threadRef: args.threadRef as AgentTeamThreadRef, baseRevision,
-        ...(args.accountable === undefined ? {} : { accountable: memberTarget(host, args.accountable) }) })
+        ...(args.accountable === undefined ? {} : { accountable: memberTarget(host, args.accountable, targetWorkspaceId) }) })
       if (result.kind === 'committed') return { kind: result.kind, action: 'promote', taskRef: result.task.taskRef, threadRef: result.thread.threadRef,
         revision: result.thread.revision, status: result.task.status, accountable: result.task.accountable, occurredAt: result.receipt.occurredAt }
       if (result.kind === 'unread_required') return { kind: result.kind, threadRef: result.threadRef, revision: result.revision,
@@ -523,7 +536,7 @@ export const teamTask = defineTool({
     if (args.action === 'transfer') {
       if (args.direction !== undefined || args.claimRef !== undefined) throw new Error(recoveryFor('action_only_arguments').sentence({ action: 'transfer', parameter: args.direction === undefined ? 'claimRef' : 'direction', owner: args.direction === undefined ? 'done' : 'claim' }))
       if (args.target === undefined || args.target.trim() === '') throw new Error('transfer needs target — the enabled Member of this Workspace who becomes accountable for this Task, or human.')
-      const target = memberTarget(host, args.target)
+      const target = memberTarget(host, args.target, base.workspaceId)
       let transferred: Awaited<ReturnType<AgentTeam['transferTaskForAgent']>>
       try {
         transferred = await host.transferTaskForAgent(agent, { requestId: requestId(agent.id, exec.callId), ...base, target, baseRevision })
@@ -611,10 +624,12 @@ export const teamView = defineTool({
     const self = host.memberForAgent(agent)
     const handles = new Map(host.members().map(status => [status.member.memberId, status.member.handle]))
     const ownership = view.rulesVersion >= 2
+    const currentWorkspaceIds = new Set(host.workspacesForAgent(agent).filter(entry => entry.current === true).map(entry => entry.workspaceId))
     return {
       workspaceId,
       workspaces: view.workspaces.map(participation => ({ workspaceId: participation.workspaceId,
-        ...(participation.title === undefined ? {} : { title: participation.title }), default: participation.default })),
+        ...(participation.title === undefined ? {} : { title: participation.title }), default: participation.default,
+        ...(currentWorkspaceIds.has(participation.workspaceId) ? { current: true } : {}) })),
       projects: view.directory.projects.map(entry => {
         const { project, ownerIds, participating, followingMain, subscriptions } = entry
         if (!ownership) return { projectRef: project.projectRef, name: project.name, subscriptions,

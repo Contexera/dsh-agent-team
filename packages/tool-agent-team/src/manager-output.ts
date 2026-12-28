@@ -44,14 +44,26 @@ function managerCapabilityWarningText(warning: { readonly name: string; readonly
  * divergences the manager would otherwise read as a clean apply.
  */
 function managerCapabilityParts(member: {
+  readonly capabilities?: { readonly tools?: { readonly allow: readonly string[] }; readonly skills?: { readonly allow: readonly string[] } } | undefined
   readonly capabilityState: string
   readonly capabilityWarnings?: readonly { readonly name: string; readonly knownNames?: readonly string[] | undefined }[] | undefined
 }): string[] {
   const parts: string[] = []
+  if (member.capabilities?.tools !== undefined) {
+    parts.push(`configured tools: [${member.capabilities.tools.allow.join(', ')}]`)
+  }
+  if (member.capabilities?.skills !== undefined) {
+    parts.push(`configured skills: [${member.capabilities.skills.allow.join(', ')}]`)
+  }
   if (member.capabilityState !== 'applied') parts.push(`capabilities ${member.capabilityState}`)
   for (const warning of member.capabilityWarnings ?? []) parts.push(`capability warning: ${managerCapabilityWarningText(warning)}`)
   return parts
 }
+
+const MANAGER_CAPABILITIES_SCHEMA = { type: 'object', additionalProperties: false, properties: {
+  tools: { type: 'object', additionalProperties: false, properties: { allow: { type: 'array', required: true, items: { type: 'string' } } } },
+  skills: { type: 'object', additionalProperties: false, properties: { allow: { type: 'array', required: true, items: { type: 'string' } } } },
+} } as const
 
 const MANAGER_OVERVIEW_SCHEMA = { type: 'object', additionalProperties: false, properties: {
   workspaces: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
@@ -74,6 +86,7 @@ const MANAGER_OVERVIEW_SCHEMA = { type: 'object', additionalProperties: false, p
   members: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
     memberRef: { type: 'string', required: true }, handle: { type: 'string', required: true },
     description: { type: 'string', required: true },
+    creationWorkspaceId: { type: 'string' },
     workspaceIds: { type: 'array', required: true, items: { type: 'string' } },
     availability: { type: 'string', required: true }, presence: { type: 'string', required: true },
     diagnostic: { type: 'object', additionalProperties: false, properties: {
@@ -84,6 +97,7 @@ const MANAGER_OVERVIEW_SCHEMA = { type: 'object', additionalProperties: false, p
     model: { type: 'object', additionalProperties: false, properties: {
       provider: { type: 'string', required: true }, model: { type: 'string', required: true }, reasoningEffort: { type: 'string' },
     } },
+    capabilities: MANAGER_CAPABILITIES_SCHEMA,
     capabilityState: { type: 'string', required: true },
     capabilityWarnings: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
       name: { type: 'string', required: true }, knownNames: { type: 'array', items: { type: 'string' } },
@@ -103,12 +117,25 @@ const MANAGER_OVERVIEW_SCHEMA = { type: 'object', additionalProperties: false, p
   member: { type: 'object', additionalProperties: false, properties: {
     memberRef: { type: 'string', required: true }, handle: { type: 'string', required: true },
     description: { type: 'string', required: true },
+    capabilities: MANAGER_CAPABILITIES_SCHEMA,
     privateMemoryPath: { type: 'string', required: true },
     owns: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
       projectRef: { type: 'string', required: true }, name: { type: 'string', required: true },
       description: { type: 'string', required: true }, state: { type: 'string', required: true },
       responsibility: { type: 'string' },
     } } },
+    impact: { type: 'object', additionalProperties: false, required: true, properties: {
+      suspended: { type: 'boolean', required: true },
+      projects: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
+        workspaceId: { type: 'string', required: true }, projectRef: { type: 'string', required: true },
+        projectName: { type: 'string', required: true }, lastOwner: { type: 'boolean', required: true },
+        returningTaskNumbers: { type: 'array', required: true, items: { type: 'number' } },
+        subscriptions: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
+          subscriptionRef: { type: 'string', required: true }, name: { type: 'string', required: true },
+          remaining: { type: 'string', required: true, enum: ['none', 'human', 'suspended'] },
+        } } },
+      } } },
+    } },
     sessionEvidence: { type: 'object', additionalProperties: false, required: true, properties: {
       sessionId: { type: 'string', required: true },
       state: { type: 'string', required: true, enum: ['stored', 'pending', 'missing', 'unreadable'] },
@@ -265,6 +292,15 @@ const MEMBER_WORKSPACE_SCHEMA = { type: 'object', additionalProperties: false, p
 
 export const teamOverviewOutput = { schema: MANAGER_OVERVIEW_SCHEMA,
   render: (_args, value) => {
+    const workspaceTitles = new Map(value.workspaces.map(workspace => [workspace.workspaceId, workspace.title]))
+    const formatWorkspace = (workspaceId: string, creation = false): string => {
+      const title = workspaceTitles.get(workspaceId)
+      const tags = [
+        ...(title === undefined || title === '' ? [] : [title]),
+        ...(creation ? ['creation'] : []),
+      ]
+      return tags.length === 0 ? workspaceId : `${workspaceId} (${tags.join(', ')})`
+    }
     const lines: string[] = ['Team overview — every Workspace in this installation']
     lines.push('', 'Workspaces')
     if (value.workspaces.length === 0) lines.push('No Workspaces in the Host directory.')
@@ -277,7 +313,7 @@ export const teamOverviewOutput = { schema: MANAGER_OVERVIEW_SCHEMA,
       const subscriptions = project.subscriptions.active === 0 && project.subscriptions.paused === 0
         ? ' · subscriptions 0'
         : ` · subscriptions ${project.subscriptions.active === 0 ? '' : `${project.subscriptions.active} active`}${project.subscriptions.active > 0 && project.subscriptions.paused > 0 ? ', ' : ''}${project.subscriptions.paused === 0 ? '' : `${project.subscriptions.paused} paused`}`
-      return `${project.projectRef} · ${project.name}${project.description === '' ? '' : ` — ${boundedSubject(project.description)}`} · ${owners} · ${managerBoardText(project.board)}${subscriptions}`
+      return `${project.projectRef} · ${project.name} · Workspace ${formatWorkspace(project.workspaceId)}${project.description === '' ? '' : ` — ${boundedSubject(project.description)}`} · ${owners} · ${managerBoardText(project.board)}${subscriptions}`
     }))
     lines.push('', 'Members')
     if (value.members.length === 0) lines.push('No Members.')
@@ -288,17 +324,43 @@ export const teamOverviewOutput = { schema: MANAGER_OVERVIEW_SCHEMA,
       const model = member.model === undefined
         ? 'configured model: the deployment default'
         : `configured model: ${member.model.provider}/${member.model.model}${member.model.reasoningEffort === undefined ? '' : ` · effort ${member.model.reasoningEffort}`}`
-      return `${member.memberRef} · @${member.handle}${standing} · ${managerStandingText(member)} · ${model}${capability.length === 0 ? '' : ` · ${capability.join(' · ')}`} · Workspaces ${member.workspaceIds.join(', ') || 'none'}${member.owns.length === 0 ? '' : ` · owns ${member.owns.map(owned => `${owned.projectRef}${managerResponsibilityText(owned.responsibility)}`).join(', ')}`}`
+      const workspaces = member.workspaceIds.map(id => formatWorkspace(id, id === member.creationWorkspaceId)).join(', ') || 'none'
+      return `${member.memberRef} · @${member.handle}${standing} · ${managerStandingText(member)} · ${model}${capability.length === 0 ? '' : ` · ${capability.join(' · ')}`} · Workspaces ${workspaces}${member.owns.length === 0 ? '' : ` · owns ${member.owns.map(owned => `${owned.projectRef}${managerResponsibilityText(owned.responsibility)}`).join(', ')}`}`
     }))
     lines.push('', `Switches — Worker delegation ${value.switches.worker ? 'on' : 'off'}`)
     const cut = [value.truncated.workspaces ? 'Workspaces' : '', value.truncated.projects ? 'Projects' : '', value.truncated.members ? 'Members' : ''].filter(part => part !== '')
     if (cut.length > 0) lines.push(`Truncated: ${cut.join(', ')} — narrow the scope or raise limit; nothing was dropped silently.`)
     if (value.member !== undefined) {
+      const configured: string[] = []
+      if (value.member.capabilities?.tools !== undefined) configured.push(`tools [${value.member.capabilities.tools.allow.join(', ')}]`)
+      if (value.member.capabilities?.skills !== undefined) configured.push(`skills [${value.member.capabilities.skills.allow.join(', ')}]`)
       lines.push('', `Member detail — ${value.member.memberRef} · @${value.member.handle}`,
         `Standing: ${value.member.description === '' ? '(none recorded)' : value.member.description}`,
+        ...(configured.length === 0 ? [] : [`Capabilities: ${configured.join(' · ')}`]),
         `Private directory: ${value.member.privateMemoryPath} — its path only; contents, credentials and Session bodies are not read.`,
         value.member.owns.length === 0 ? 'Owns no Project.' : `Owns ${value.member.owns.map(owned => `${owned.projectRef}${managerResponsibilityText(owned.responsibility)}`).join(', ')}.`,
         ...managerSessionLocatorLines(value.member.sessionEvidence))
+      const impact = value.member.impact
+      lines.push('', 'Member changes · suspension and archive apply everywhere. Leaving affects only the named Workspace.')
+      if (!impact.projects.length) lines.push('No open Task to return, last Agent owner to lose or active subscription left without an Agent responder.')
+      else {
+        lines.push(impact.suspended ? 'Already suspended. Archive or withdrawal ends delivery in scope.'
+          : 'Suspension keeps Task responsibility and retains event markers for resume. Archive or withdrawal ends delivery in scope.')
+        if (impact.projects.some(project => project.subscriptions.length)) lines.push('Subscription recipients are not reassigned automatically.')
+        for (const project of impact.projects) {
+          lines.push(`- ${project.workspaceId} · ${project.projectName} (${project.projectRef})${project.lastOwner ? impact.suspended ? ' · last Agent owner (suspended)' : ' · last enabled Agent owner' : ''}`)
+          const numbers = project.returningTaskNumbers
+          if (numbers.length) {
+            const listed = numbers.slice(0, 8).map(number => `#${number}`).join(', ')
+            lines.push(`  Archive or withdrawal returns ${numbers.length} open Task${numbers.length === 1 ? '' : 's'} to the Human: ${listed}${numbers.length > 8 ? ', …' : ''}`)
+          }
+          for (const item of project.subscriptions) {
+            const other = item.remaining === 'human' ? 'Human only can respond immediately'
+              : item.remaining === 'suspended' ? 'only suspended recipients remain' : 'no other recipient'
+            lines.push(`  Active subscription ${item.name} (${item.subscriptionRef}) · ${other}`)
+          }
+        }
+      }
     }
     lines.push('', 'Creating a Member, a Project, or an owner grant rides member_create, project_create and project_owner; Thread and Task detail stays team_thread read and team_task board.')
     return [{ type: 'text', text: lines.join('\n') }]
@@ -447,7 +509,7 @@ export const memberWorkspaceOutput = { schema: MEMBER_WORKSPACE_SCHEMA,
     if (value.releasedClaims !== undefined || value.removedAttention !== undefined) {
       lines.push(`${value.releasedClaims ?? 0} active Claim(s) released · ${value.removedAttention ?? 0} Attention row(s) cleared in ${value.workspaceId}`)
     }
-    lines.push('Its Session did not move: participation is a ledger relation, not a Session copy.')
+    lines.push('Its Session did not move: participation is a ledger relation, and the Member switches its working directory across joined Workspaces with team_switch_workspace.')
     return [{ type: 'text', text: lines.join('\n') }]
   },
 } satisfies DefineToolOptions<{}, typeof MEMBER_WORKSPACE_SCHEMA>['output']

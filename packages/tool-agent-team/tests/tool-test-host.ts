@@ -368,6 +368,7 @@ function buildDefaultToolHost() {
         resolution: 'open',
         ...(request.accountable === undefined ? {} : { accountable: request.accountable }),
         ...(request.sourceThreadRefs === undefined ? {} : { sourceThreadRefs: request.sourceThreadRefs }),
+        ...(request.sourceMainRefs === undefined ? {} : { sourceMainRefs: request.sourceMainRefs }),
       }),
       attention: [],
       directMarkers: [],

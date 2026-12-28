@@ -2,7 +2,7 @@ import type { DefineToolOptions } from '@deepseek-ai/dsh-tools'
 import { teamMessageSurface } from '@contexera/dsh-agent-team/host'
 import { formatTeamTimestamp } from '@contexera/dsh-agent-team/time-format'
 import { recoveryFor } from '@contexera/dsh-agent-team/recovery-hints'
-import type { AgentTeamAttentionSource, AgentTeamReminderSchedule, AgentTeamTaskBoardItem } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamAttentionSource, AgentTeamReminderSchedule, AgentTeamTaskBoardItem, AgentTeamTaskResponsibility } from '@contexera/dsh-agent-team/types'
 import { MAIN_ENTRY_SCHEMA, mainEntryLine } from './main-stream.ts'
 import type { MainEntryView } from './main-stream.ts'
 import { activityFromView } from './activity-view.ts'
@@ -123,12 +123,30 @@ function causeOf(source: string | undefined): string {
   return phrase === undefined ? '' : `(${phrase})`
 }
 
+const RESPONSIBILITY_FIELDS = {
+  nextAction: { type: 'string' }, reviewRecipient: { type: 'string' }, canAccept: { type: 'boolean' },
+} as const
+
+export function responsibilityView(value: AgentTeamTaskResponsibility) {
+  return { canAccept: value.canAccept,
+    ...(value.nextAction === undefined ? {} : { nextAction: value.nextAction }),
+    ...(value.reviewRecipient === undefined ? {} : { reviewRecipient: value.reviewRecipient.name }) }
+}
+
+function actionLabel(row: { nextAction?: string; reviewRecipient?: string; canAccept?: boolean; needsAcceptance?: boolean }): string {
+  if (row.nextAction === 'execute') return 'your action: finish or release your Claim'
+  if (row.nextAction === 'organize') return 'your action: organize the work'
+  if (row.nextAction === 'accept' || row.needsAcceptance) return 'needs your acceptance'
+  if (row.reviewRecipient !== undefined) return `awaiting @${row.reviewRecipient}${row.canAccept ? ' · you may also accept' : ''}`
+  return ''
+}
+
 const BOARD_ITEM_SCHEMA = { type: 'object', additionalProperties: false, properties: {
   workspaceId: { type: 'string', required: true }, projectRef: { type: 'string', required: true }, projectName: { type: 'string', required: true },
   taskRef: { type: 'string', required: true }, taskNumber: { type: 'number', required: true }, threadRef: { type: 'string', required: true },
   status: { type: 'string', required: true }, subject: { type: 'string', required: true }, members: { type: 'array', required: true, items: { type: 'string' } },
   lastActivityAt: { type: 'string', required: true }, relation: { type: 'string', required: true },
-  accountable: { type: 'string', required: true }, needsAcceptance: { type: 'boolean', required: true },
+  ...RESPONSIBILITY_FIELDS, accountable: { type: 'string', required: true }, needsAcceptance: { type: 'boolean', required: true },
 } } as const
 
 interface BoardItemView {
@@ -144,21 +162,29 @@ interface BoardItemView {
   readonly lastActivityAt: string
   readonly relation: string
   readonly accountable: string
+  readonly nextAction?: string
+  readonly reviewRecipient?: string
+  readonly canAccept?: boolean
   readonly needsAcceptance: boolean
 }
 
 export function boardItemView(item: AgentTeamTaskBoardItem): BoardItemView {
   return { workspaceId: item.workspaceId, projectRef: item.projectRef, projectName: item.projectName, taskRef: item.task.taskRef, taskNumber: item.taskNumber,
     threadRef: item.threadRef, status: item.task.status, subject: item.subject, members: item.liveClaimOwners.map(owner => owner.name),
-    lastActivityAt: item.lastActivityAt, relation: item.relation, accountable: item.task.accountable, needsAcceptance: item.needsAcceptance }
+    lastActivityAt: item.lastActivityAt, relation: item.relation, accountable: item.task.accountable, needsAcceptance: item.needsAcceptance, ...responsibilityView(item) }
 }
 
-function boardLines(open: readonly BoardItemView[], finished: readonly BoardItemView[], finishedTruncated: boolean): string[] {
-  const line = (item: BoardItemView) => [`${item.taskRef} (#${item.taskNumber})`, `${item.projectName} ${item.projectRef}`, item.threadRef,
+function boardLines(open: readonly BoardItemView[], finished: readonly BoardItemView[], finishedTruncated: boolean, multiWorkspace = false): string[] {
+  const showWorkspace = multiWorkspace || new Set([...open, ...finished].map(item => item.workspaceId)).size > 1
+  const line = (item: BoardItemView) => [
+    ...(showWorkspace ? [item.workspaceId] : []),
+    `${item.taskRef} (#${item.taskNumber})`,
+    `${item.projectName} ${item.projectRef}`,
+    item.threadRef,
     ...(item.members.length === 0 ? [] : [item.members.map(name => `@${name}`).join(', ')]),
     ...(item.relation === 'none' ? [] : [`you: ${item.relation}`]),
     `accountable ${item.accountable}`,
-    ...(item.needsAcceptance ? ['needs your acceptance'] : []),
+    ...[actionLabel(item)].filter(Boolean),
   ].join(' · ') + ` — ${item.subject} · last activity ${formatTeamTimestamp(item.lastActivityAt)}`
   const column = (title: string, status: string) => {
     const items = open.filter(item => item.status === status)
@@ -191,7 +217,7 @@ const TEAM_INBOX_SCHEMA = { type: 'object', additionalProperties: false, propert
   items: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
     workspaceId: { type: 'string', required: true }, threadRef: { type: 'string', required: true }, projectRef: { type: 'string', required: true },
     taskRef: { type: 'string' }, status: { type: 'string' }, accountable: { type: 'string' }, revision: { type: 'number', required: true }, unreadCount: { type: 'number', required: true }, directCount: { type: 'number', required: true },
-    taskNumber: { type: 'number' }, newestOccurredAt: { type: 'string' }, reminders: { type: 'array', items: REMINDER_SCHEMA },
+    ...RESPONSIBILITY_FIELDS, taskNumber: { type: 'number' }, newestOccurredAt: { type: 'string' }, reminders: { type: 'array', items: REMINDER_SCHEMA },
   } } },
   main: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
     workspaceId: { type: 'string', required: true }, projectRef: { type: 'string', required: true }, projectName: { type: 'string', required: true },
@@ -214,7 +240,7 @@ export const teamInboxOutput = {
     return [{ type: 'text', text: [
       `Inbox — ${value.totalUnreadCount} unread update(s) total, ${value.totalDirectCount} direct, across ${value.main.length === 0 ? '' : `${value.main.length} Main stream(s) and `}${value.items.length} Thread(s) shown${more}`,
       ...value.main.map(row => `${row.workspaceId} · ${row.projectRef} Main stream (${row.projectName}) · ${row.unreadCount} unread, ${row.directCount} direct · newest ${formatTeamTimestamp(row.newestOccurredAt)}`),
-      ...value.items.map(item => `${item.workspaceId} · ${item.threadRef}${item.projectRef === undefined ? '' : ` · ${item.projectRef}`}${item.taskRef === undefined ? '' : ` · ${taskStanding(item)}`} · ${item.unreadCount} unread, ${item.directCount} direct${(item.reminders?.length ?? 0) > 0 ? ` · reminder ${(item.reminders ?? []).map(reminder => reminder.kind).join(', ')}` : ''}${item.newestOccurredAt === undefined ? '' : ` · newest ${formatTeamTimestamp(item.newestOccurredAt)}`}`),
+      ...value.items.map(item => `${item.workspaceId} · ${item.threadRef}${item.projectRef === undefined ? '' : ` · ${item.projectRef}`}${item.taskRef === undefined ? '' : ` · ${[taskStanding(item), actionLabel(item)].filter(Boolean).join(' · ')}`} · ${item.unreadCount} unread, ${item.directCount} direct${(item.reminders?.length ?? 0) > 0 ? ` · reminder ${(item.reminders ?? []).map(reminder => reminder.kind).join(', ')}` : ''}${item.newestOccurredAt === undefined ? '' : ` · newest ${formatTeamTimestamp(item.newestOccurredAt)}`}`),
       `Read a selected ${value.main.length === 0 ? 'Thread with team_thread read' : 'Thread or Main stream with team_thread read (threadRef or projectRef)'}. Listing changes no read state and supplies no write token.`,
     ].join('\n') }]
   },
@@ -268,6 +294,7 @@ export const teamDmOutput = {
 
 const TEAM_MESSAGE_SCHEMA = { type: 'object', additionalProperties: false, properties: {
   kind: { type: 'string', required: true }, action: { type: 'string' }, taskRef: { type: 'string' }, threadRef: { type: 'string' }, revision: { type: 'number' }, accountable: { type: 'string' }, sourceThreadRefs: { type: 'array', items: { type: 'string' } },
+  sourceMainRefs: { type: 'array', items: { type: 'string' } },
   expectedRevision: { type: 'number' }, messageRef: { type: 'string' }, memberIds: { type: 'array', items: { type: 'string' } }, unreadCount: { type: 'number' }, directCount: { type: 'number' },
   following: { type: 'boolean' },
   projectRef: { type: 'string' }, entries: { type: 'array', items: MAIN_ENTRY_SCHEMA },
@@ -295,7 +322,12 @@ export const teamMessageOutput = {
         value.action === 'start' ? 'Committed — Thread created.' : 'Committed — reply added.',
         [value.messageRef, value.threadRef, ...(value.taskRef === undefined ? [] : [value.taskRef])].join(' · '),
         ...(value.accountable === undefined ? [] : [`Accountable for ${value.taskRef}: ${value.accountable}.`]),
-        ...(value.sourceThreadRefs === undefined || value.sourceThreadRefs.length === 0 ? [] : [`Derived from ${value.sourceThreadRefs.join(', ')} — its card renders there, not in the Main stream.`]),
+        ...(value.sourceMainRefs?.length ? [`Linked to ${value.sourceMainRefs.join(', ')} in the Main stream.`] : []),
+        ...(value.sourceThreadRefs === undefined || value.sourceThreadRefs.length === 0 ? [] : [
+          value.sourceMainRefs?.length
+            ? `Derived from ${value.sourceThreadRefs.join(', ')} — its card renders on the source instead of as a separate Main stream Thread card.`
+            : `Derived from ${value.sourceThreadRefs.join(', ')} — its card renders there, not in the Main stream.`,
+        ]),
         // A start follows its author, so the result states the Attention it
         // just acquired: ordinary updates from this Thread will now interrupt.
         ...(value.action !== 'start' || value.source === undefined ? [] : [`You now follow this Thread ${causeOf(value.source)}. Ordinary updates from here will interrupt you; team_attention unfollow with threadRef stops them.`]),
@@ -326,7 +358,7 @@ const TEAM_TASK_SCHEMA = { type: 'object', additionalProperties: false, properti
   revision: { type: 'number' }, expectedRevision: { type: 'number' }, status: { type: 'string' }, resolution: { type: 'string' },
   accountable: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
   releasedClaimRefs: { type: 'array', items: { type: 'string' } }, acceptedClaimRefs: { type: 'array', items: { type: 'string' } },
-  open: { type: 'array', items: BOARD_ITEM_SCHEMA }, finished: { type: 'array', items: BOARD_ITEM_SCHEMA }, finishedTruncated: { type: 'boolean' },
+  open: { type: 'array', items: BOARD_ITEM_SCHEMA }, finished: { type: 'array', items: BOARD_ITEM_SCHEMA }, finishedTruncated: { type: 'boolean' }, multiWorkspace: { type: 'boolean' },
   unreadCount: { type: 'number' }, directCount: { type: 'number' }, occurredAt: { type: 'string' },
   claim: { type: 'object', additionalProperties: false, properties: {
     claimRef: { type: 'string', required: true }, direction: { type: 'string', required: true }, state: { type: 'string', required: true }, owner: { type: 'string', required: true },
@@ -341,7 +373,7 @@ const TEAM_TASK_SCHEMA = { type: 'object', additionalProperties: false, properti
 export const teamTaskOutput = {
   schema: TEAM_TASK_SCHEMA,
   render: (_args, value) => {
-    if (value.kind === 'board') return [{ type: 'text', text: boardLines(value.open ?? [], value.finished ?? [], value.finishedTruncated === true).join('\n') }]
+    if (value.kind === 'board') return [{ type: 'text', text: boardLines(value.open ?? [], value.finished ?? [], value.finishedTruncated === true, value.multiWorkspace === true).join('\n') }]
     if (value.kind === 'committed' && value.action === 'promote') {
       return [{ type: 'text', text: [
         `Committed — Thread promoted to Task ${value.taskRef} (${value.status}).`,
@@ -414,7 +446,7 @@ const TEAM_VIEW_SCHEMA = { type: 'object', additionalProperties: false, properti
     } },
   } } },
   workspaceId: { type: 'string', required: true },
-  workspaces: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: { workspaceId: { type: 'string', required: true }, title: { type: 'string' }, default: { type: 'boolean', required: true } } } },
+  workspaces: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: { workspaceId: { type: 'string', required: true }, title: { type: 'string' }, default: { type: 'boolean', required: true }, current: { type: 'boolean' } } } },
   members: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
     memberId: { type: 'string', required: true }, kind: { type: 'string', required: true }, handle: { type: 'string', required: true }, description: { type: 'string', required: true }, presence: { type: 'string', required: true },
   } } },
@@ -450,7 +482,16 @@ export const teamViewOutput = {
     lines.push(`Thread cursor ${value.cursor}; hasMore=${value.hasMore ? 'true' : 'false'}${value.hasMore ? ' — older Thread anchors exist; page again with this cursor.' : ' — no older Threads remain.'}`)
     if (!continuation && value.workspaces.length > 1) {
       lines.push('', 'Workspaces — you participate in')
-      lines.push(...value.workspaces.map(workspace => `${workspace.workspaceId}${workspace.title === undefined ? '' : ` · ${workspace.title}`}${workspace.default ? ' · default — your Session and cwd live here' : ' — address it with the workspace argument; file work needs absolute paths'}`))
+      lines.push(...value.workspaces.map(workspace => {
+        const tags = [
+          ...(workspace.default ? ['creation Workspace'] : []),
+          ...(workspace.current === true ? ['current working directory'] : []),
+        ]
+        const note = workspace.current === true
+          ? 'your current working directory is here'
+          : 'address Team work with workspace; switch working directory with team_switch_workspace'
+        return `${workspace.workspaceId}${workspace.title === undefined ? '' : ` · ${workspace.title}`}${tags.length === 0 ? '' : ` · ${tags.join(', ')}`} — ${note}`
+      }))
     }
     if (!continuation) {
       lines.push('', 'Members — current')

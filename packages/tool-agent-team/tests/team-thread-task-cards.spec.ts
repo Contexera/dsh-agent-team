@@ -150,6 +150,7 @@ const TASK_READ_RESULT = { ...READ_RESULT, task: testTask({ threadRef: THREAD, s
 function fakeHost(overrides: Parameters<typeof createTestToolHost>[0] = {}) {
   return createTestToolHost({
     members: (): readonly AgentTeamAgentMemberStatus[] => [],
+    readThreadForAgent: vi.fn(async () => ({ ...READ_RESULT, taskCards: [HOST_CARD as never] })),
     threadHistoryForAgent: vi.fn(() => ({
       thread: READ_RESULT.thread,
       anchor: READ_RESULT.anchor,
@@ -182,10 +183,9 @@ describe('team_thread acknowledges private Task reminders', () => {
 })
 
 describe('team_thread carries the derived Task cards from the Host projection', () => {
-  it('a discussion read asks the history projection for the cards and returns them', async () => {
+  it('a discussion read includes the cards returned alongside its facts', async () => {
     const host = fakeHost()
     const result = await call(teamTools().get('team_thread')!, { action: 'read', threadRef: THREAD }, host)
-    expect(host.threadHistoryForAgent).toHaveBeenCalledTimes(1)
     expect(result.taskCards).toEqual([CARD])
     // The fixture's newest activity is later than its creation, so the rendered line must carry the creation instant.
     const text = renderText(teamTools().get('team_thread')!, { action: 'read', threadRef: THREAD }, result)
@@ -194,11 +194,56 @@ describe('team_thread carries the derived Task cards from the Host projection', 
     expect(card).not.toContain('2026-10-26T17:30:00+08:00')
   })
 
-  it('a Task Thread returns no cards, because it has none of its own', async () => {
-    const host = fakeHost({ readThreadForAgent: vi.fn(async () => TASK_READ_RESULT) })
+  it('returns the source address, quotes the event as data and shows the exact history window to recover it', async () => {
+    const sources = [{ kind: 'subscription-event', ref: 'event:24', sequence: 28, preview: 'Build failed' }] as never
+    const host = fakeHost({ readThreadForAgent: vi.fn(async () => ({ ...TASK_READ_RESULT, sources })) })
+    const tool = teamTools().get('team_thread')!
+    const args = { action: 'read', threadRef: THREAD }
+    const result = await call(tool, args, host)
+    expect(result.sources).toEqual(sources)
+    expect(renderText(tool, args, result)).toMatch(/event:24.*beforeSequence 29.*"Build failed"/)
+  })
+
+  it('keeps large projections from blocking an unread Main message and points to its full history', async () => {
+    const taskCards = Array.from({ length: 300 }, (_, index) => ({ ...HOST_CARD, sequence: 12 + index }))
+    const entry = { kind: 'message', sequence: 4, occurredAt: HOST_CARD.card.anchor.occurredAt, unread: true, direct: false,
+      message: { messageRef: 'message:request', body: 'One request with many Tasks', sender: OWNER }, mentions: [], taskCards }
+    const read = { projectRef: PROJECT, entries: [entry], readThroughSequence: 4, visibleMessageRefs: [],
+      standing: { following: true, head: 4, unreadCount: 0, directCount: 0 } }
+    const host = {
+      ...fakeHost(),
+      readMainStreamForAgent: async () => read,
+      mainStreamHistoryForAgent: () => ({ ...read, cursor: 4, hasMore: false }),
+    }
+    const tool = teamTools().get('team_thread')!
+    const args = { action: 'read', projectRef: PROJECT }
+    const result = await call(tool, args, host)
+    const text = renderText(tool, args, result)
+    expect(text).toContain('acknowledged 1 unread update')
+    expect(text).toContain('One request with many Tasks')
+    expect(text).toMatch(/more Task cards.*history.*beforeSequence 5.*limit 1/)
+    const history = await call(tool, { ...args, action: 'history', beforeSequence: 5, limit: 1 }, host)
+    expect((history.entries as { taskCards: unknown[] }[])[0]!.taskCards).toHaveLength(300)
+  })
+
+  it('keeps a readable Thread when there are hundreds of sources or derived Tasks', async () => {
+    const sources = Array.from({ length: 300 }, (_, index) => ({
+      kind: 'subscription-event', ref: 'event:' + index, sequence: index + 1, preview: 'Build failed',
+    })) as never
+    const taskCards = Array.from({ length: 300 }, (_, index) => ({ ...HOST_CARD, sequence: 12 + index })) as never
+    const tool = teamTools().get('team_thread')!
+    const args = { action: 'read', threadRef: THREAD }
+    for (const links of [{ sources }, { taskCards }]) {
+      const host = fakeHost({ readThreadForAgent: vi.fn(async () => ({ ...TASK_READ_RESULT, ...links })) })
+      const result = await call(tool, args, host)
+      expect(renderText(tool, args, result)).toMatch(/more (sources|Task cards).*team_thread history/)
+    }
+  })
+
+  it('a promoted Task still shows the work its discussion spawned', async () => {
+    const host = fakeHost({ readThreadForAgent: vi.fn(async () => ({ ...TASK_READ_RESULT, taskCards: [HOST_CARD as never] })) })
     const result = await call(teamTools().get('team_thread')!, { action: 'read', threadRef: THREAD }, host)
-    expect(result.taskCards).toEqual([])
-    expect(host.threadHistoryForAgent).not.toHaveBeenCalled()
+    expect(result.taskCards).toEqual([CARD])
   })
 
   it('a history page returns the cards the Host projected', async () => {

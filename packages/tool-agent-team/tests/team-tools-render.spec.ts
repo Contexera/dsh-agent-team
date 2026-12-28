@@ -158,12 +158,35 @@ describe('team_task board renders the board projection', () => {
     expect(text).toContain('· you: project-owner · accountable member:human · needs your acceptance — Review the render contract')
   })
 
+  it('keeps an eligible Project owner out of the review recipient’s seat on both read surfaces', () => {
+    const review = { reviewRecipient: 'Reeve', canAccept: true, accountable: 'member:reeve' }
+    const board = renderText(teamTools().get('team_task')!, { action: 'board' }, {
+      kind: 'board', open: [item('in_review', { relation: 'project-owner', ...review })], finished: [],
+    })
+    const inbox = renderText(teamTools().get('team_inbox')!, {}, {
+      totalUnreadCount: 1, totalDirectCount: 0, hasMore: false, main: [],
+      items: [{ ...item('in_review'), ...review, revision: 1, unreadCount: 1, directCount: 0 }],
+    })
+    for (const text of [board, inbox]) {
+      expect(text).toContain('awaiting @Reeve')
+      expect(text).toContain('you may also accept')
+      expect(text).not.toContain('needs your acceptance')
+    }
+  })
+
   it('a Task nobody is accountable to the reader for renders no acceptance claim', () => {
     const text = renderText(teamTools().get('team_task')!, { action: 'board' }, {
       kind: 'board', open: [item('in_review', { accountable: 'member:other' })], finished: [],
     })
     expect(text).toContain('· accountable member:other —')
     expect(text).not.toContain('needs your acceptance')
+  })
+
+  it('prefixes each Task with its Workspace id when the board spans or belongs to a multi-Workspace Member', () => {
+    const text = renderText(teamTools().get('team_task')!, { action: 'board' }, {
+      kind: 'board', multiWorkspace: true, open: [item('todo', { workspaceId: 'workspace:video' })], finished: [],
+    })
+    expect(text).toContain(`To do (1)\nworkspace:video · ${TASK} (#7)`)
   })
 })
 

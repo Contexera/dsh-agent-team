@@ -36,7 +36,7 @@ function overview(overrides: Record<string, unknown> = {}): Record<string, unkno
     projects: [{ workspaceId: WORKSPACE, projectRef: PROJECT, name: 'general', description: 'ship the team manager', state: 'active',
       owners: [{ memberRef: OTHER_MEMBER, handle: 'Reeve', responsibility: 'owns the manager prompt' }],
       subscriptions: { active: 1, paused: 0 }, board: { open: 2, inReview: 1 } }],
-    members: [{ memberRef: MEMBER, handle: 'Vera', description: '独立验收与产品评测', workspaceIds: [WORKSPACE],
+    members: [{ memberRef: MEMBER, handle: 'Vera', description: '独立验收与产品评测', creationWorkspaceId: WORKSPACE, workspaceIds: [WORKSPACE],
       availability: 'active', presence: 'available', model: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
       capabilityState: 'applied', owns: [] }],
     switches: { worker: true },
@@ -46,9 +46,43 @@ function overview(overrides: Record<string, unknown> = {}): Record<string, unkno
 }
 
 describe('team_overview renders the Team a manager designs against', () => {
-  it('states what each Member is for, because that standing is what the manager itself wrote', () => {
-    const text = render('team_overview', overview())
-    expect(text).toContain(`${MEMBER} · @Vera — 独立验收与产品评测 · active/available · configured model: deepseek/deepseek-chat · effort high · Workspaces ${WORKSPACE}`)
+  it('states what each Member is for and tags Workspace titles plus creation Workspace on Projects and Members', () => {
+    const text = render('team_overview', overview({
+      workspaces: [
+        { workspaceId: WORKSPACE, title: 'Main', path: '/data/repos/dsh-agent-team', projectCount: 1, memberCount: 1 },
+        { workspaceId: 'workspace:video', title: 'Video', path: '/data/repos/video', projectCount: 1, memberCount: 1 },
+      ],
+      projects: [
+        { workspaceId: WORKSPACE, projectRef: PROJECT, name: 'general', description: 'ship the team manager', state: 'active',
+          owners: [{ memberRef: OTHER_MEMBER, handle: 'Reeve', responsibility: 'owns the manager prompt' }],
+          subscriptions: { active: 1, paused: 0 }, board: { open: 2, inReview: 1 } },
+        { workspaceId: 'workspace:video', projectRef: OTHER_PROJECT, name: 'scripts', description: 'weekly episodes', state: 'active',
+          owners: [], subscriptions: { active: 0, paused: 0 }, board: { open: 0, inReview: 0 } },
+      ],
+      members: [{ memberRef: MEMBER, handle: 'Vera', description: '独立验收与产品评测', creationWorkspaceId: WORKSPACE, workspaceIds: [WORKSPACE, 'workspace:video'],
+        availability: 'active', presence: 'available', model: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
+        capabilityState: 'applied', owns: [] }],
+    }))
+    expect(text).toContain(`${PROJECT} · general · Workspace ${WORKSPACE} (Main) — ship the team manager`)
+    expect(text).toContain(`${OTHER_PROJECT} · scripts · Workspace workspace:video (Video) — weekly episodes`)
+    expect(text).toContain(`${MEMBER} · @Vera — 独立验收与产品评测 · active/available · configured model: deepseek/deepseek-chat · effort high · Workspaces ${WORKSPACE} (Main, creation), workspace:video (Video)`)
+  })
+
+  it('previews affected Projects and distinguishes a silent subscription from Human-only and delayed delivery', () => {
+    const impact = { suspended: false, projects: [{ workspaceId: WORKSPACE, projectRef: PROJECT, projectName: 'Builds', lastOwner: true, returningTaskNumbers: [2, 9],
+      subscriptions: [{ subscriptionRef: 'subscription:ci', name: 'Main CI', remaining: 'none' },
+        { subscriptionRef: 'subscription:deploy', name: 'Deploy', remaining: 'human' },
+        { subscriptionRef: 'subscription:daily', name: 'Daily', remaining: 'suspended' }] }] }
+    const text = render('team_overview', overview({
+      member: { memberRef: MEMBER, handle: 'Vera', description: '', privateMemoryPath: '/team/vera', owns: [], impact, sessionEvidence: SESSION_EVIDENCE },
+    }))
+    expect(text).toContain(`${WORKSPACE} · Builds (${PROJECT})`)
+    expect(text).toContain('last enabled Agent owner')
+    expect(text).toContain('Archive or withdrawal returns 2 open Tasks to the Human: #2, #9')
+    expect(text).toMatch(/Main CI.*no other recipient/)
+    expect(text).toMatch(/Deploy.*Human only/)
+    expect(text).toMatch(/Daily.*suspended/)
+    expect(text).toContain('retains event markers')
   })
 
   it('keeps the row bounded and renders the full standing in the single-Member read', () => {
@@ -56,7 +90,7 @@ describe('team_overview renders the Team a manager designs against', () => {
     const text = render('team_overview', overview({
       members: [{ memberRef: MEMBER, handle: 'Vera', description, workspaceIds: [WORKSPACE],
         availability: 'active', presence: 'available', capabilityState: 'applied', owns: [] }],
-      member: { memberRef: MEMBER, handle: 'Vera', description, privateMemoryPath: '/data/dsh/agent-team/members/member-93ab2850', owns: [], sessionEvidence: SESSION_EVIDENCE },
+      member: { memberRef: MEMBER, handle: 'Vera', description, privateMemoryPath: '/data/dsh/agent-team/members/member-93ab2850', owns: [], impact: { suspended: false, projects: [] }, sessionEvidence: SESSION_EVIDENCE },
     }))
     // The row carries a bounded subject with an explicit cut mark; the detail read carries the whole text.
     expect(text).toContain(`${MEMBER} · @Vera — ${description.slice(0, 79)}…`)
@@ -72,7 +106,7 @@ describe('team_overview renders the Team a manager designs against', () => {
   it('reports a Session it cannot read as a state, never as no work', () => {
     const detail = (sessionEvidence: Record<string, unknown>) => render('team_overview', overview({
       member: { memberRef: MEMBER, handle: 'Vera', description: '独立验收', privateMemoryPath: '/data/dsh/agent-team/members/member-93ab2850',
-        owns: [], sessionEvidence },
+        owns: [], impact: { suspended: false, projects: [] }, sessionEvidence },
     }))
     const pending = detail({ sessionId: SESSION_ID, state: 'pending', reader: { script: READER } })
     expect(pending).toContain(`Session evidence: session ${SESSION_ID} · pending`)
@@ -96,7 +130,7 @@ describe('team_overview renders the Team a manager designs against', () => {
     const text = render('team_overview', overview({
       members: [{ memberRef: MEMBER, handle: 'Vera', description: '', workspaceIds: [WORKSPACE],
         availability: 'active', presence: 'available', capabilityState: 'applied', owns: [] }],
-      member: { memberRef: MEMBER, handle: 'Vera', description: '', privateMemoryPath: '/data/dsh/agent-team/members/member-93ab2850', owns: [], sessionEvidence: SESSION_EVIDENCE },
+      member: { memberRef: MEMBER, handle: 'Vera', description: '', privateMemoryPath: '/data/dsh/agent-team/members/member-93ab2850', owns: [], impact: { suspended: false, projects: [] }, sessionEvidence: SESSION_EVIDENCE },
     }))
     expect(text).toContain(`${MEMBER} · @Vera · active/available · configured model: the deployment default`)
     expect(text).toContain('Standing: (none recorded)')
@@ -108,6 +142,18 @@ describe('team_overview renders the Team a manager designs against', () => {
         availability: 'active', presence: 'available', capabilityState: 'applied', owns: [] }],
     }))
     expect(text).toContain(`${MEMBER} · @Vera — 独立验收 · active/available · configured model: the deployment default`)
+  })
+
+  it('renders configured capabilities on list rows and single-Member details so setups can be cloned across Workspaces', () => {
+    const capabilities = { tools: { allow: ['read', 'bash'] }, skills: { allow: ['review-gate'] } }
+    const text = render('team_overview', overview({
+      members: [{ memberRef: MEMBER, handle: 'Vera', description: '常驻通才队友', workspaceIds: [WORKSPACE],
+        availability: 'active', presence: 'available', capabilities, capabilityState: 'applied', owns: [] }],
+      member: { memberRef: MEMBER, handle: 'Vera', description: '常驻通才队友', privateMemoryPath: '/data/dsh/agent-team/members/member-93ab2850',
+        capabilities, owns: [], impact: { suspended: false, projects: [] }, sessionEvidence: SESSION_EVIDENCE },
+    }))
+    expect(text).toContain('configured tools: [read, bash] · configured skills: [review-gate]')
+    expect(text).toContain('Capabilities: tools [read, bash] · skills [review-gate]')
   })
 
   it('reports a dropped capability name with the names the Member can hold, and a stored-but-unapplied configuration', () => {
@@ -141,7 +187,7 @@ describe('team_overview renders the Team a manager designs against', () => {
       ],
     }))
     expect(text).toContain(`owners @Reeve (unspecified) · board clear · subscriptions 0`)
-    expect(text).toContain(`${OTHER_PROJECT} · evaluation · owners: the Human only · 1 open · subscriptions 2 paused`)
+    expect(text).toContain(`${OTHER_PROJECT} · evaluation · Workspace ${WORKSPACE} (Main) · owners: the Human only · 1 open · subscriptions 2 paused`)
   })
 })
 
@@ -327,7 +373,7 @@ describe('member_workspace renders participation as a relation, not a Session mo
     const text = render('member_workspace', { requestId: 'request:1', outcome: 'committed', receipt: RECEIPT,
       memberRef: MEMBER, workspaceId: WORKSPACE, workspaceIds: [WORKSPACE, 'workspace:beta'] })
     expect(text).toContain(`Member ${MEMBER} participates in ${WORKSPACE}, workspace:beta`)
-    expect(text).toContain('Its Session did not move: participation is a ledger relation, not a Session copy.')
+    expect(text).toContain('Its Session did not move: participation is a ledger relation, and the Member switches its working directory across joined Workspaces with team_switch_workspace.')
   })
 
   it('counts what leaving released, in the Workspace that was left', () => {

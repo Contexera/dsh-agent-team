@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type AgentTeam from '@contexera/dsh-agent-team/host'
 import type { SubscriptionCredential } from '@contexera/dsh-agent-team/host'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { AgentTeamMemberId, AgentTeamRequestId, AgentTeamProjectRef, AgentTeamSubscriptionRef, AgentTeamSubscriptionWriteResult } from '@contexera/dsh-agent-team/types'
 import { service, workspaceOf, workspaceParam } from './host-access.ts'
 import { memberTarget } from './member-target.ts'
@@ -18,8 +19,8 @@ function credentialsFrom(entries: readonly string[] | undefined): readonly Subsc
   }))
 }
 
-function notifyFrom(host: AgentTeam, entries: readonly string[]): readonly AgentTeamMemberId[] {
-  return Object.freeze(entries.map(entry => memberTarget(host, entry)))
+function notifyFrom(host: AgentTeam, entries: readonly string[], workspaceId: WorkspaceId): readonly AgentTeamMemberId[] {
+  return Object.freeze(entries.map(entry => memberTarget(host, entry, workspaceId)))
 }
 
 function requireSubscriptionRef(value: string | undefined): AgentTeamSubscriptionRef {
@@ -114,7 +115,7 @@ export const teamSubscription = defineTool({
         ...(args.intervalMinutes === undefined ? {} : { intervalMinutes: args.intervalMinutes }),
         ...(args.webhook === undefined ? {} : { webhook: args.webhook }),
         script: scriptSource(args), credentials: credentialsFrom(args.credentials),
-        ...(args.notify === undefined ? {} : { notify: notifyFrom(host, args.notify) }),
+        ...(args.notify === undefined ? {} : { notify: notifyFrom(host, args.notify, workspaceId) }),
         baseline: args.baseline ?? 'current-output' })
       return written('create', result, base)
     }
@@ -127,7 +128,7 @@ export const teamSubscription = defineTool({
         name: args.name, ...(args.intervalMinutes === undefined ? {} : { intervalMinutes: args.intervalMinutes }),
         ...(args.webhook === undefined ? {} : { webhook: args.webhook }),
         script: scriptSource(args), credentials: credentialsFrom(args.credentials),
-        ...(args.notify === undefined ? {} : { notify: notifyFrom(host, args.notify) }) })
+        ...(args.notify === undefined ? {} : { notify: notifyFrom(host, args.notify, workspaceId) }) })
       return written('update', result, base)
     }
     if (args.action === 'test') {
