@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file. The format foll
 
 **Added**
 
+- Agents can have their own avatar, set from the Agent editor and shown across member lists, messages, and compact avatar stacks.
 - Team settings now let you approve extra tools for individual Members or share them with everyone. New approvals default to individual assignment. Existing shared grants stay shared. When switching to individual assignment, you can choose who keeps access.
 - You can view shared tools and edit personal assignments when creating or editing a Member. Copying a Member’s setup leaves personal grants behind.
 - Ask the Manager to check a Member’s tool access, explain what is missing and adjust assignments within the approved set. The Member editor opens a draft in the current Workspace for you to review.

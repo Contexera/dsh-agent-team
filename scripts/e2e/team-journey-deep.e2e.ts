@@ -493,6 +493,17 @@ async function editMemberAndOpenSession(
   await expect.poll(() => modelTrigger.textContent()).toBe(replacementLabel)
   await settleAnimations(page)
   await page.screenshot({ path: join(UI04_SHOTS, 'agent-edit-modal.png'), fullPage: true })
+  // A picture is chosen, drawn on the dialog avatar, and removed again.
+  const picture = agentEditor.locator('[data-team-member-photo]')
+  await picture.locator('input[type="file"]').setInputFiles({
+    name: 'builder.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAA2klEQVR4nO3asRHCQAxEUXdCQBc0Q3d0SO4CsLGkk7Ty7M5sfv+llrfH633rbfACAdAFAqALBEAXCIAuGAr4fp6/mw44jD7bLIArPZexCginZzHigJT0dUYQkF4fNkQARfUxgxtQWh8w+AAN9V6DA9BW7zLQAJrr7QYOAKTeaCAAAOstBgEEqAXA6y8NAggggACjARMM//MEEKAcgDVctnEAUAZLGA2g32CsYgJ0GuxJZF+nGwzeGMoLTZEhlkF8pUxhrD+tS70HU/GQ/lZBTwD0BEBPAPRuD9gBE8fCrsS+p/AAAAAASUVORK5CYII=', 'base64'),
+  })
+  await expect.poll(() => agentEditor.getByRole('img').locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(64)
+  await picture.scrollIntoViewIfNeeded()
+  await settleAnimations(page)
+  await page.screenshot({ path: join(UI04_SHOTS, 'agent-picture.png'), fullPage: true })
+  await picture.getByRole('button', { name: '移除' }).click()
+  await expect.poll(() => agentEditor.getByRole('img').locator('img').count()).toBe(0)
   // The Member's own reminders read under the form through the Human Remote. This
   // Agent has set none, so the block states that rather than rendering an empty list.
   const reminders = agentEditor.getByRole('group', { name: '提醒' })

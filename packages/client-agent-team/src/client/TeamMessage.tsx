@@ -11,6 +11,7 @@ import { cachedResolvedTaskRef, resolveUnknownTaskRefs, useResolvedTaskRefVersio
 import { cachedResolvedThreadRef, resolveUnknownThreadRefs, useResolvedThreadRefVersion, type ResolvedThreadRef } from './refs.ts'
 import { bodyMentionsHuman, splitMentionNames, unshownMentionNames, type MentionHandle } from './message-mentions.ts'
 import { formatAbsoluteTime, formatClockTime, formatMessageTime } from './team-time.ts'
+import { useMemberAvatarUrl } from './member-avatars.ts'
 import { identityInitial, memberHue } from './team-formatters.ts'
 import { isSingleBrandedRef, splitBrandedRefs } from './branded-refs.ts'
 import { plainGist } from './text-gist.ts'
@@ -131,7 +132,8 @@ function areMessagePropsEqual(previous: TeamMessageProps, next: TeamMessageProps
  */
 export const TeamMessage = memo(function TeamMessage({ senderName, memberId, human, avatarUrl, body, occurredAt, mentionNames, senderTitle, grouped, readerName, replyTo, onReply, onLinkTask, onOpenReplyTo, rowActions, messageRef, replyTarget, replyFlash, showGroupedTime, cardOpen, onToggleCard, attachments, loadAttachment, openAttachment, loadAttachmentApplications, t, onOpenRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf, onOpenMemberSession, children }: TeamMessageProps) {
   const avatarStyle = human ? undefined : { '--team-avatar-hue': memberHue(memberId) } as CSSProperties
-  const identityImage = useAvatarImage(human ? avatarUrl : undefined)
+  const memberUrl = useMemberAvatarUrl(human ? undefined : memberId as AgentTeamMemberId)
+  const identityImage = useAvatarImage(human ? avatarUrl : memberUrl)
   // Chat style is a local reading preference: it turns off run grouping so every Message
   // keeps its own name and avatar, and the reader's own rows move to the right seat.
   const chatStyle = useChatStyle()

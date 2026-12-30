@@ -9,6 +9,7 @@ import { TeamMemberImpactNotice } from './TeamMemberImpactNotice.tsx'
 import type { TeamWorkspaceChoice } from './TeamWorkspaceSelector.tsx'
 import { ModelPickerField, sameModel } from './MemberModelPicker.tsx'
 import { TeamMemberAvatar } from './TeamMemberAvatar.tsx'
+import { MemberAvatarSection } from './MemberAvatarSection.tsx'
 import { MemberRemindersSection } from './MemberRemindersSection.tsx'
 import { MemberWorkerRunsSection } from './MemberWorkerRunsSection.tsx'
 import { isUncertainRemoteFailure, mintRequestId } from './requests.ts'
@@ -671,6 +672,8 @@ export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWo
           </div>
         )}
       </form>
+      {/* Outside the form: a picture is its own write, never part of the profile save. */}
+      <MemberAvatarSection status={status} disabled={saving} t={t} />
       {/* Outside the form: participating Workspaces are ledger relations, shown and controlled non-optimistically. */}
       <MemberWorkspacesSection
         status={status}

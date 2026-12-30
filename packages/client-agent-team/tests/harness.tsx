@@ -210,6 +210,7 @@ export async function createClientBench(options?: ClientTestBenchOptions) {
         setHumanProfile: settingsAndSubscriptions.setHumanProfile,
         putHumanAvatar: settingsAndSubscriptions.putHumanAvatar,
         getHumanAvatar: settingsAndSubscriptions.getHumanAvatar,
+        getMemberAvatar: async () => ({ ok: true as const, value: {} }),
         removeHumanAvatar: settingsAndSubscriptions.removeHumanAvatar,
         subscriptions: settingsAndSubscriptions.loadSubscriptions,
         subscriptionLogs: settingsAndSubscriptions.loadSubscriptionLogs,

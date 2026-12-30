@@ -427,6 +427,9 @@ export const zh = {
   recycleAgentNotice: '确认让 {name} 换代？新会话保留记忆和任务状态，不沿用当前上下文和缓存。',
   recycleAgentDone: '{name} 已换代，下次唤醒在新一代上继续。',
   recycleAgentKept: '没有换代：{reason}',
+  memberAvatarTitle: '头像',
+  memberAvatarHint: '只用于界面显示，选择图片后立即保存。',
+  memberAvatarFailed: '头像没能保存：{message}',
   // The catalog grants external tools; it is not a plugin installer or a
   // built-in DSH feature switch.
   extraToolsTitle: '额外工具许可',
@@ -1175,6 +1178,9 @@ export const en = {
   recycleAgentNotice: 'Recycle {name}? Memory and task state carry over. The new session starts without the current context or cache.',
   recycleAgentDone: '{name} recycled; the next wake continues on a fresh generation.',
   recycleAgentKept: 'Not recycled: {reason}',
+  memberAvatarTitle: 'Picture',
+  memberAvatarHint: 'Shown in the interface only. Saved as soon as you choose a file.',
+  memberAvatarFailed: 'The picture could not be saved: {message}',
   extraToolsTitle: 'Extra tool grants',
   extraToolsSelected: 'Approved tools · {count}',
   extraToolsIntro: 'Newly approved tools enter the per-Member pool by default; only explicit shared grants apply to every Member starting next turn.',
