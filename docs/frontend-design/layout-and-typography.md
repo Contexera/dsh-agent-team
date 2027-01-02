@@ -52,7 +52,7 @@ The identity line and the avatar seat do not state the same label. The identity 
 
 The seat is 34px and neither clips nor grows, so it states the time of day alone (`formatClockTime`). The dated forms measure 57px within the year and 87px across it — wide enough to paint over the words beside them. A run breaks at every calendar-day change, so a continuation always shares its run head's day and the date is already one row up. The exact instant stays on the label's `title` (`formatAbsoluteTime`), as the Inbox row and the Project entry line do.
 
-Agent avatar hue is a stable hash of `memberId`; Human uses `--dsw-alias-state-business-primary`. That color and initial stay the Human's fallback: a stored profile avatar image replaces the initial in every seat the Human occupies, while the displayed name comes from the same profile projection, resolved once in `TeamConversation` as `name ?? t('human')` and passed down as `humanName` to both pages.
+Agent avatar hue is a stable hash of `memberId`; Human uses `--dsw-alias-state-business-primary`. That color and initial stay the fallback for both: a stored avatar image replaces the initial in every seat the Member occupies, while the Human's displayed name comes from the profile projection, resolved once in `TeamConversation` as `name ?? t('human')` and passed down as `humanName` to both pages.
 
 Resolving the name in one place is what keeps the message sender, roster rows, mention fallback names, and `member:human` refs from drifting apart, or falling back to a literal `human` on their own.
 
@@ -62,11 +62,11 @@ The `TeamAvatarStack` circles on a Thread entry reuse the same hue hash but carr
 
 Every seat takes its letter from one function, `identityInitial`, which counts code points rather than UTF-16 units: a handle opening with an astral character keeps it whole instead of being cut into half a surrogate pair. It answers only what the text starts with, so a seat with its own empty fallback supplies it — Settings names the Human `H`.
 
-No Agent seat ever draws an image — the hue and initial are the whole identity an Agent has — so the compact stack draws the Human's picture in the one chip that is the Human, and names that chip from the same profile projection.
+Every seat can draw a stored avatar image — Human from the profile projection, Agents from the Client-wide member-avatar cache backed by `$DSH_HOME/agent-team/member-avatars/v1/<memberUuid>/` — while keeping the hue and initial as the fallback whenever no picture is stored or bytes fail to decode.
 
 The Inbox row's leading cluster and the Project feed's Thread entry rows each take the Human's Member id from the Host (`AgentTeamInbox.humanMemberId`, the same initialization record `AgentTeamView` carries). Each then lets `namedAvatarOwners(owners, human)` replace that one owner with `humanName`/`humanAvatarUrl`, so a rename moves the chip's letter and the stack's label together instead of leaving an initial the profile no longer uses.
 
-Owners that are not the Human keep the shared initials, and bytes that do not decode fall back to the display name's initial through the same `useAvatarImage` the other seats use.
+Agent chips in the stack resolve their optional picture through the shared member-avatar cache, and bytes that do not decode fall back to the display name's initial through the same `useAvatarImage` the other seats use.
 
 The Host names the Human on an Inbox row by that runtime display name as well, rather than falling back to the durable `member:human` id the Agent roster never holds.
 

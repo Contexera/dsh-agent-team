@@ -816,3 +816,11 @@
   line-height: 16px;
   margin: 0;
 }
+
+.agentAvatarImage {
+  border-radius: inherit;
+  corner-shape: round;
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}

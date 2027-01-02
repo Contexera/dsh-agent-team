@@ -9,6 +9,7 @@ import { TeamMemberImpactNotice } from './TeamMemberImpactNotice.tsx'
 import type { TeamWorkspaceChoice } from './TeamWorkspaceSelector.tsx'
 import { ModelPickerField, sameModel } from './MemberModelPicker.tsx'
 import { TeamMemberAvatar } from './TeamMemberAvatar.tsx'
+import { MemberAvatarSection } from './MemberAvatarSection.tsx'
 import { MemberRemindersSection } from './MemberRemindersSection.tsx'
 import { MemberWorkerRunsSection } from './MemberWorkerRunsSection.tsx'
 import { isUncertainRemoteFailure, mintRequestId } from './requests.ts'
@@ -509,6 +510,8 @@ export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWo
       t={t}
       submit={<Button type="submit" form="team-agent-edit-form" variant="primary" disabled={saving || !dirty || handle.trim().length === 0}>{saving ? t('editSaving') : t('editSave')}</Button>}
     >
+      {/* Outside the form: an avatar is its own immediate write, seated at the top beside the identity fields. */}
+      <MemberAvatarSection status={status} disabled={saving} t={t} />
       <form id="team-agent-edit-form" className={createCss.form} onSubmit={event => { void submit(event) }}>
         <TeamEditorFields kind="agent" name={handle} description={description} disabled={saving} t={t}
           onNameChange={value => { setHandle(value); invalidate() }}

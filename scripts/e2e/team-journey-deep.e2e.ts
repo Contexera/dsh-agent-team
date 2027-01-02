@@ -493,6 +493,32 @@ async function editMemberAndOpenSession(
   await expect.poll(() => modelTrigger.textContent()).toBe(replacementLabel)
   await settleAnimations(page)
   await page.screenshot({ path: join(UI04_SHOTS, 'agent-edit-modal.png'), fullPage: true })
+  // An avatar is chosen, drawn on the dialog header and sidebar row, verified at
+  // desktop and narrow viewports, and removed again.
+  const picture = agentEditor.locator('[data-team-member-photo]')
+  await picture.locator('input[type="file"]').setInputFiles({
+    name: 'builder.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAA2klEQVR4nO3asRHCQAxEUXdCQBc0Q3d0SO4CsLGkk7Ty7M5sfv+llrfH633rbfACAdAFAqALBEAXCIAuGAr4fp6/mw44jD7bLIArPZexCginZzHigJT0dUYQkF4fNkQARfUxgxtQWh8w+AAN9V6DA9BW7zLQAJrr7QYOAKTeaCAAAOstBgEEqAXA6y8NAggggACjARMM//MEEKAcgDVctnEAUAZLGA2g32CsYgJ0GuxJZF+nGwzeGMoLTZEhlkF8pUxhrD+tS70HU/GQ/lZBTwD0BEBPAPRuD9gBE8fCrsS+p/AAAAAASUVORK5CYII=', 'base64'),
+  })
+  await expect.poll(() => agentEditor.getByRole('img').locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(64)
+  await expect.poll(() => picture.locator('[data-avatar="image"]').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(64)
+  await expect.poll(() => builderRow.getByRole('img').locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(64)
+  expect(Object.keys((await scaffold.ctx.agentTeam.listMemberAvatars({})).avatars)).toHaveLength(1)
+  await picture.scrollIntoViewIfNeeded()
+  await settleAnimations(page)
+  await page.screenshot({ path: join(UI04_SHOTS, 'agent-picture.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await picture.scrollIntoViewIfNeeded()
+  await settleAnimations(page)
+  const narrowPictureBox = await picture.boundingBox()
+  expect(narrowPictureBox).not.toBeNull()
+  expect(narrowPictureBox!.x).toBeGreaterThanOrEqual(0)
+  expect(narrowPictureBox!.x + narrowPictureBox!.width).toBeLessThanOrEqual(390)
+  await page.screenshot({ path: join(UI04_SHOTS, 'agent-picture-narrow.png'), fullPage: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await picture.getByRole('button', { name: '移除' }).click()
+  await expect.poll(() => agentEditor.getByRole('img').locator('img').count()).toBe(0)
+  await expect.poll(() => builderRow.getByRole('img').locator('img').count()).toBe(0)
+  expect((await scaffold.ctx.agentTeam.listMemberAvatars({})).avatars).toEqual({})
   // The Member's own reminders read under the form through the Human Remote. This
   // Agent has set none, so the block states that rather than rendering an empty list.
   const reminders = agentEditor.getByRole('group', { name: '提醒' })

@@ -7,7 +7,7 @@ Start with each component's source, CSS module, and client specs (`packages/clie
 ## TeamMessage
 
 - Owned by `TeamMessage.tsx` and `message-body.ts` (tests: [`team-message.client.spec.tsx`](../../packages/client-agent-team/tests/team-message.client.spec.tsx)).
-- Only adjacent same-sender Message rows group; Activity rows break runs. Profile avatar renders only for Human rows; Agent rows always render their shared hue + initial.
+- Only adjacent same-sender Message rows group; Activity rows break runs. Stored avatar images render for both Human and Agent rows; an absent or undecodable image falls back to the row's shared hue + initial.
 - Hover/focus action card (copy, quote when `onReply` is passed, `Mentioned you` when body mentions reader) anchors to its own row edge and appears on both Thread page and discussion panel; Main stream rows stay inert on hover. Copy answers explicitly (`已复制` / `复制失败`) with legacy `execCommand` fallback.
 - Host-resolved `data-quote-line` jumps to the original message whenever reachable in the same timeline (inert text otherwise).
 - Bodies exceeding `MESSAGE_COLLAPSE_CHARS` (600) keep a persistent `data-document` wrapper (so Markdown refs/chips survive) with an ~8-line preview and `aria-expanded` toggle; attachments, fallback chips, and Task cards stay outside it.

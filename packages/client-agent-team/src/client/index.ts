@@ -86,6 +86,7 @@ import { TeamDraftStore } from './drafts.ts'
 import { TeamPanelIcon } from './TeamPanelIcon.tsx'
 import { TeamConversation } from './TeamConversation.tsx'
 import { attachSidebarOrderHost } from './sidebar-order.ts'
+import { attachMemberAvatarHost } from './member-avatars.ts'
 import { TeamWorkspaceBrowser } from './TeamWorkspaceBrowser.tsx'
 import { registerManagerChrome } from './TeamManagerChrome.tsx'
 import { protectOrdinarySessionReuse } from './ordinary-session-reuse.ts'
@@ -592,6 +593,33 @@ function prepareTeamSettings(ctx: ClientContext) {
     load: () => ctx.remote.agentTeam.sidebarOrder({}),
     save: request => ctx.remote.agentTeam.setSidebarOrder(request),
   })
+  attachMemberAvatarHost({
+    list: async () => {
+      const result = await ctx.remote.agentTeam.listMemberAvatars({})
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value.avatars
+    },
+    load: async memberId => {
+      const result = await ctx.remote.agentTeam.getMemberAvatar({ memberId })
+      if (!result.ok) throw new Error(result.error.message)
+      const { avatar } = result.value
+      if (avatar === undefined || !avatar.mediaType.startsWith('image/')) return undefined
+      return avatar
+    },
+    replace: async (memberId, file) => {
+      const result = await ctx.remote.agentTeam.putMemberAvatar({
+        memberId,
+        name: file.name,
+        ...(file.type === '' ? {} : { mediaType: file.type }),
+        bytesBase64: bytesToBase64(new Uint8Array(await file.arrayBuffer())),
+      })
+      if (!result.ok) throw new Error(result.error.message)
+    },
+    remove: async memberId => {
+      const result = await ctx.remote.agentTeam.removeMemberAvatar({ memberId })
+      if (!result.ok) throw new Error(result.error.message)
+    },
+  })
   const environment = new TeamEnvironmentCheck({
     loadEnvironment: () => ctx.remote.agentTeam.environment({}),
   })
@@ -612,6 +640,7 @@ function prepareTeamSettings(ctx: ClientContext) {
   return {
     humanIdentity,
     dispose: () => {
+      attachMemberAvatarHost(undefined)
       humanIdentity.dispose()
       environment.dispose()
       teamConfig?.dispose()

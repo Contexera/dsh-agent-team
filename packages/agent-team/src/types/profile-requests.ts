@@ -347,3 +347,40 @@ export interface AgentTeamProbeMcpServerResult {
   readonly server: AgentTeamMcpServerView
   readonly grants: AgentTeamExtraToolGrantsResult
 }
+
+/** List every Member that currently has a stored avatar, mapped to its active entry id. */
+export interface AgentTeamListMemberAvatarsRequest {}
+
+export interface AgentTeamListMemberAvatarsResult {
+  readonly avatars: Readonly<Record<string, string>>
+}
+
+/** Store or replace one Member's avatar. */
+export interface AgentTeamPutMemberAvatarRequest {
+  readonly memberId: AgentTeamMemberId
+  readonly name: string
+  readonly mediaType?: string | undefined
+  readonly bytesBase64: string
+}
+
+export interface AgentTeamPutMemberAvatarResult {
+  readonly memberId: AgentTeamMemberId
+  readonly avatarRef: string
+}
+
+export interface AgentTeamGetMemberAvatarRequest {
+  readonly memberId: AgentTeamMemberId
+}
+
+/** `avatar` is absent for a Member without an avatar. */
+export interface AgentTeamGetMemberAvatarResult {
+  readonly avatar?: { readonly avatarRef: string; readonly mediaType: string; readonly bytesBase64: string } | undefined
+}
+
+export interface AgentTeamRemoveMemberAvatarRequest {
+  readonly memberId: AgentTeamMemberId
+}
+
+export interface AgentTeamRemoveMemberAvatarResult {
+  readonly memberId: AgentTeamMemberId
+}
