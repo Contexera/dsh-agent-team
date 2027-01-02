@@ -482,4 +482,84 @@ describe('#163 ticket 01: per-member extra tool grants', () => {
     expect(noStep.isError).toBe(true)
     expect(executed).toEqual([names[0], names[1]])
   })
+
+  it('tightens cleanly to no-grants baseline on corrupt extraToolGrantPool and rejects revoked grantId on concurrent write without fence', async () => {
+    const host = await mountTeamMemberHost({
+      cleanups,
+      prepare: provideQuietTokenMeter,
+      presetPlugins: [
+        { id: 'team-tools', name: '@contexera/dsh-agent-team/tools', config: { only: [...AGENT_TEAM_TOOL_NAMES] } },
+      ],
+    })
+    const { ctx, workspaceId } = host
+    const adapter = new ScriptedAdapter()
+    ctx.llm.registerAdapter(['mock'], adapter)
+    const unregTool = ctx.tools.register(defineContentToolFixture({
+      name: 'mcp__demo__read',
+      description: 'Demo read tool',
+      parameters: {},
+      execute: async () => [{ type: 'text', text: 'ok' }],
+    }))
+    addCleanup(unregTool)
+    const settings = installFakeSettingsService(ctx, { profileName: 'web-dev' })
+
+    // Approve one tool and assign it to Alice.
+    const approved = await ctx.agentTeam.mutateExtraToolGrants({
+      expectedFence: ctx.agentTeam.extraToolGrantsForClient({}).settingsFence!,
+      action: { kind: 'approve', name: 'mcp__demo__read', scope: 'member' },
+    })
+    const grantId = approved.mintedGrantId!
+    const alice = await ctx.agentTeam.addMember({
+      requestId: reqId('corrupt-alice'), workspaceId, handle: 'alice', description: '', presetId: 'team-member',
+      projectRefs: [], model: { provider: 'mock', model: 'mock' }, extraToolGrantIds: [grantId],
+    })
+    const bob = await ctx.agentTeam.addMember({
+      requestId: reqId('corrupt-bob'), workspaceId, handle: 'bob', description: '', presetId: 'team-member',
+      projectRefs: [], model: { provider: 'mock', model: 'mock' },
+    })
+
+    // Corrupt extraToolGrantPool in settings -> Alice's next turn must tighten to no-grants baseline instead of failing turn.
+    settings.setStore({ extraToolGrantPool: { version: 999, grants: 'broken' } as never })
+    const agentA = ctx.agents.get(alice.status.member.sessionId)!
+    const reqs = await runMemberTurn(ctx, agentA, adapter, 'corrupt-pool-turn', [])
+    expect(reqs).toHaveLength(1)
+    expect(reqs[0]!.tools?.some(tool => tool.name === 'mcp__demo__read')).toBe(false)
+
+    // Restore valid pool, pause revoke settings write, and concurrently assign grantId to Bob WITHOUT extraToolSettingsFence.
+    settings.setStore({
+      extraToolGrantPool: {
+        version: 1,
+        configId: approved.configId,
+        nextRevision: 1,
+        grants: [{ grantId, name: 'mcp__demo__read', scope: 'member', approvedRevision: 1 }],
+        history: { mcp__demo__read: { lastApprovedRevision: 1, lastGrantId: grantId } },
+        services: [],
+      },
+    })
+    let releaseRevoke!: () => void
+    const revokePaused = new Promise<void>(resolve => { releaseRevoke = resolve })
+    const rawSettings = ctx.get('settings') as { mutate: (...args: unknown[]) => Promise<unknown> }
+    const origMutate = rawSettings.mutate.bind(rawSettings)
+    let enteredRevoke!: () => void
+    const revokeEntered = new Promise<void>(resolve => { enteredRevoke = resolve })
+    rawSettings.mutate = async (...args: unknown[]) => {
+      enteredRevoke()
+      await revokePaused
+      return origMutate(...args)
+    }
+    const revokePromise = ctx.agentTeam.mutateExtraToolGrants({
+      expectedFence: ctx.agentTeam.extraToolGrantsForClient({}).settingsFence!,
+      action: { kind: 'revoke', name: 'mcp__demo__read' },
+    })
+    await revokeEntered
+    // Bob's updateMember omits extraToolSettingsFence; resolveGrantWrite runs before queue, so commit-time recheck must reject!
+    const bobUpdatePromise = ctx.agentTeam.updateMember({
+      requestId: reqId('bob-racy-assign'),
+      memberId: bob.status.member.memberId,
+      extraToolGrantIds: [grantId],
+    })
+    releaseRevoke()
+    await revokePromise
+    await expect(bobUpdatePromise).rejects.toThrow(/not an active assignable grant/i)
+  })
 })

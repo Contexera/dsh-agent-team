@@ -198,6 +198,7 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
         result => {
           if (!mounted) return
           if (!result.ok) {
+            setExtraGrantsCatalog(undefined)
             setExtraGrantsError(result.error.message)
             return
           }
@@ -210,6 +211,7 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
         },
         (cause: unknown) => {
           if (!mounted) return
+          setExtraGrantsCatalog(undefined)
           setExtraGrantsError(cause instanceof Error ? cause.message : String(cause))
         },
       )

@@ -140,6 +140,8 @@ interface MemberToolState {
     readonly extraGrants?: MemberExtraToolGrantsInput | undefined
   }
   warnings?: readonly AgentTeamCapabilityWarning[]
+  suppressWithdrawn?: boolean
+  recheckWithdrawn?: () => void
 }
 
 export class MemberToolPolicy {
@@ -376,34 +378,50 @@ export class MemberToolPolicy {
     const legacyNames = member.state === 'enabled'
       ? sanitizeExtraToolGrants(input.legacyShared).filter(isExtraToolGrantCandidate)
       : []
-    const scopedNames = member.state === 'enabled'
-      ? sanitizeExtraToolGrants(input.scoped).filter(name => isScopedExtraToolGrantCandidate(name, knownSet))
-      : []
-    let derivedLoaders: readonly string[] = []
-    if (member.state === 'enabled') {
-      derivedLoaders = (this.deps.syncMemberTurn?.(member.memberId, agentCtx, { legacyNames, scopedNames, refresh }) ?? [])
-        .filter(name => isExtraToolGrantCandidate(name) || name === MCP_CATALOG_QUERY_TOOL_NAME)
-    } else {
-      this.deps.onMemberReleased?.(member.memberId)
+    const rawScoped = member.state === 'enabled' ? sanitizeExtraToolGrants(input.scoped) : []
+    const baselineBlockedScoped = rawScoped.filter(name => isExtraToolGrantCandidate(name) && knownSet.has(name))
+    if (baselineBlockedScoped.length > 0) {
+      this.deps.ctx.logger.warn(
+        `agent-team: member '${member.memberId}' excluded scoped extra tool(s) colliding with preset baseline: ${baselineBlockedScoped.join(', ')}`,
+      )
     }
-    const derivedSet = new Set(derivedLoaders)
-    // Raw MCP loader names never create an entry on their own; they enter only when derived for assigned verified sub-tools.
-    const directGrantNames = [...legacyNames, ...scopedNames].filter(name =>
-      derivedSet.has(name) || !isMcpLoaderNameOrDefinition(name, inherited.get(name)),
-    )
-    const grantNames = [...new Set([...directGrantNames, ...derivedLoaders])]
-    const desired = [...new Set([
-      ...baseline,
-      ...grantNames.filter(name => inherited.has(name)),
-    ])]
+    const scopedNames = rawScoped.filter(name => isScopedExtraToolGrantCandidate(name, knownSet))
     state.lastIntent = Object.freeze({ member, workerEnabled })
+    let attemptedGrantSurface = false
     try {
+      let derivedLoaders: readonly string[] = []
+      if (member.state === 'enabled') {
+        state.suppressWithdrawn = true
+        try {
+          derivedLoaders = (this.deps.syncMemberTurn?.(member.memberId, agentCtx, { legacyNames, scopedNames, refresh }) ?? [])
+            .filter(name => isExtraToolGrantCandidate(name) || name === MCP_CATALOG_QUERY_TOOL_NAME)
+        } catch (syncError) {
+          attemptedGrantSurface = true
+          throw syncError
+        } finally {
+          state.suppressWithdrawn = false
+        }
+      } else {
+        this.deps.onMemberReleased?.(member.memberId)
+      }
+      const derivedSet = new Set(derivedLoaders)
+      // Raw MCP loader names never create an entry on their own; they enter only when derived for assigned verified sub-tools.
+      const directGrantNames = [...legacyNames, ...scopedNames].filter(name =>
+        derivedSet.has(name) || !isMcpLoaderNameOrDefinition(name, inherited.get(name)),
+      )
+      const grantNames = [...new Set([...directGrantNames, ...derivedLoaders])]
+      const desired = [...new Set([
+        ...baseline,
+        ...grantNames.filter(name => inherited.has(name)),
+      ])]
+      attemptedGrantSurface = desired.some(name => !baseline.includes(name))
       this.installRestriction(agentCtx, member.memberId, desired, grantNames, legacyNames, scopedNames)
+      state.recheckWithdrawn?.()
       return
     } catch (error) {
       // Only a grant-bearing surface has a no-grant fallback. A failed baseline
       // apply keeps the prior surface and surfaces the failure as before.
-      if (!desired.some(name => !baseline.includes(name))) throw error
+      if (!attemptedGrantSurface) throw error
       // A grant-bearing replacement may leave the old grant surface installed
       // when it fails. Remove it before tightening, so a revoked grant cannot
       // survive by rolling back to that old restriction.
@@ -412,6 +430,7 @@ export class MemberToolPolicy {
       let fallbackError: unknown
       try {
         this.installRestriction(agentCtx, member.memberId, baseline, [], [], [])
+        state.recheckWithdrawn?.()
       } catch (next) {
         fallbackError = next
       }
@@ -514,7 +533,7 @@ export class MemberToolPolicy {
       }
       return next()
     })
-    agentCtx.on('tools/change', () => {
+    const checkWithdrawn = () => {
       if (current === undefined) return
       const grants = this.members.get(memberId)?.turnGrants
       if (!grants?.size) return
@@ -526,6 +545,11 @@ export class MemberToolPolicy {
           withdrawn.add(entry.name)
         }
       }
+    }
+    state.recheckWithdrawn = checkWithdrawn
+    agentCtx.on('tools/change', () => {
+      if (this.members.get(memberId)?.suppressWithdrawn) return
+      checkWithdrawn()
     })
     agentCtx.tools.guard(execution => {
       if (execution.agent !== scope) return undefined
@@ -605,6 +629,7 @@ export class MemberToolPolicy {
     this.members.set(memberId, {
       ...(state.bindings === undefined ? {} : { bindings: state.bindings }),
       ...(state.disposeRoot === undefined ? {} : { disposeRoot: state.disposeRoot }),
+      ...(state.recheckWithdrawn === undefined ? {} : { recheckWithdrawn: state.recheckWithdrawn }),
     })
   }
 

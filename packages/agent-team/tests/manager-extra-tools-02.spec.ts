@@ -1166,5 +1166,26 @@ describe('Ticket 02 — Manager extra tool discovery, assignment, diagnosis, and
       memberRef: m1Ref,
       extraTools: { mode: 'clear', previewVersion: fenceClear },
     })).rejects.toThrow(/collision|different/i)
+
+    // Suspended Member write readback explains why grants are inactive.
+    await second.ctx.agentTeam.suspendMember({
+      requestId: reqId('suspend-m1'),
+      memberId: m1Ref,
+    })
+    const suspendedOverview = second.ctx.agentTeam.managerOverviewForAgent(manager2, {
+      memberRef: m1Ref,
+      extraTools: { filter: 'assignable' },
+    })
+    const suspendedUpdate = await second.ctx.agentTeam.managerUpdateMemberForAgent(manager2, {
+      requestId: reqId('update-suspended-m1'),
+      memberRef: m1Ref,
+      extraTools: {
+        mode: 'add',
+        grantRefs: [issuesGrantId],
+        previewVersion: suspendedOverview.extraTools!.previewVersion!,
+      },
+    })
+    expect(suspendedUpdate.extraTools?.effectiveToolNames).toEqual([])
+    expect(suspendedUpdate.extraTools?.note).toMatch(/suspended.*inactive/i)
   })
 })

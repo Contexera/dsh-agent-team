@@ -183,11 +183,13 @@ export function buildManagerExtraToolsWriteReadback(
   const sharedCount = snapshot.grants.filter(grant => grant.source === 'legacy-shared' || grant.source === 'pool-shared').length
   const effectiveNames = [...new Set([...effective.legacyShared, ...effective.scoped])].sort()
   const unavailableNames = effectiveNames.filter(name => !catalogSet.has(name))
-  const note = !snapshot.profileScopeAvailable
-    ? 'Profile scope is unconfirmed; only profile-wide shared grants apply.'
-    : unavailableNames.length > 0
-      ? `${unavailableNames.length} assigned tool(s) are currently offline/unregistered; they will become available when registered again.`
-      : undefined
+  const note = member.state !== 'enabled'
+    ? `Member @${member.handle} is currently '${member.state}', so extra tool grants are inactive until enabled.`
+    : !snapshot.profileScopeAvailable
+      ? 'Profile scope is unconfirmed; only profile-wide shared grants apply.'
+      : unavailableNames.length > 0
+        ? `${unavailableNames.length} assigned tool(s) are currently offline/unregistered; they will become available when registered again.`
+        : undefined
   return Object.freeze({
     profileScopeAvailable: snapshot.profileScopeAvailable,
     personalCount,
@@ -301,7 +303,7 @@ export function queryManagerExtraTools(
             : 'assignable' as const
     allItems.push(Object.freeze({
       name: grant.name,
-      ...(isShared || grant.serviceRetired || grant.grantId === undefined ? {} : { grantRef: grant.grantId }),
+      ...(isShared || grant.serviceRetired || grant.isBaseline || grant.grantId === undefined ? {} : { grantRef: grant.grantId }),
       ...(grant.approvedRevision === undefined ? {} : { approvedRevision: grant.approvedRevision }),
       source,
       availability: availabilityForGrant(grant, snapshot.profileScopeAvailable),
@@ -679,6 +681,9 @@ function buildSubscriptionPreview(
   snapshot: AgentTeamExtraToolGrantsResult,
   previews: ManagerExtraToolPreviewStore,
 ): AgentTeamManagerSubscriptionPreview {
+  if (input.action !== 'stop-keep-current' && input.excludeToolNames !== undefined) {
+    throw new Error(`previewSubscription action '${input.action}' does not accept excludeToolNames; use 'stop-keep-current' to convert a subscription to a fixed list`)
+  }
   const service = (snapshot.mcpServices ?? []).find(entry => entry.serviceId === input.serviceId)
   if (service === undefined) {
     throw new Error(`unknown MCP serviceId '${input.serviceId}' in this profile`)
@@ -1003,10 +1008,21 @@ export function resolveManagerExtraToolsWrite(input: ResolveManagerExtraToolsWri
     readonly serviceId?: string | undefined
     readonly excludeToolNames?: readonly string[] | undefined
   }
+  const disallowedFields: Record<string, readonly (keyof typeof rawChange)[]> = {
+    clear: ['grantRefs', 'previewRef', 'serviceId', 'excludeToolNames'],
+    add: ['serviceId', 'excludeToolNames'],
+    remove: ['serviceId', 'excludeToolNames'],
+    replace: ['serviceId', 'excludeToolNames'],
+    subscribe: ['grantRefs', 'previewRef', 'excludeToolNames'],
+    'reconfirm-subscription': ['grantRefs', 'previewRef', 'excludeToolNames'],
+    'unsubscribe-remove': ['grantRefs', 'previewRef', 'excludeToolNames'],
+    'unsubscribe-keep-current': ['grantRefs'],
+  }
+  const conflicts = (disallowedFields[mode] ?? []).filter(field => rawChange[field] !== undefined)
+  if (conflicts.length > 0) {
+    throw new Error(`extraTools mode '${mode}' does not accept ${conflicts.join(', ')}`)
+  }
   if (change.mode === 'clear') {
-    if (rawChange.grantRefs !== undefined || rawChange.previewRef !== undefined || rawChange.serviceId !== undefined) {
-      throw new Error("extraTools mode 'clear' does not accept grantRefs, previewRef, or serviceId")
-    }
     return Object.freeze({
       extraToolGrantIds: Object.freeze([]),
       serviceSubscriptions: Object.freeze([]),
@@ -1184,7 +1200,7 @@ export function resolveManagerExtraToolsWrite(input: ResolveManagerExtraToolsWri
 
   const assignableIds = new Set(
     snapshot.grants
-      .filter(grant => grant.source === 'pool-member' && !grant.serviceRetired && grant.grantId !== undefined)
+      .filter(grant => grant.source === 'pool-member' && !grant.serviceRetired && !grant.isBaseline && grant.grantId !== undefined)
       .map(grant => grant.grantId!),
   )
   const currentSet = new Set(currentPersonalGrantIds)

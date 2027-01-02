@@ -431,7 +431,7 @@ describe('manager extra-tools projections render bounded counts, unverified purp
         },
       },
     }))
-    expect(text).toContain('Extra tools: 2 direct · 1 shared · 0 subscribed · 0 pending re-approval · 1 unavailable')
+    expect(text).toContain('Extra tools: 2 direct · 1 shared · 0 subscribed service(s) · 0 pending re-approval · 1 unavailable')
     expect(text).toContain('Matched selection ref: etp:1 (2 assignable)')
     expect(text).toContain('github_list_issues · direct · available · grantRef grant:1 · assigned — untrusted description "Read GitHub issues."')
     expect(text).toContain('github_offline · assignable · offline · grantRef grant:2 · not assigned — purpose unverified (do not assume read-only from name alone)')

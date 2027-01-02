@@ -45,18 +45,20 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
 
   const locked = extraToolGrantsLocked(state)
   const memberById = new Map(state.members.map(member => [member.memberId, member]))
+  const normalizeHandle = (handle: string) => handle.replace(/^@/, '').normalize('NFKC').trim().toLowerCase()
   const handleCounts = new Map<string, number>()
-  for (const { handle } of state.members) handleCounts.set(handle, (handleCounts.get(handle) ?? 0) + 1)
+  for (const { handle } of state.members) {
+    const key = normalizeHandle(handle)
+    handleCounts.set(key, (handleCounts.get(key) ?? 0) + 1)
+  }
   const formatSubscriberList = (ids: readonly string[]): string => ids.map(id => {
     const member = memberById.get(id as never)
     if (member === undefined) return id
     const clean = `@${member.handle.replace(/^@/, '')}`
-    const suffix = handleCounts.get(member.handle)! > 1
-      ? ` (${member.workspaceId})`
-      : member.workspaceIds.length > 1
-        ? ` (${t('extraToolsConvertCrossWorkspace', { count: member.workspaceIds.length })})`
-        : ''
-    return `${clean}${suffix}`
+    const tags: string[] = []
+    if ((handleCounts.get(normalizeHandle(member.handle)) ?? 0) > 1) tags.push(member.workspaceId)
+    if (member.workspaceIds.length > 1) tags.push(t('extraToolsConvertCrossWorkspace', { count: member.workspaceIds.length }))
+    return tags.length > 0 ? `${clean} (${tags.join(' · ')})` : clean
   }).join(', ')
   const notice = state.notice
   const conflict = notice?.kind === 'conflict' ? notice : undefined
@@ -155,7 +157,7 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
       <ul className={css.grantList} aria-label={t('extraToolsApprovedTitle')}>
         {visibleGrants.map(grant => {
           const isShared = grant.source === 'legacy-shared' || grant.source === 'pool-shared'
-          const canConvert = isShared && !grant.isBaseline && state.profileScopeAvailable
+          const canConvert = isShared && !grant.isBaseline && !grant.serviceRetired && state.profileScopeAvailable
           const availability = grantAvailabilityLabel(grant, t)
           const candidateAttribution = grant.source !== 'legacy-shared' && (grant.serviceId === undefined || grant.serviceRetired)
             ? probedCandidateByPublic.get(grant.name)
@@ -184,7 +186,7 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
                   {t('extraToolsMcpConfirmAttribution')}
                 </Button>
               )}
-              {grant.source === 'pool-member' && (
+              {grant.source === 'pool-member' && !grant.serviceRetired && (
                 <Button size="sm" variant="outline" disabled={locked} onClick={() => { face.shareAll(grant.name) }}>
                   {t('extraToolsShareAll')}
                 </Button>
@@ -225,7 +227,7 @@ export function ExtraToolGrantsSettings(props: { t: TeamSettingsProps['t']; face
                   onChange={() => { face.toggleRetainMember(member.memberId) }}
                 />
                 <span>@{member.handle.replace(/^@/, '')}</span>
-                {handleCounts.get(member.handle)! > 1 && <span className={css.grantBadge}>{member.workspaceId}</span>}
+                {(handleCounts.get(normalizeHandle(member.handle)) ?? 0) > 1 && <span className={css.grantBadge}>{member.workspaceId}</span>}
                 {member.workspaceIds.length > 1 && (
                   <span className={css.grantBadge}>{t('extraToolsConvertCrossWorkspace', { count: member.workspaceIds.length })}</span>
                 )}

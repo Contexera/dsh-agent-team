@@ -65,12 +65,29 @@ export interface MemberBudgetDiagnostic {
   readonly summaryPreflight?: MemberSummaryPreflight
 }
 
-/** Map resolved model metadata to its tool-update projection mode; missing metadata stays `'unknown'`. */
+/** Tagged error thrown when Member preflight/post-compaction budget blocks a turn after publishing `failures.compaction`. */
+const MEMBER_BUDGET_BLOCKED_MARK = Symbol.for('agent-team.member-budget-blocked')
+
+class MemberBudgetBlockedError extends Error {
+  readonly [MEMBER_BUDGET_BLOCKED_MARK] = true
+  constructor(message: string) {
+    super(message)
+    this.name = 'MemberBudgetBlockedError'
+  }
+}
+
+/** Whether `error` was thrown by Member compaction budget preflight/post-compaction block. */
+export function isMemberBudgetBlockedError(error: unknown): boolean {
+  return error instanceof Error && Reflect.get(error, MEMBER_BUDGET_BLOCKED_MARK) === true
+}
+
+/** Map resolved model metadata to its tool-update projection mode; missing or unrecognized metadata stays `'unknown'`. */
 export function toolProjectionModeFor(info: LlmResolvedModelInfo | undefined): MemberToolProjectionMode {
   if (info === undefined) return 'unknown'
+  if (info.toolUpdate === undefined) return 'replace'
   if (info.toolUpdate === 'in-history') return 'in-history'
   if (info.toolUpdate === 'addition-only') return 'addition-only'
-  return 'replace'
+  return 'unknown'
 }
 
 export const MEMBER_COMPACT_TOKENS = 256_000
@@ -235,9 +252,13 @@ export function inspectMemberInput(
   if (anchored !== undefined && anchored.baseline?.kind === 'usage') {
     const anchorToolsTokens = estimateToolsTokens(anchor)
     const toolDelta = projectedWireToolsTokens - anchorToolsTokens
-    // Only confirmed `replace` (ordinary) and `addition-only` routes reclaim removed definitions on the wire.
+    // Only confirmed `replace` (ordinary), `addition-only`, or an `in-history`
+    // route whose surface generation just reset the series (`startsSeries`)
+    // provably reclaims removed tool definitions on the wire.
     const canCreditShrinkage = declaredTools !== undefined
-      && (toolProjection === 'replace' || toolProjection === 'addition-only')
+      && (toolProjection === 'replace'
+        || toolProjection === 'addition-only'
+        || (toolProjection === 'in-history' && startsSeries))
     const reclaimedToolShrinkage = canCreditShrinkage && toolDelta < 0
     const effectiveDelta = canCreditShrinkage ? toolDelta : Math.max(0, toolDelta)
     const anchoredTokens = Math.max(0, anchored.totalTokens + effectiveDelta) + pendingTokens + systemUpdateTokens
@@ -487,7 +508,7 @@ async function compactMemberInput({
         mcpSnapshot: mcpActiveSnapshot?.(),
       })
       onBudgetBlocked?.(diagnostic)
-      throw new Error(`agent-team: ${diagnostic.detail}`)
+      throw new MemberBudgetBlockedError(`agent-team: ${diagnostic.detail}`)
     }
   }
 
@@ -512,7 +533,7 @@ async function compactMemberInput({
       mcpSnapshot: mcpActiveSnapshot?.(),
     })
     onBudgetBlocked?.(diagnostic)
-    throw new Error(`agent-team: ${diagnostic.detail}`)
+    throw new MemberBudgetBlockedError(`agent-team: ${diagnostic.detail}`)
   }
   return current
 }

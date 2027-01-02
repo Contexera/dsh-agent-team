@@ -473,10 +473,12 @@ describe('05 — Existing session recovery after tool narrowing', () => {
     // Unadmitted user message stays queued in inbox; history is untouched.
     expect(agent.inbox.nextTurn).toHaveLength(1)
 
-    // Verify Host status exposes the structured diagnostic.
+    // Verify Host status exposes the structured compaction diagnostic (not shadowed by unstructured runtime error).
     const hostStatus = ctx.agentTeam.members(workspaceId).find(entry => entry.member.memberId === memberId)!
     expect(hostStatus.presence).toBe('error')
     expect(hostStatus.diagnostic?.class).toBe('runtime')
+    expect(hostStatus.diagnostic?.source).toContain('old header blocks summary')
+    expect(hostStatus.diagnostic?.occurredAt).toBeTruthy()
     expect(hostStatus.diagnostic?.detail).toContain('Confirmed:')
     expect(hostStatus.diagnostic?.detail).toContain('Estimates (tokens):')
     expect(hostStatus.diagnostic?.detail).toContain('recycleMember')

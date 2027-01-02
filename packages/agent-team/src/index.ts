@@ -52,7 +52,12 @@ import { createCheckpointContinuationMessage } from './context-codec.ts'
 import { TeamContextManagement, type TeamTransitionPlan } from './team-context-management.ts'
 import { decideWakeRecycle, type WakeRecycleConfig, type WakeRecyclePlan } from './wake-recycle.ts'
 import { createAcceptanceReminder, planAcceptanceContext, type AcceptancePerspective } from './acceptance-context.ts'
-import { installMemberCompaction, type MemberBudgetDiagnostic, type MemberCompactionConfig } from './member-compaction.ts'
+import {
+  installMemberCompaction,
+  isMemberBudgetBlockedError,
+  type MemberBudgetDiagnostic,
+  type MemberCompactionConfig,
+} from './member-compaction.ts'
 import { AGENT_TEAM_PLUGIN_ID, isAgentTeamContextSource, isAgentTeamSource } from './context-source.ts'
 import { surfaceVisibilityProbe, teamMessageSurface, visibleTeamSurface, isFactOnSurface, isMainEntryOnSurface } from './surface-visibility.ts'
 export { teamMessageSurface, visibleTeamSurface, missingMessageRange } from './surface-visibility.ts'
@@ -85,6 +90,7 @@ import {
 } from './mcp-discovery.ts'
 import {
   MemberMcpLoaderController,
+  isMcpLoaderNameOrDefinition,
   isNativeMcpLoaderForServer,
   type AssignedMcpTool,
   type MemberMcpActiveSnapshot,
@@ -1108,10 +1114,25 @@ export default class AgentTeam extends TypertRemoteService {
     agentCtx: Context,
     resolved: { readonly legacyNames: readonly string[]; readonly scopedNames: readonly string[]; readonly refresh: boolean },
   ): readonly string[] {
-    const pool = resolved.refresh ? this.turnMcpPools.get(agentCtx) : this.extraToolGrantPool()
-    if (pool === undefined) throw new Error('MCP grant snapshot missing for this Team Member turn')
-    if (!resolved.refresh) this.turnMcpPools.set(agentCtx, pool)
     const allGrantedNames = new Set<string>([...resolved.legacyNames, ...resolved.scopedNames])
+    let pool: ExtraToolGrantPoolConfig | undefined
+    if (resolved.refresh) {
+      pool = this.turnMcpPools.get(agentCtx)
+      if (pool === undefined) throw new Error('MCP grant snapshot missing for this Team Member turn')
+    } else if (allGrantedNames.size === 0) {
+      // A no-grants baseline fallback must still succeed even if the stored pool is corrupt.
+      try {
+        pool = this.extraToolGrantPool()
+      } catch {
+        this.memberMcpLoader.clearMemberActive(memberId)
+        this.turnMcpPools.set(agentCtx, DEFAULT_EXTRA_TOOL_GRANT_POOL)
+        return Object.freeze([])
+      }
+      this.turnMcpPools.set(agentCtx, pool)
+    } else {
+      pool = this.extraToolGrantPool()
+      this.turnMcpPools.set(agentCtx, pool)
+    }
     const assigned: AssignedMcpTool[] = []
     for (const entry of pool.grants) {
       if (!allGrantedNames.has(entry.name)) continue
@@ -1129,6 +1150,7 @@ export default class AgentTeam extends TypertRemoteService {
       assigned,
       knownServers: this.mcpDiscovery.knownServerNames(pool),
       allGrantedNames,
+      refresh: resolved.refresh,
     })
   }
 
@@ -1144,6 +1166,7 @@ export default class AgentTeam extends TypertRemoteService {
     const legacyShared = this.extraToolGrants()
     const pool = this.extraToolGrantPool()
     const profileName = this.currentProfileName()
+    const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
     // An explicit service binding must never fall back to name-only access
     // when the service retires or its recorded identity fails verification.
     const activeGrants = pool.grants.filter(entry => this.activeExtraToolGrant(pool, entry))
@@ -1156,7 +1179,11 @@ export default class AgentTeam extends TypertRemoteService {
     const personalNames = [...personalIds, ...subscribedGrantIds]
       .map(grantId => activeMemberGrantsById.get(grantId))
       .filter((name): name is string => name !== undefined)
-    const scoped = Object.freeze([...new Set([...poolShared, ...personalNames])].sort())
+    const scoped = Object.freeze(
+      [...new Set([...poolShared, ...personalNames])]
+        .filter(name => isScopedExtraToolGrantCandidate(name, baseline))
+        .sort(),
+    )
     return Object.freeze({ legacyShared, scoped })
   }
 
@@ -1170,20 +1197,30 @@ export default class AgentTeam extends TypertRemoteService {
     return result
   }
 
-  /** Recheck the exact preview inside the serialized ledger commit, including Web edits. */
+  /** Recheck the exact preview and active grant IDs inside the serialized ledger commit, including Web edits. */
   private authorizeExtraToolWrite(
-    authorize: (() => void) | undefined, replay: boolean, fence: string | undefined, changesSubscriptions: boolean,
+    authorize: (() => void) | undefined,
+    replay: boolean,
+    fence: string | undefined,
+    changesSubscriptions: boolean,
+    grantIds?: readonly string[],
   ): (() => void) | undefined {
     if (replay) return authorize
-    if (fence === undefined) {
-      if (changesSubscriptions) throw new Error('Refresh the extra tools preview before changing service subscriptions')
-      return authorize
+    if (fence === undefined && changesSubscriptions) {
+      throw new Error('Refresh the extra tools preview before changing service subscriptions')
     }
+    const recheckGrants = grantIds !== undefined && grantIds.length > 0
+    if (fence === undefined && !recheckGrants) return authorize
     return () => {
       authorize?.()
-      const current = this.extraToolGrantsForClient({}).settingsFence
-      if (current === undefined) throw new Error('extraTools write requires readable Host settings state; settings fence is unavailable')
-      if (current !== fence) throw new RemoteError('gateway/bad-request', 'extraTools preview is stale because grants or Member assignments changed. Reopen the editor or refresh team_overview and confirm again.', {})
+      if (fence !== undefined) {
+        const current = this.extraToolGrantsForClient({}).settingsFence
+        if (current === undefined) throw new Error('extraTools write requires readable Host settings state; settings fence is unavailable')
+        if (current !== fence) throw new RemoteError('gateway/bad-request', 'extraTools preview is stale because grants or Member assignments changed. Reopen the editor or refresh team_overview and confirm again.', {})
+      }
+      if (recheckGrants) {
+        this.resolveGrantWrite(grantIds, false)
+      }
     }
   }
 
@@ -1584,6 +1621,11 @@ export default class AgentTeam extends TypertRemoteService {
     const member = this.memberForAgent(agent)
     if (member === undefined) return
     const message = failureMessage(error)
+    // Budget-blocked turns already published structured `failures.compaction`
+    // (with source and occurredAt); do not shadow it with an unstructured runtime slot.
+    if (isMemberBudgetBlockedError(error) && this.memberFailures.get(member.memberId)?.compaction !== undefined) {
+      return
+    }
     this.setMemberFailure(member.memberId, 'runtime', message)
     // Every occurrence is classified here, including verdicts the coordinator reports no state change for;
     // those are logged at diagnostic level to explain why no automatic recovery was scheduled.
@@ -1754,6 +1796,7 @@ export default class AgentTeam extends TypertRemoteService {
     // one of the two maps (new ones reject at enqueue), so this snapshot
     // drains them all.
     await Promise.all([...this.memberLifecycleTails.values(), ...this.additionLifecycleTails.values()])
+    await this.extraToolWriteTail
     // Member startup effects self-cancel and fence late handles. Only the
     // manager chain needs a drain window to release its current handle.
     if (managerDisposal !== undefined) await this.settleManagerWithinShutdownGrace(managerDisposal)
@@ -2326,7 +2369,7 @@ export default class AgentTeam extends TypertRemoteService {
         })])
       }
       const commitAuthorize = this.authorizeExtraToolWrite(options.authorize, isReplay,
-        selection?.expectedSettingsFence, requestedSubs !== undefined)
+        selection?.expectedSettingsFence, requestedSubs !== undefined, grants?.grantIds)
       const memberId = `member:${randomUUID()}` as AgentTeamMemberId
       const member: AgentTeamAgentMember = Object.freeze({
         memberId,
@@ -2861,7 +2904,7 @@ export default class AgentTeam extends TypertRemoteService {
       }
       const extraToolGrantScope = grants?.scope ?? serviceSubs?.scope
       const commitAuthorize = this.authorizeExtraToolWrite(options.authorize, isReplay,
-        expectedSettingsFence ?? extraToolSettingsFence, serviceSubs !== undefined)
+        expectedSettingsFence ?? extraToolSettingsFence, serviceSubs !== undefined, grants?.grantIds)
       const result = await this.serializeExtraToolWrite(() => ledger.updateMember({
         ...requestRest,
         ...(extraToolGrantScope === undefined ? {} : {
@@ -3289,6 +3332,7 @@ export default class AgentTeam extends TypertRemoteService {
     const loaders = new Set([...this.mcpDiscovery.knownServerNames(this.extraToolGrantPool())]
       .map(server => publicToolName(server, MCP_LOADER_RAW_NAME)))
     const names = [...new Set([...registrations.getAll(), ...scoped]
+      .filter(tool => !isMcpLoaderNameOrDefinition(tool.name, tool))
       .map(tool => tool.name)
       .filter(name => !loaders.has(name) && !baseline.has(name) && isExtraToolGrantCandidate(name)
         && extraToolGrantsFrom([name]) !== undefined))]
@@ -3578,8 +3622,14 @@ export default class AgentTeam extends TypertRemoteService {
         serviceId = resolvedService.serviceId
         rawName = verified.rawName
         nextServices = resolvedService.services
-      } else if (!this.toolCatalogForClient({}).names.includes(name)) {
-        throw new RemoteError('settings/rejected', `tool '${name}' is not registered`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+      } else {
+        const liveDef = teamRegistrations(this.ctx).get(name)
+        if (isMcpLoaderNameOrDefinition(name, liveDef)) {
+          throw new RemoteError('settings/rejected', `MCP loader '${name}' cannot be approved independently; approve verified tools from its server instead`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+        }
+        if (!this.toolCatalogForClient({}).names.includes(name)) {
+          throw new RemoteError('settings/rejected', `tool '${name}' is not registered`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+        }
       }
       const firstApproval = scope === 'member' && serviceId !== undefined && isFirstApprovalInPool(pool, name)
       const nextEntry: ExtraToolGrantEntry = {

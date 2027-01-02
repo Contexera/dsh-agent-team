@@ -220,6 +220,7 @@ export class TeamNavigation {
         if (target === undefined) return
         const {
           memberSessionId: _memberSessionId, managerSessionId: _managerSessionId,
+          managerDraftPrompt: _managerDraftPrompt,
           returnToSessionId: _returnToSessionId, ...face
         } = target
         this.keepsForward = true

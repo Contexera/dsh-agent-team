@@ -493,7 +493,7 @@ export const teamOverviewOutput = { schema: MANAGER_OVERVIEW_SCHEMA,
         `Standing: ${value.member.description === '' ? '(none recorded)' : value.member.description}`,
         ...(configured.length === 0 ? [] : [`Capabilities: ${configured.join(' · ')}`]),
         ...(value.member.extraToolsSummary === undefined ? [] : [
-          `Extra tools: ${value.member.extraToolsSummary.directCount} direct · ${value.member.extraToolsSummary.sharedCount} shared · ${value.member.extraToolsSummary.subscriptionCount} subscribed · ${value.member.extraToolsSummary.pendingReapprovalCount} pending re-approval · ${value.member.extraToolsSummary.unavailableCount} unavailable${value.member.extraToolsSummary.profileScopeAvailable ? '' : ' (profile scope unconfirmed)'}`,
+          `Extra tools: ${value.member.extraToolsSummary.directCount} direct · ${value.member.extraToolsSummary.sharedCount} shared · ${value.member.extraToolsSummary.subscriptionCount} subscribed service(s) · ${value.member.extraToolsSummary.pendingReapprovalCount} pending re-approval · ${value.member.extraToolsSummary.unavailableCount} unavailable${value.member.extraToolsSummary.profileScopeAvailable ? '' : ' (profile scope unconfirmed)'}`,
         ]),
         `Private directory: ${value.member.privateMemoryPath} — its path only; contents, credentials and Session bodies are not read.`,
         value.member.owns.length === 0 ? 'Owns no Project.' : `Owns ${value.member.owns.map(owned => `${owned.projectRef}${managerResponsibilityText(owned.responsibility)}`).join(', ')}.`,

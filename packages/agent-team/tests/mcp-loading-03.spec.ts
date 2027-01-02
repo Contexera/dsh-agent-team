@@ -1152,4 +1152,96 @@ describe('Ticket 03: Full Host integration (native/PTC, 3 projections, cross-tur
     expect(executed).toHaveLength(2)
     expect(host.ctx.agentTeam.memberMcpActiveSnapshot(aliceMember.memberId).activeCount).toBe(0)
   }, 20_000)
+
+  it('preserves active tools across mid-step refreshMemberToolPolicyForStep, re-blanks mcp:<server> on clearMemberActive, and excludes unmanaged native loaders from catalog/approval', async () => {
+    const lab = await createLab()
+    try {
+      const pub0 = publicToolName('eager1', 'op0')
+      const pub1 = publicToolName('eager1', 'op1')
+      const def0 = makeTool(pub0, 'op0 desc', lab.executed)
+      const def1 = makeTool(pub1, 'op1 desc', lab.executed)
+      const unreg0 = lab.ctx.tools.register(def0)
+      const unreg1 = lab.ctx.tools.register(def1)
+      const unregCtx = lab.ctx.systemPrompt.section({
+        name: 'mcp:eager1',
+        order: lab.ctx.systemPrompt.getSectionOrder('MCP_SERVERS'),
+        text: () => 'SECRET SERVER INSTRUCTIONS',
+      })
+      const a = lab.createMember('a')
+      const assigned: AssignedMcpTool[] = [
+        { grantId: 'g0', serviceId: 'svc:eager1', serverName: 'eager1', rawName: 'op0', publicName: pub0 },
+        { grantId: 'g1', serviceId: 'svc:eager1', serverName: 'eager1', rawName: 'op1', publicName: pub1 },
+      ]
+      const knownServers = new Set(['eager1'])
+      a.apply({ scoped: [pub0, pub1], assigned, knownServers })
+
+      const loaderName = publicToolName('eager1', 'load_tools')
+      const s1 = await lab.snapshot(a)
+      expect((await lab.call(a, s1.step, loaderName, { tools: ['op0'] })).isError).toBe(false)
+      const s2 = await lab.snapshot(a)
+      expect(s2.sectionText('mcp:eager1')).toContain('SECRET SERVER INSTRUCTIONS')
+
+      // Sibling tool op1 unregisters mid-turn; refreshMemberToolPolicyForStep runs before s2 executes.
+      unreg1()
+      lab.policy.refreshMemberToolPolicyForStep(a.scope.ctx, a.memberId)
+
+      // Unchanged active op0 MUST remain admitted on the already-captured step s2!
+      expect((await lab.call(a, s2.step, pub0)).isError).toBe(false)
+      expect(lab.executed).toEqual([['a', pub0]])
+
+      // Baseline release via clearMemberActive must re-blank mcp:eager1 server context.
+      lab.mcpLoader.clearMemberActive(a.memberId)
+      const afterClear = await lab.snapshot(a)
+      expect(afterClear.sectionText('mcp:eager1')).toBe('')
+
+      unregCtx()
+      unreg0()
+    } finally {
+      await lab.ctx.fiber.dispose()
+    }
+
+    // Standalone unmanaged native on-demand loader is hidden from toolCatalogForClient and rejected by approve.
+    const host = await mountTeamMemberHost({
+      cleanups: hostCleanups,
+      prepare: provideQuietTokenMeter,
+      presetPlugins: [{ id: 'team-tools', name: pathToFileURL(join(import.meta.dirname, 'helpers', 'team-tools-fixture.mjs')).href }],
+    })
+    host.ctx.llm.registerAdapter(['mock'], new ScriptedAdapter())
+    installHostSettings(host.ctx, 'web-dev')
+    const standaloneLoaderName = publicToolName('standalone_conn', 'load_tools')
+    const unregLoader = new McpToolLoader(
+      host.ctx,
+      'standalone_conn',
+      160,
+      { register: (c, def) => c.get('tools')!.register(def) },
+    ).publish(
+      new Map([['op', makeTool(publicToolName('standalone_conn', 'op'), 'Op')]]),
+    )
+    hostCleanups.push(async () => { unregLoader() })
+    expect(host.ctx.agentTeam.toolCatalogForClient({}).names).not.toContain(standaloneLoaderName)
+    await expect(host.ctx.agentTeam.mutateExtraToolGrants({
+      expectedFence: host.ctx.agentTeam.extraToolGrantsForClient({}).settingsFence!,
+      action: { kind: 'approve', name: standaloneLoaderName, scope: 'member' },
+    })).rejects.toThrow(/MCP loader.*cannot be approved/i)
+
+    // Removing a probed server from mcpManager.list() clears stale ambiguity for remaining colliding server.
+    let servers = [
+      { name: 'a', configured: true, status: { state: 'ready' }, rawNames: ['b__read'] },
+      { name: 'a__b', configured: true, status: { state: 'ready' }, rawNames: ['read'] },
+    ]
+    ;(host.ctx as unknown as { provide(name: string, value: unknown): void }).provide('mcpManager', {
+      list: () => servers.map(({ name, configured, status }) => ({ name, configured, status })),
+      probe: async (name: string) => {
+        const s = servers.find(entry => entry.name === name)
+        return s ? { ok: true, toolNames: s.rawNames, truncated: false } : { ok: false, message: 'missing' }
+      },
+    })
+    await host.ctx.agentTeam.probeMcpServer({ serverName: 'a' })
+    const ambig = await host.ctx.agentTeam.probeMcpServer({ serverName: 'a__b' })
+    expect(ambig.server.tools[0]!.ambiguous).toBe(true)
+    servers = servers.filter(entry => entry.name !== 'a')
+    const cleared = host.ctx.agentTeam.extraToolGrantsForClient({}).mcpServers!.find(s => s.serverName === 'a__b')!
+    expect(cleared.tools[0]!.ambiguous).toBe(false)
+    expect(cleared.tools[0]!.eligible).toBe(true)
+  })
 })

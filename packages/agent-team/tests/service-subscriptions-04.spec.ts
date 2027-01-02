@@ -601,4 +601,78 @@ describe('Ticket 04 — Verified MCP service subscriptions, re-approvals, exclus
     expect(rebuiltRes.serviceId).not.toBe(serviceId1)
     expect(effectiveOf()).not.toContain(pubRebuilt)
   }, 30_000)
+
+  it('rejects mode-incompatible extraTools fields such as excludeToolNames on subscribe/replace/clear', async () => {
+    const { ctx, workspaceId } = await realHarness(new ScriptedAdapter())
+    installFakeSettings(ctx)
+    provideModelCatalog(ctx)
+    const pubDelete = publicToolName('gh', 'delete_repo')
+    addCleanup(ctx.tools.register(makeDummyTool(pubDelete, 'Delete repository')))
+    installFakeMcpManager(ctx, { gh: ['delete_repo'] })
+    await ctx.agentTeam.probeMcpServer({ serverName: 'gh' })
+    const approved = await ctx.agentTeam.mutateExtraToolGrants({
+      expectedFence: ctx.agentTeam.extraToolGrantsForClient({}).settingsFence!,
+      action: { kind: 'approve', name: pubDelete, scope: 'member', mcp: { serverName: 'gh', rawName: 'delete_repo' } },
+    })
+    const serviceId = approved.serviceId!
+    const member = await ctx.agentTeam.addMember({
+      requestId: reqId('conflict-member'), workspaceId, handle: 'alice', description: 'Dev',
+      presetId: 'team-member', projectRefs: [], model: { provider: 'mock', model: 'mock' },
+    })
+    const opened = await ctx.agentTeam.openManagerSession({ workspaceId })
+    if (opened.status !== 'ready') throw new Error('expected ready manager session')
+    const managerAgent = ctx.agents.get(opened.sessionId)!
+    const overview = ctx.agentTeam.managerOverviewForAgent(managerAgent, { extraTools: { filter: 'assignable' } })
+    const previewVersion = overview.extraTools!.previewVersion!
+
+    // previewSubscription rejects excludeToolNames for non-stop-keep-current actions
+    expect(() => ctx.agentTeam.managerOverviewForAgent(managerAgent, {
+      extraTools: {
+        previewSubscription: {
+          serviceId,
+          action: 'subscribe',
+          excludeToolNames: [publicToolName('gh', 'delete_repo')],
+        },
+      },
+    })).toThrow(/excludeToolNames/i)
+
+    // subscribe / replace / clear reject mode-incompatible fields instead of silently granting excluded tools
+    await expect(ctx.agentTeam.managerUpdateMemberForAgent(managerAgent, {
+      requestId: reqId('bad-sub-exclude'),
+      memberRef: member.status.member.memberId,
+      extraTools: {
+        mode: 'subscribe',
+        serviceId,
+        excludeToolNames: [publicToolName('gh', 'delete_repo')],
+        previewVersion,
+      } as never,
+    })).rejects.toThrow(/does not accept.*excludeToolNames/i)
+
+    await expect(ctx.agentTeam.managerUpdateMemberForAgent(managerAgent, {
+      requestId: reqId('bad-replace-exclude'),
+      memberRef: member.status.member.memberId,
+      extraTools: {
+        mode: 'replace',
+        grantRefs: [approved.mintedGrantId!],
+        excludeToolNames: [publicToolName('gh', 'delete_repo')],
+        previewVersion,
+      } as never,
+    })).rejects.toThrow(/does not accept.*excludeToolNames/i)
+
+    await expect(ctx.agentTeam.managerUpdateMemberForAgent(managerAgent, {
+      requestId: reqId('bad-clear-exclude'),
+      memberRef: member.status.member.memberId,
+      extraTools: {
+        mode: 'clear',
+        excludeToolNames: [publicToolName('gh', 'delete_repo')],
+        previewVersion,
+      } as never,
+    })).rejects.toThrow(/does not accept.*excludeToolNames/i)
+
+    // Member still has 0 extra tools after rejected conflicting calls
+    const after = ctx.agentTeam.resolveMemberExtraToolGrants(
+      ctx.agentTeam.members(workspaceId).find(row => row.member.memberId === member.status.member.memberId)!.member,
+    )
+    expect(after.scoped).toEqual([])
+  })
 })

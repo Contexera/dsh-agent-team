@@ -93,6 +93,8 @@ export interface MemberMcpTurnInput {
   readonly knownServers: ReadonlySet<string>
   /** All extra tool names currently authorized for this Member (used to check independent resource tools). */
   readonly allGrantedNames: ReadonlySet<string>
+  /** True during mid-turn step refreshes after the current step already captured declarations. */
+  readonly refresh?: boolean
 }
 
 /** Read-only snapshot of one Member's currently active (declared) MCP sub-tools for budget inspection. */
@@ -155,7 +157,8 @@ function summarizeDescription(description: string, maxChars: number): string {
   const [first = ''] = description.trim().split('\n', 1)
   const line = first.replaceAll(/\s+/g, ' ').trim()
   if (line.length <= maxChars) return line
-  return `${line.slice(0, Math.max(0, maxChars - 3))}...`
+  const cut = line.slice(0, Math.max(0, maxChars - 3)).replace(/[\uD800-\uDBFF]$/, '')
+  return `${cut}...`
 }
 
 function sameDefinitionMap(
@@ -240,13 +243,14 @@ export class MemberMcpLoaderController {
       ...state.serverContextBlankers.keys(),
     ])
 
-    state.nativeLoaders.clear()
-    state.loaderNameToServer.clear()
+    const nextNativeLoaders = new Map<string, ToolDefinition>()
+    const nextLoaderNameToServer = new Map<string, string>()
     const derivedLoaders: string[] = []
+    const refresh = input.refresh === true
 
     for (const serverName of allServers) {
       const loaderName = publicToolName(serverName, MCP_LOADER_RAW_NAME)
-      state.loaderNameToServer.set(loaderName, serverName)
+      nextLoaderNameToServer.set(loaderName, serverName)
 
       const assigned = state.assignedByServer.get(serverName)
       const hasAssigned = assigned !== undefined && assigned.size > 0
@@ -272,7 +276,7 @@ export class MemberMcpLoaderController {
         }
         // Case A: Native DSH on-demand server. Reuse hostLoaderDef; never mount a duplicate eager loader.
         this.unmountEagerLoader(state, serverName)
-        state.nativeLoaders.set(serverName, hostLoaderDef)
+        nextNativeLoaders.set(serverName, hostLoaderDef)
         derivedLoaders.push(loaderName)
         this.ensureCatalogSection(state, serverName)
       } else {
@@ -286,12 +290,17 @@ export class MemberMcpLoaderController {
           this.unmountEagerLoader(state, serverName)
           this.ensureCatalogSection(state, serverName)
         } else {
-          if (this.ensureEagerLoader(state, serverName, loaderName, offered)) derivedLoaders.push(loaderName)
+          if (this.ensureEagerLoader(state, serverName, loaderName, offered, refresh)) derivedLoaders.push(loaderName)
           // Re-register bounded catalog AFTER loader.publish() so it is the latest registration in agentCtx.
           this.replaceCatalogSection(state, serverName)
         }
       }
     }
+
+    state.nativeLoaders.clear()
+    for (const [serverName, def] of nextNativeLoaders) state.nativeLoaders.set(serverName, def)
+    state.loaderNameToServer.clear()
+    for (const [loaderName, serverName] of nextLoaderNameToServer) state.loaderNameToServer.set(loaderName, serverName)
 
     // Mount the bounded read-only catalog query tool ONLY when at least one server catalog is truncated.
     if (this.hasTruncatedCatalog(state)) {
@@ -393,6 +402,8 @@ export class MemberMcpLoaderController {
   clearMemberActive(memberId: AgentTeamMemberId): void {
     const state = this.members.get(memberId)
     if (state === undefined) return
+    state.hasMcpResourceTool = false
+    const servers = new Set<string>([...state.assignedByServer.keys(), ...state.catalogSections.keys()])
     state.active.clear()
     for (const serverName of [...state.eagerLoaders.keys()]) {
       this.unmountEagerLoader(state, serverName)
@@ -401,6 +412,9 @@ export class MemberMcpLoaderController {
     state.nativeLoaders.clear()
     state.assignedByServer.clear()
     state.assignedByPublic.clear()
+    for (const serverName of servers) {
+      this.syncServerContextBlanker(state, serverName, false)
+    }
   }
 
   /** Dispose every per-Member MCP loader, section, and guard when an Agent is retired or disposed. */
@@ -566,9 +580,10 @@ export class MemberMcpLoaderController {
     let batchTokens = 0
     for (const rawName of unique) {
       const item = assigned.get(rawName)!
+      const scopedDef = eager === undefined ? registrations.get(item.publicName, state.scope) : undefined
       const def = eager !== undefined
         ? eager.offered.get(rawName)
-        : registrations.get(item.publicName, state.scope)
+        : (scopedDef !== undefined && scopedDef !== registrations.get(item.publicName) ? scopedDef : undefined)
       if (eager !== undefined) {
         if (def === undefined || registrations.get(item.publicName) !== def) {
           return `Tool "${rawName}" from MCP server "${serverName}" is no longer available`
@@ -704,9 +719,10 @@ export class MemberMcpLoaderController {
     serverName: string,
     loaderName: string,
     offered: ReadonlyMap<string, ToolDefinition>,
+    refresh = false,
   ): boolean {
     const existing = state.eagerLoaders.get(serverName)
-    if (existing !== undefined && sameDefinitionMap(existing.offered, offered)) {
+    if (existing !== undefined && (sameDefinitionMap(existing.offered, offered) || refresh)) {
       return true
     }
     this.unmountEagerLoader(state, serverName)
@@ -868,9 +884,10 @@ export class MemberMcpLoaderController {
       let fitsDetailed = true
       for (const rawName of availableRawNames) {
         const item = assigned.get(rawName)!
+        const scopedDef = eager === undefined ? registrations.get(item.publicName, state.scope) : undefined
         const def = eager !== undefined
           ? eager.offered.get(rawName)
-          : registrations.get(item.publicName, state.scope) ?? registrations.get(item.publicName)
+          : (scopedDef !== undefined && scopedDef !== registrations.get(item.publicName) ? scopedDef : undefined)
         const summary = def === undefined ? '' : summarizeDescription(def.description, this.budget.catalogSummaryMaxChars)
         const line = summary === '' ? `- ${rawName}` : `- ${rawName}: ${summary}`
         if (length + line.length + 1 > this.budget.catalogMaxChars) {

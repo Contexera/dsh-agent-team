@@ -94,7 +94,8 @@ function firstLineSummary(description: string | undefined, maxLength = 120): str
   const [first = ''] = description.trim().split('\n', 1)
   const line = first.replaceAll(/\s+/g, ' ').trim()
   if (line.length <= maxLength) return line
-  return `${line.slice(0, maxLength - 3)}...`
+  const cut = line.slice(0, maxLength - 3).replace(/[\uD800-\uDBFF]$/, '')
+  return `${cut}...`
 }
 
 /** Read DSH's optional `mcpManager` service without requiring `@deepseek-ai/dsh-mcp-manager`. */
@@ -188,6 +189,16 @@ export class McpDiscoveryController {
     this.pendingProbes.delete(serverName)
   }
 
+  /** Drop cached probe snapshots for servers no longer listed by `mcpManager`. */
+  private pruneRemovedProbes(): void {
+    const manager = optionalMcpManager(this.ctx)
+    if (manager === undefined) return
+    const current = new Set(manager.list().map(server => server.name))
+    for (const serverName of [...this.probes.keys()]) {
+      if (!current.has(serverName)) this.probes.delete(serverName)
+    }
+  }
+
   /** Whether DSH's optional `mcpManager` service is available on this Host. */
   isAvailable(): boolean {
     return optionalMcpManager(this.ctx) !== undefined
@@ -254,6 +265,7 @@ export class McpDiscoveryController {
   ): readonly AgentTeamMcpServerView[] {
     const manager = optionalMcpManager(this.ctx)
     if (manager === undefined) return Object.freeze([])
+    this.pruneRemovedProbes()
     const listed = manager.list()
     const owners = this.publicNameOwners()
     return Object.freeze(listed.map(server =>
@@ -312,6 +324,7 @@ export class McpDiscoveryController {
     if (!isScopedExtraToolGrantCandidate(publicName, baseline)) {
       return { ok: false, reason: `tool '${publicName}' is protected or part of the Member preset baseline` }
     }
+    this.pruneRemovedProbes()
     const snapshot = this.probes.get(serverName)
     if (snapshot === undefined || !snapshot.ok) {
       return { ok: false, reason: `MCP server '${serverName}' must be explicitly probed before confirming attribution` }
@@ -332,6 +345,7 @@ export class McpDiscoveryController {
 
   /** Known managed or confirmed server names (for blanking unassigned server catalogs/sections). */
   knownServerNames(pool: ExtraToolGrantPoolConfig): ReadonlySet<string> {
+    this.pruneRemovedProbes()
     const names = new Set<string>()
     const manager = optionalMcpManager(this.ctx)
     if (manager !== undefined) {
@@ -344,6 +358,7 @@ export class McpDiscoveryController {
 
   /** Map every probed publicName to the set of probed serverNames that produce it. */
   private publicNameOwners(): ReadonlyMap<string, ReadonlySet<string>> {
+    this.pruneRemovedProbes()
     const owners = new Map<string, Set<string>>()
     for (const snapshot of this.probes.values()) {
       if (!snapshot.ok) continue

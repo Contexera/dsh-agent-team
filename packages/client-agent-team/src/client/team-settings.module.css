@@ -521,12 +521,6 @@ button.groupRow {
   padding: 10px 12px;
 }
 
-.unavailableTools {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .missingHeading {
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
@@ -586,10 +580,6 @@ button.groupRow {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.actionSpacer {
-  flex: 1;
 }
 
 .success {

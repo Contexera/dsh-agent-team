@@ -388,16 +388,17 @@ describe('TeamNavigation', () => {
     expect(navigation.getSnapshot()).toEqual({ mode: 'team', workspaceId: 'w2' })
   })
 
-  it('re-resolves the runtime manager Session after Back and Forward', () => {
+  it('re-resolves the runtime manager Session and strips runtime-only managerDraftPrompt after Back and Forward', () => {
     const navigation = new TeamNavigation()
     navigation.actions().enterTeam()
-    navigation.actions().selectManager('session:return' as never)
+    navigation.actions().selectManager('session:return' as never, undefined, 'Adjust tools for @alice')
     navigation.actions().resolveManagerSession('session:manager' as never)
 
     navigation.actions().back()
     expect(navigation.getSnapshot()).toEqual({ mode: 'team' })
     navigation.actions().forward()
     expect(navigation.getSnapshot()).toEqual({ mode: 'team', manager: true })
+    expect(navigation.getSnapshot().managerDraftPrompt).toBeUndefined()
     expect(new TeamNavigation().getSnapshot()).toEqual({ mode: 'team', manager: true })
   })
 

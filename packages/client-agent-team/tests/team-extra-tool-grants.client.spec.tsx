@@ -537,4 +537,105 @@ describe('ExtraToolGrantsSettings (Host Remote)', () => {
       })
     })
   })
+
+  it('hides scope-change buttons for retired grants and disambiguates case-variant same handles with cross-Workspace counts', async () => {
+    const state: AgentTeamExtraToolGrantsResult = {
+      settingsFence: 'host:20',
+      writable: true,
+      profileScopeAvailable: true,
+      profileName: 'web-dev',
+      configId: 'cfg-retire',
+      poolRevision: 5,
+      catalog: [],
+      grants: [
+        {
+          name: 'mcp__old__op',
+          source: 'pool-member',
+          grantId: 'grant:old',
+          approvedRevision: 1,
+          registered: false,
+          isBaseline: false,
+          assignedMemberIds: [],
+          serviceId: 'mcp-service:old',
+          serverName: 'old',
+          rawName: 'op',
+          serviceRetired: true,
+        },
+        {
+          name: 'mcp__old__shared',
+          source: 'pool-shared',
+          grantId: 'grant:old-shared',
+          approvedRevision: 1,
+          registered: false,
+          isBaseline: false,
+          assignedMemberIds: [],
+          serviceId: 'mcp-service:old',
+          serverName: 'old',
+          rawName: 'shared',
+          serviceRetired: true,
+        },
+      ],
+      members: [
+        {
+          memberId: 'member:a1' as never,
+          handle: 'Alice',
+          state: 'enabled',
+          workspaceId: 'ws-a' as never,
+          workspaceIds: ['ws-a' as never, 'ws-c' as never],
+          personalGrantIds: [],
+          serviceSubscriptions: [{ serviceId: 'mcp-service:gh', confirmedRevision: 1 }],
+        },
+        {
+          memberId: 'member:a2' as never,
+          handle: 'alice',
+          state: 'enabled',
+          workspaceId: 'ws-b' as never,
+          workspaceIds: ['ws-b' as never],
+          personalGrantIds: [],
+          serviceSubscriptions: [],
+        },
+      ],
+      mcpManagerAvailable: true,
+      mcpServers: [{
+        serverName: 'gh',
+        configured: true,
+        connectionState: 'ready',
+        observedMode: 'on-demand',
+        serviceId: 'mcp-service:gh',
+        probed: true,
+        probeOk: true,
+        probeTruncated: false,
+        tools: [{
+          rawName: 'create_issue',
+          publicName: 'mcp__gh__create_issue',
+          description: 'Create issue',
+          registered: false,
+          ambiguous: false,
+          eligible: true,
+          subscriberMemberIds: ['member:a1' as never],
+        }],
+      }],
+      mcpServices: [{ serviceId: 'mcp-service:gh', serverName: 'gh', createdRevision: 1, active: true, managed: true }],
+    }
+    const controller = new ExtraToolGrantsController({
+      remote: {
+        load: vi.fn(async () => ({ ok: true as const, value: state })),
+        mutate: vi.fn(async () => ({ ok: true as const, value: state })),
+      },
+    })
+    renderSection(controller)
+    const group = await openExtraToolsGroup()
+
+    await waitFor(() => expect(group.querySelector('[data-extra-tool-grant="mcp__old__op"]')).toBeTruthy())
+    const retiredMemberRow = group.querySelector('[data-extra-tool-grant="mcp__old__op"]') as HTMLElement
+    const retiredSharedRow = group.querySelector('[data-extra-tool-grant="mcp__old__shared"]') as HTMLElement
+    expect(within(retiredMemberRow).queryByRole('button', { name: zh.extraToolsShareAll })).toBeNull()
+    expect(within(retiredSharedRow).queryByRole('button', { name: zh.extraToolsConvertToMember })).toBeNull()
+    // Revoke stays available so Human can clean up retired approvals.
+    expect(within(retiredMemberRow).getByRole('button', { name: zh.extraToolsRevoke })).toBeTruthy()
+
+    const impactText = group.querySelector('[data-extra-tool-subscriber-impact="create_issue"]')?.textContent ?? ''
+    expect(impactText).toContain('ws-a')
+    expect(impactText).toContain(zh.extraToolsConvertCrossWorkspace.replace('{count}', '2'))
+  })
 })

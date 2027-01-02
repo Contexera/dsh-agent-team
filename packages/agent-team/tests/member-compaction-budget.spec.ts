@@ -318,6 +318,37 @@ describe('Tool-narrowing budget projection across routes', () => {
     expect(tools160.length).toBe(160)
   })
 
+  it('credits in-history tool shrinkage after a series reset under provider usage, and fails closed for unknown toolUpdate values', () => {
+    const { ctx, meter } = harness()
+    const { tools2, pending, proposed, agent } = largeToolsFixture(meter, 250_000)
+    const beforeReset = inspectMemberInput(ctx, agent, proposed, [pending], assembly, tools2, false, {
+      toolUpdate: 'in-history',
+      startsSeries: false,
+    })
+    const afterReset = inspectMemberInput(ctx, agent, proposed, [pending], assembly, tools2, false, {
+      toolUpdate: 'in-history',
+      startsSeries: true,
+    })
+    const unknownReset = inspectMemberInput(ctx, agent, proposed, [pending], assembly, tools2, false, {
+      toolUpdate: 'unknown',
+      startsSeries: true,
+    })
+    expect(beforeReset.basis).toBe('usage')
+    expect(beforeReset.reclaimedToolShrinkage).toBe(false)
+    expect(beforeReset.inputTokens).toBeGreaterThanOrEqual(256_000)
+    expect(afterReset.basis).toBe('usage')
+    expect(afterReset.reclaimedToolShrinkage).toBe(true)
+    expect(afterReset.inputTokens).toBeLessThan(256_000)
+    expect(unknownReset.reclaimedToolShrinkage).toBe(false)
+    expect(unknownReset.inputTokens).toBeGreaterThanOrEqual(256_000)
+
+    expect(toolProjectionModeFor(undefined)).toBe('unknown')
+    expect(toolProjectionModeFor({ provider: 'p', model: 'm' } as never)).toBe('replace')
+    expect(toolProjectionModeFor({ provider: 'p', model: 'm', toolUpdate: 'addition-only' } as never)).toBe('addition-only')
+    expect(toolProjectionModeFor({ provider: 'p', model: 'm', toolUpdate: 'in-history' } as never)).toBe('in-history')
+    expect(toolProjectionModeFor({ provider: 'p', model: 'm', toolUpdate: 'future-mode' } as never)).toBe('unknown')
+  })
+
   it('keeps the usage anchor across a failed header with no usage and still credits provable shrinkage', () => {
     const { ctx, meter } = harness()
     const { session, header, tools2, pending, proposed, agent } = largeToolsFixture(meter, 250_000)
