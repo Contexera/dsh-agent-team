@@ -755,8 +755,9 @@ async function verifyCrossWorkspaceImportCopyAndEditor(
   await page.getByText('Reviewer', { exact: true }).first().waitFor({ timeout: 20_000 })
 
   const reviewerSidebarRow = page.locator('[data-agent-row]').filter({ hasText: 'Reviewer' }).first()
-  await reviewerSidebarRow.locator('[data-team-shared-workspaces]').waitFor({ timeout: 10_000 })
-  expect(await reviewerSidebarRow.locator('[data-team-shared-workspaces]').textContent()).toBe('跨 2 区')
+  await reviewerSidebarRow.waitFor({ timeout: 10_000 })
+  // Cross-Workspace membership is visible in Edit Agent's「所属工作区」section below; the sidebar row keeps no extra badge.
+  expect(await reviewerSidebarRow.locator('[data-team-shared-workspaces]').count()).toBe(0)
   await reviewerSidebarRow.hover()
   await reviewerSidebarRow.getByRole('button', { name: /Reviewer 的操作/ }).click()
   await page.getByRole('menuitem', { name: '编辑 Agent', exact: true }).click()

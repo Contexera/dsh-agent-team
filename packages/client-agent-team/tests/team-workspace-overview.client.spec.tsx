@@ -231,11 +231,9 @@ describe('Workspace overview, collaboration templates, and cross-Workspace contr
     expect(b.addProjectOwner).not.toHaveBeenCalled()
   })
 
-  it('shows cross-Workspace badge on shared teammates and lets the Human join or leave Workspaces directly in Edit Agent', async () => {
+  it('lets the Human join or leave Workspaces directly in Edit Agent', async () => {
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1', initialProjects: true })
     await b.view.findByText('worker')
-    // Initially single-Workspace: no cross-Workspace badge is rendered.
-    expect(b.view.container.querySelector('[data-team-shared-workspaces]')).toBeNull()
 
     fireEvent.click(b.view.getByRole('button', { name: 'worker 的操作' }))
     fireEvent.click(await within(document.body).findByRole('menuitem', { name: '编辑 Agent' }))
@@ -251,11 +249,6 @@ describe('Workspace overview, collaboration templates, and cross-Workspace contr
       workspaceId: 'w2',
     })))
     await waitFor(() => expect(group.textContent).toContain('2 个工作区'))
-    // The sidebar row now carries the subtle cross-Workspace chip.
-    await waitFor(() => {
-      const chip = b.view.container.querySelector('[data-team-shared-workspaces]')
-      expect(chip?.textContent).toBe('跨 2 区')
-    })
 
     // Leave Beta directly inside the same section; creation Workspace keeps no leave button.
     const leaveBtn = within(group).getByRole('button', { name: '退出' })
@@ -271,6 +264,6 @@ describe('Workspace overview, collaboration templates, and cross-Workspace contr
       memberId: 'member:worker',
       workspaceId: 'w2',
     })))
-    await waitFor(() => expect(b.view.container.querySelector('[data-team-shared-workspaces]')).toBeNull())
+    await waitFor(() => expect(group.textContent).not.toContain('2 个工作区'))
   })
 })

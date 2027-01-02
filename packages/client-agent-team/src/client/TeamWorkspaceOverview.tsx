@@ -115,7 +115,6 @@ function WorkspaceDirectory({ view, roster, open, selectProject, openMemberSessi
                 <strong className={styles.entityTitle}>@{handle}</strong>
               </span>
               <span className={styles.meta} title={presenceLabel(status, t)}>
-                {workspaceIds.length > 1 && <span className={styles.sharedPill}>{t('agentSharedWorkspacesBadge', { count: workspaceIds.length })}</span>}
                 {presenceText(status.presence, t)}
               </span>
             </span>

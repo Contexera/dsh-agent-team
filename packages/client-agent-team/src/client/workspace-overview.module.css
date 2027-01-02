@@ -150,13 +150,6 @@
   min-width: 0;
 }
 
-.sharedPill {
-  background: var(--dsw-alias-interactive-bg-hover);
-  border-radius: var(--dsw-radius-sm, 6px);
-  color: var(--dsw-alias-label-secondary);
-  padding: 1px 6px;
-}
-
 .pendingRow {
   align-items: center;
   gap: 12px;

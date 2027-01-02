@@ -20,6 +20,10 @@ All notable changes to this project are documented in this file. The format foll
 
 - Existing Member sessions can resume after removing large tool definitions when the next model request fits. If the session still exceeds the budget, the Member and Manager views explain what blocks recovery.
 
+**Removed**
+
+- Agent rows and Workspace overview cards no longer show the cross-Workspace count badge. Membership in other Workspaces is still visible in the Agent editor’s Workspaces section, and archive and withdraw confirmations already preview the affected Projects and Tasks across Workspaces.
+
 ## [0.4.0] - 2026-12-28
 
 **Upgrade note**

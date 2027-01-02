@@ -694,17 +694,6 @@
   width: 12px;
 }
 
-.sharedWorkspaceChip {
-  background: var(--dsw-alias-button-ghost-active-fill);
-  border-radius: var(--dsw-radius-sm, 6px);
-  color: var(--dsw-alias-state-business-primary);
-  flex: none;
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 15px;
-  margin-right: 2px;
-  padding: 1px 5px;
-}
 /* Scoped through the row: the shared roster class rides the same element and is declared later, so at equal specificity an
    unscoped `.agentCopy` never applied. No main-axis centring: a centred flex line would walk the identity off the avatar's left edge. */
 .agentSelect .agentCopy {

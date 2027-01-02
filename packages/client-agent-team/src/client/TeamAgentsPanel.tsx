@@ -22,7 +22,7 @@ import { TeamSidebarSection } from './TeamSidebarSection.tsx'
 import { TeamMemberImpactNotice } from './TeamMemberImpactNotice.tsx'
 import { AgentEditorDialog } from './TeamMemberEditor.tsx'
 import { ModelPickerField, sameModel, warmModelCatalog } from './MemberModelPicker.tsx'
-import { formatMemberWorkspaces, TeamAgentImport } from './TeamAgentImport.tsx'
+import { TeamAgentImport } from './TeamAgentImport.tsx'
 import { TeamEditorDialog, TeamEditorFields } from './TeamEditorDialog.tsx'
 import createCss from './create.module.css'
 import css from './sidebar.module.css'
@@ -537,15 +537,6 @@ function AgentRow({ workspaceId, workspaces, loadMembers, joinWorkspace, leaveWo
         }}>
           <TeamMemberIdentity status={status} name={status.member.handle.replace(/^@/, '')} className={css.agentCopy} t={t} />
         </button>
-        {status.workspaceIds.length > 1 && (
-          <span
-            className={css.sharedWorkspaceChip}
-            data-team-shared-workspaces
-            title={formatMemberWorkspaces(status, workspaces, t)}
-          >
-            {t('agentSharedWorkspacesBadge', { count: status.workspaceIds.length })}
-          </span>
-        )}
         <span className={css.rowMenu}>
           <TeamRowMenu
             label={t('actionsAgent', { name: status.member.handle })}
