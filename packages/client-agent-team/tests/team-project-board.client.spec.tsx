@@ -38,7 +38,7 @@ describe('Team Project board', () => {
     expect(feedTab.getAttribute('tabindex')).toBe('0')
     expect(boardTab.getAttribute('tabindex')).toBe('-1')
     expect(b.view.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(feedTab.id)
-    expect(b.view.getByRole('button', { name: /^打开 Task #1：/ })).toBeTruthy()
+    expect(await b.view.findByRole('button', { name: /^打开 Task #1：/ })).toBeTruthy()
     expect(b.view.getByRole('textbox', { name: '消息内容' })).toBeTruthy()
 
     fireEvent.click(boardTab)
@@ -75,7 +75,7 @@ describe('Team Project board', () => {
     // Returning remounts the page on its default reading; switching back to
     // the feed restores the timeline and the composer.
     expect(b.view.getByRole('tab', { name: '主对话' }).getAttribute('aria-selected')).toBe('true')
-    expect(b.view.getByRole('button', { name: /^打开 Task #1：/ })).toBeTruthy()
+    expect(await b.view.findByRole('button', { name: /^打开 Task #1：/ })).toBeTruthy()
     expect(b.view.getByRole('textbox', { name: '消息内容' })).toBeTruthy()
   })
 

@@ -7,7 +7,7 @@
 ## TeamMessage（消息行）
 
 - 归属 `TeamMessage.tsx` 与 `message-body.ts`（测试：[`team-message.client.spec.tsx`](../../packages/client-agent-team/tests/team-message.client.spec.tsx)）。
-- 仅相邻同发送者消息分组，Activity 行打断分组。头像图片仅渲染在 Human 行，Agent 行始终使用共享色相与首字母。
+- 仅相邻同发送者消息分组，Activity 行打断分组。已上传头像图片的 Human 与 Agent 行均渲染图片，未设置或无法解码时回落到共享色相与首字母。
 - 悬停/聚焦操作卡（复制、有 `onReply` 时显示引用、正文提及读者时显示 `Mentioned you`）锚定在本行边缘，Thread 页与讨论面板共用；Main stream 行悬停保持静默。复制显式反馈 `已复制`/`复制失败`（含旧版 `execCommand` 兜底）。
 - Host 解析的引用块 `data-quote-line` 在同时间线可达时跳转原消息，不可达则退化为静默文本。
 - 超出 `MESSAGE_COLLAPSE_CHARS`（600）的正文保持持久 `data-document` 包裹（保留 Markdown ref/mention 芯片），折叠为约 8 行预览并配 `aria-expanded` 开关；附件、兜底芯片与 Task 卡片位于包裹之外。

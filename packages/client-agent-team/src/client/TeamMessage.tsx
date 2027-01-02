@@ -132,7 +132,7 @@ function areMessagePropsEqual(previous: TeamMessageProps, next: TeamMessageProps
  */
 export const TeamMessage = memo(function TeamMessage({ senderName, memberId, human, avatarUrl, body, occurredAt, mentionNames, senderTitle, grouped, readerName, replyTo, onReply, onLinkTask, onOpenReplyTo, rowActions, messageRef, replyTarget, replyFlash, showGroupedTime, cardOpen, onToggleCard, attachments, loadAttachment, openAttachment, loadAttachmentApplications, t, onOpenRef, onResolveTaskRefs, onResolveThreadRefs, projectNameOf, memberOf, onOpenMemberSession, children }: TeamMessageProps) {
   const avatarStyle = human ? undefined : { '--team-avatar-hue': memberHue(memberId) } as CSSProperties
-  const memberUrl = useMemberAvatarUrl(human ? undefined : memberId as AgentTeamMemberId)
+  const memberUrl = useMemberAvatarUrl(human ? undefined : memberId)
   const identityImage = useAvatarImage(human ? avatarUrl : memberUrl)
   // Chat style is a local reading preference: it turns off run grouping so every Message
   // keeps its own name and avatar, and the reader's own rows move to the right seat.

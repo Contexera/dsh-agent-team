@@ -966,3 +966,77 @@
     min-height: 36px;
   }
 }
+
+/* Top-of-editor avatar row: mirrors Human settings (label + hint beside 40px preview and actions),
+   stacking the preview and controls underneath in narrow dialogs. */
+.avatarSection {
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 2px 0 16px;
+}
+
+.avatarRow {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.avatarInfo {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.avatarHint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  margin: 0;
+}
+
+.avatarControls {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.avatarPreview {
+  border-radius: 50%;
+  corner-shape: round;
+  flex: none;
+  height: 40px;
+  width: 40px;
+}
+
+.avatarPreviewImage {
+  background: hsl(var(--team-avatar-hue, 212) 42% 46%);
+  display: block;
+  object-fit: cover;
+}
+
+.avatarPreviewFallback {
+  align-items: center;
+  background: hsl(var(--team-avatar-hue, 212) 42% 46%);
+  color: var(--dsw-static-neutral-bluish-00);
+  display: inline-flex;
+  font-size: 16px;
+  font-weight: 600;
+  justify-content: center;
+  line-height: 40px;
+}
+
+@container (max-width: 440px) {
+  .avatarRow {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .avatarControls {
+    flex-wrap: wrap;
+  }
+}

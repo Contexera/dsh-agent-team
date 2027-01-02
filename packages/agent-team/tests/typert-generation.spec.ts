@@ -38,6 +38,7 @@ const EXPECTED_REMOTE_METHODS = [
   'inspectWorker',
   'joinWorkspace',
   'leaveWorkspace',
+  'listMemberAvatars',
   'mainStreamHistory',
   'managerSession',
   'memberImpact',

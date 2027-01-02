@@ -1,12 +1,6 @@
 /** Remote contracts for composer attachments, the Human profile and avatar, sidebar order, environment and tool catalog. */
 import type { WorkspaceId } from "@deepseek-ai/dsh-workspace"
-<<<<<<< HEAD
 import type { AgentTeamAttachmentId, AgentTeamMemberId, AgentTeamMemberServiceSubscription, AgentTeamRequestId } from "./entities.ts"
-||||||| parent of 4c1d2552 (feat: let agents have their own picture)
-import type { AgentTeamAttachmentId, AgentTeamRequestId } from "./entities.ts"
-=======
-import type { AgentTeamAttachmentId, AgentTeamMemberId, AgentTeamRequestId } from "./entities.ts"
->>>>>>> 4c1d2552 (feat: let agents have their own picture)
 
 /** Upload one composer attachment into the Team attachment cache. */
 export interface AgentTeamPutAttachmentRequest {
@@ -354,6 +348,13 @@ export interface AgentTeamProbeMcpServerResult {
   readonly grants: AgentTeamExtraToolGrantsResult
 }
 
+/** List every Member that currently has a stored avatar, mapped to its active entry id. */
+export interface AgentTeamListMemberAvatarsRequest {}
+
+export interface AgentTeamListMemberAvatarsResult {
+  readonly avatars: Readonly<Record<string, string>>
+}
+
 /** Store or replace one Member's avatar. */
 export interface AgentTeamPutMemberAvatarRequest {
   readonly memberId: AgentTeamMemberId
@@ -364,6 +365,7 @@ export interface AgentTeamPutMemberAvatarRequest {
 
 export interface AgentTeamPutMemberAvatarResult {
   readonly memberId: AgentTeamMemberId
+  readonly avatarRef: string
 }
 
 export interface AgentTeamGetMemberAvatarRequest {
@@ -372,7 +374,7 @@ export interface AgentTeamGetMemberAvatarRequest {
 
 /** `avatar` is absent for a Member without an avatar. */
 export interface AgentTeamGetMemberAvatarResult {
-  readonly avatar?: { readonly mediaType: string; readonly bytesBase64: string } | undefined
+  readonly avatar?: { readonly avatarRef: string; readonly mediaType: string; readonly bytesBase64: string } | undefined
 }
 
 export interface AgentTeamRemoveMemberAvatarRequest {

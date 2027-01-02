@@ -594,11 +594,17 @@ function prepareTeamSettings(ctx: ClientContext) {
     save: request => ctx.remote.agentTeam.setSidebarOrder(request),
   })
   attachMemberAvatarHost({
+    list: async () => {
+      const result = await ctx.remote.agentTeam.listMemberAvatars({})
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value.avatars
+    },
     load: async memberId => {
       const result = await ctx.remote.agentTeam.getMemberAvatar({ memberId })
       if (!result.ok) throw new Error(result.error.message)
       const { avatar } = result.value
-      return avatar === undefined ? undefined : `data:${avatar.mediaType};base64,${avatar.bytesBase64}`
+      if (avatar === undefined || !avatar.mediaType.startsWith('image/')) return undefined
+      return avatar
     },
     replace: async (memberId, file) => {
       const result = await ctx.remote.agentTeam.putMemberAvatar({

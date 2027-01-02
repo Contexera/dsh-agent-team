@@ -62,11 +62,14 @@ async function avatarFile(dir: string, name: string): Promise<string | undefined
   }
 }
 
-export interface StoredHumanAvatar {
+export interface StoredHumanAvatarMeta {
   readonly name: string
   readonly mediaType: string
-  readonly byteSize: number
   readonly uploadedAt: string
+}
+
+export interface StoredHumanAvatar extends StoredHumanAvatarMeta {
+  readonly byteSize: number
   readonly bytes: Buffer
 }
 
@@ -105,6 +108,18 @@ export async function writeHumanAvatar(
     if (created) await rm(dir, { recursive: true, force: true }).catch(() => {})
     throw error
   }
+}
+
+/** Read one avatar's metadata and verify its payload file exists inside the store without reading payload bytes. */
+export async function readHumanAvatarMeta(root: string, avatarRef: string): Promise<StoredHumanAvatarMeta | undefined> {
+  const dir = await existingAvatarDir(root, avatarRef)
+  if (dir === undefined) return undefined
+  const metaPath = await avatarFile(dir, HUMAN_AVATAR_SIDECAR_NAME)
+  if (metaPath === undefined) return undefined
+  const meta = parseAvatarMeta(await readFile(metaPath), avatarRef)
+  const payloadPath = await avatarFile(dir, meta.name)
+  if (payloadPath === undefined) return undefined
+  return meta
 }
 
 /** Read one avatar back; `undefined` when removed or never written. */

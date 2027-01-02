@@ -186,6 +186,7 @@ Member 状态上的 `diagnostic` 仅由运行时派生（不落盘），Host 重
 ### Profile 权威与迁移
 
 - Human 显示名与头像引用存于 Host 行 Config 命名空间 `contexera-agent-team-host`（头像字节持久存于 `$DSH_HOME/agent-team/human/v1/`）。
+- Agent 成员头像为纯展示数据（不进账本与模型上下文），存于 `$DSH_HOME/agent-team/member-avatars/v1/<memberUuid>/`，由 `listMemberAvatars` 与 `get/put/removeMemberAvatar` 提供服务，具备按成员串行写、目录防逃逸、归档成员拒写以及永久删除成员时自动清理。
 - `host-row-settings.ts` 在启动时将旧 `wowyuarm-agent-team-host` 运行字段（及旧 `agent-team-human` 名称/头像）迁入当前 user 层未设字段，跳过 `!!js` 表达式、与活 Member 冲突的 handle 及不可读头像；非 Host 旧行 id 直接跳过。
 
 ### 设置读取与写入

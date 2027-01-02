@@ -818,8 +818,9 @@
 }
 
 .agentAvatarImage {
-  width: 100%;
-  height: 100%;
   border-radius: inherit;
+  corner-shape: round;
+  height: 100%;
   object-fit: cover;
+  width: 100%;
 }

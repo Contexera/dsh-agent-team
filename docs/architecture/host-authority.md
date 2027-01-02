@@ -186,6 +186,7 @@ The `maxEvents` size ceiling outranks cache warmth (recycling regardless of idle
 ### Profile authority and migration
 
 - Human display name and avatar ref live in the Host row Config namespace `contexera-agent-team-host` (avatar bytes in `$DSH_HOME/agent-team/human/v1/`).
+- Agent Member avatars are presentation-only (never stored in the ledger or model context) under `$DSH_HOME/agent-team/member-avatars/v1/<memberUuid>/`, served by `listMemberAvatars` and `get/put/removeMemberAvatar` with per-Member write serialization, symlink containment, archived-Member write refusal, and cleanup on permanent Member removal.
 - `host-row-settings.ts` migrates pre-rename `wowyuarm-agent-team-host` operational fields (and legacy `agent-team-human` name/avatar) on boot when unset in the current user layer, skipping `!!js` values, colliding handles, and unreadable avatars. Non-Host legacy row ids are skipped.
 
 ### Settings reads and writes

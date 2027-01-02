@@ -46,7 +46,7 @@ import { HOST_ROW_FIELDS, TEAM_HOST_ROW_SETTINGS_SCHEMA, planHostRowWrite, type 
 import { HUMAN_AVATAR_NONE, HUMAN_PROFILE_SETTINGS_NAMESPACE, LEGACY_HUMAN_PROFILE_SETTINGS_NAMESPACE } from './human-settings.ts'
 import { readableSidebarOrders, sanitizeSidebarOrderRefs, sidebarOrderKeyProblem } from './sidebar-order.ts'
 import { humanAvatarsRoot, readHumanAvatar, removeHumanAvatar, writeHumanAvatar } from './human-avatar.ts'
-import { readMemberAvatar, removeMemberAvatar, replaceMemberAvatar } from './member-avatar.ts'
+import { listMemberAvatars, readMemberAvatar, removeMemberAvatar, replaceMemberAvatar } from './member-avatar.ts'
 import { createHumanUpdateChecker } from './human-update-check.ts'
 import { AgentTeamInvariantError } from './invariant.ts'
 import { createCheckpointContinuationMessage } from './context-codec.ts'
@@ -192,6 +192,8 @@ import type {
   AgentTeamOpenAttachmentResult,
   AgentTeamGetHumanAvatarRequest,
   AgentTeamGetHumanAvatarResult,
+  AgentTeamListMemberAvatarsRequest,
+  AgentTeamListMemberAvatarsResult,
   AgentTeamGetMemberAvatarRequest,
   AgentTeamGetMemberAvatarResult,
   AgentTeamPutMemberAvatarRequest,
@@ -3068,6 +3070,9 @@ export default class AgentTeam extends TypertRemoteService {
       const result = await this.requireLedger().removeMember({ ...request, actor: agentTeamHumanActor() })
       if (result.committed) this.emitCommitted(result.value.receipt)
       await this.convergeMemberEffects(result.value.member)
+      await removeMemberAvatar(request.memberId).catch((error: unknown) => {
+        this.ctx.logger.warn(`agent-team: could not remove avatar for deleted Member '${request.memberId}': ${failureMessage(error)}`)
+      })
       return result.value
     })
   }
@@ -3845,35 +3850,6 @@ export default class AgentTeam extends TypertRemoteService {
   }
 
   /** Read one human avatar back; removed entries throw and the UI falls back to hue/initial. */
-  /** Store or replace one Member's picture. Presentation only: the ledger and the Member's context never see it. */
-  @Remote('putMemberAvatar')
-  async putMemberAvatar(request: AgentTeamPutMemberAvatarRequest): Promise<AgentTeamPutMemberAvatarResult> {
-    this.requireAccepting()
-    this.requireAvatarMember(request.memberId)
-    await replaceMemberAvatar(request.memberId, request.name, request.mediaType ?? 'application/octet-stream', Buffer.from(request.bytesBase64, 'base64'))
-    return Object.freeze({ memberId: request.memberId })
-  }
-
-  /** Read one Member's picture; `avatar` is absent when none is stored, which is the ordinary case. */
-  @Remote('getMemberAvatar')
-  async getMemberAvatar(request: AgentTeamGetMemberAvatarRequest): Promise<AgentTeamGetMemberAvatarResult> {
-    const stored = await readMemberAvatar(request.memberId)
-    if (stored === undefined) return Object.freeze({})
-    return Object.freeze({ avatar: Object.freeze({ mediaType: stored.mediaType, bytesBase64: stored.bytes.toString('base64') }) })
-  }
-
-  @Remote('removeMemberAvatar')
-  async removeMemberAvatar(request: AgentTeamRemoveMemberAvatarRequest): Promise<AgentTeamRemoveMemberAvatarResult> {
-    this.requireAccepting()
-    this.requireAvatarMember(request.memberId)
-    await removeMemberAvatar(request.memberId)
-    return Object.freeze({ memberId: request.memberId })
-  }
-
-  private requireAvatarMember(memberId: AgentTeamPutMemberAvatarRequest['memberId']): void {
-    if (this.requireLedger().getMember(memberId) === undefined) throw new Error(`unknown Member '${memberId}'`)
-  }
-
   @Remote('getHumanAvatar')
   async getHumanAvatar(request: AgentTeamGetHumanAvatarRequest): Promise<AgentTeamGetHumanAvatarResult> {
     const stored = await readHumanAvatar(humanAvatarsRoot(), request.avatarRef)
@@ -3888,6 +3864,54 @@ export default class AgentTeam extends TypertRemoteService {
     const expectedRevision = this.humanProfileWriteRevision(request.expectedFence)
     await this.mutateHumanProfile([{ op: 'set', path: ['avatarRef'], value: HUMAN_AVATAR_NONE }], expectedRevision)
     return this.humanProfileWriteResult()
+  }
+
+  /** Metadata-only index of every Member that currently has a stored avatar. */
+  @Remote('listMemberAvatars')
+  async listMemberAvatars(_request: AgentTeamListMemberAvatarsRequest): Promise<AgentTeamListMemberAvatarsResult> {
+    return Object.freeze({ avatars: await listMemberAvatars() })
+  }
+
+  /** Store or replace one Member's avatar. Presentation only: the ledger and the Member's context never see it. */
+  @Remote('putMemberAvatar')
+  async putMemberAvatar(request: AgentTeamPutMemberAvatarRequest): Promise<AgentTeamPutMemberAvatarResult> {
+    this.requireAccepting()
+    this.requireWritableAvatarMember(request.memberId)
+    const written = await replaceMemberAvatar(
+      request.memberId,
+      request.name,
+      request.mediaType ?? 'application/octet-stream',
+      Buffer.from(request.bytesBase64, 'base64'),
+    )
+    return Object.freeze({ memberId: request.memberId, avatarRef: written.avatarRef })
+  }
+
+  /** Read one Member's avatar; `avatar` is absent when none is stored, which is the ordinary case. */
+  @Remote('getMemberAvatar')
+  async getMemberAvatar(request: AgentTeamGetMemberAvatarRequest): Promise<AgentTeamGetMemberAvatarResult> {
+    const stored = await readMemberAvatar(request.memberId)
+    if (stored === undefined) return Object.freeze({})
+    return Object.freeze({
+      avatar: Object.freeze({
+        avatarRef: stored.avatarRef,
+        mediaType: stored.mediaType,
+        bytesBase64: stored.bytes.toString('base64'),
+      }),
+    })
+  }
+
+  @Remote('removeMemberAvatar')
+  async removeMemberAvatar(request: AgentTeamRemoveMemberAvatarRequest): Promise<AgentTeamRemoveMemberAvatarResult> {
+    this.requireAccepting()
+    this.requireWritableAvatarMember(request.memberId)
+    await removeMemberAvatar(request.memberId)
+    return Object.freeze({ memberId: request.memberId })
+  }
+
+  private requireWritableAvatarMember(memberId: AgentTeamPutMemberAvatarRequest['memberId']): void {
+    const member = this.requireLedger().getMember(memberId)
+    if (member === undefined) throw new Error(`unknown Member '${memberId}'`)
+    if (member.state === 'archived') throw new Error(`cannot change avatar for archived Member '${memberId}'`)
   }
 
   /**

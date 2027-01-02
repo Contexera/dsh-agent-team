@@ -510,6 +510,8 @@ export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWo
       t={t}
       submit={<Button type="submit" form="team-agent-edit-form" variant="primary" disabled={saving || !dirty || handle.trim().length === 0}>{saving ? t('editSaving') : t('editSave')}</Button>}
     >
+      {/* Outside the form: an avatar is its own immediate write, seated at the top beside the identity fields. */}
+      <MemberAvatarSection status={status} disabled={saving} t={t} />
       <form id="team-agent-edit-form" className={createCss.form} onSubmit={event => { void submit(event) }}>
         <TeamEditorFields kind="agent" name={handle} description={description} disabled={saving} t={t}
           onNameChange={value => { setHandle(value); invalidate() }}
@@ -672,8 +674,6 @@ export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWo
           </div>
         )}
       </form>
-      {/* Outside the form: a picture is its own write, never part of the profile save. */}
-      <MemberAvatarSection status={status} disabled={saving} t={t} />
       {/* Outside the form: participating Workspaces are ledger relations, shown and controlled non-optimistically. */}
       <MemberWorkspacesSection
         status={status}
