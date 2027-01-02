@@ -1229,16 +1229,20 @@ describe('Team conversation surfaces', () => {
   })
 
   it('anchors timeline days when messages span dates', async () => {
+    const now = new Date()
+    const year = now.getFullYear()
+    // Pick a same-year month away from today so the anchor formats as MM-DD on any calendar date.
+    const month = now.getMonth() === 7 ? '06' : '08'
     const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1', initialProjects: true, seedsAsMainMessages: true, seededMessages: [
-      { body: 'day one status', occurredAt: '2026-08-19T09:00:00.000Z' },
-      { body: 'day two follow-up', occurredAt: '2026-08-21T04:00:00.000Z' },
+      { body: 'day one status', occurredAt: `${year}-${month}-19T09:00:00.000Z` },
+      { body: 'day two follow-up', occurredAt: `${year}-${month}-21T04:00:00.000Z` },
     ] })
     fireEvent.click(await b.view.findByRole('button', { name: '# engineering' }))
     expect(await b.view.findByText('day two follow-up')).toBeTruthy()
     // Exactly one quiet anchor for the crossed boundary; the first message of
     // the timeline opens its day without a leading marker.
     const dayAnchors = Array.from(b.view.container.querySelectorAll('p span')).filter(node => /^\d{2}-\d{2}$/.test(node.textContent ?? ''))
-    expect(dayAnchors.map(node => node.textContent)).toEqual(['08-21'])
+    expect(dayAnchors.map(node => node.textContent)).toEqual([`${month}-21`])
   })
 
   it('states a wide same-sender gap in the Main stream row itself, not on a line', async () => {

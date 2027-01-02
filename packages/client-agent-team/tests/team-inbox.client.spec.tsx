@@ -670,7 +670,8 @@ describe('Team Inbox surfaces', () => {
     expect((await rowFor('today row')).querySelector('time')?.textContent).toBe(clock(today))
     expect((await rowFor('yesterday row')).querySelector('time')?.textContent).toBe(`昨天 ${clock(yesterday)}`)
     const olderTime = (await rowFor('older row')).querySelector('time')
-    expect(olderTime?.textContent).toMatch(/^\d{2}-\d{2} 09:30$/)
+    const sameYear = older.getFullYear() === today.getFullYear()
+    expect(olderTime?.textContent).toMatch(sameYear ? /^\d{2}-\d{2} 09:30$/ : /^\d{4}-\d{2}-\d{2} 09:30$/)
     // The precise instant stays on the element behind the relative label.
     expect(olderTime?.getAttribute('title')).toMatch(/^\d{4}-\d{2}-\d{2} 09:30$/)
     expect(olderTime?.getAttribute('dateTime')).toBe(older.toISOString())

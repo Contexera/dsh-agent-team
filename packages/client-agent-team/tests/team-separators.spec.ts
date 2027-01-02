@@ -20,14 +20,17 @@ describe('timeline day separators', () => {
   })
 
   it('breaks the run and injects one marker at a day change', () => {
+    const now = new Date()
+    const year = now.getFullYear()
+    const month = now.getMonth() === 7 ? '06' : '08'
     const blocks = chunkRunsWithDays<Row>([
-      { sender: 'a', at: '2026-08-20T09:00:00Z' },
-      { sender: 'a', at: '2026-08-21T04:00:00Z' },
-      { sender: 'a', at: '2026-08-21T02:00:00Z' },
+      { sender: 'a', at: `${year}-${month}-20T09:00:00Z` },
+      { sender: 'a', at: `${year}-${month}-21T04:00:00Z` },
+      { sender: 'a', at: `${year}-${month}-21T02:00:00Z` },
     ], senderOf, occurredAtOf)
     expect(blocks.map(block => block.kind)).toEqual(['run', 'day', 'run'])
     const marker = blocks[1]
-    if (marker?.kind === 'day') expect(marker.label).toBe('08-21')
+    if (marker?.kind === 'day') expect(marker.label).toBe(`${month}-21`)
     const tail = blocks[2]
     if (tail?.kind === 'run') expect(tail.items).toHaveLength(2)
   })
@@ -137,15 +140,18 @@ describe('derived cards in a fact timeline', () => {
   })
 
   it('puts the boundary after a day divider and keeps activities out of runs', () => {
+    const now = new Date()
+    const year = now.getFullYear()
+    const month = now.getMonth() === 7 ? '06' : '08'
     const facts: Fact[] = [
-      { sequence: 1, sender: 'a', at: '2026-08-20T09:00:00Z' },
-      { sequence: 2, at: '2026-08-21T09:00:00Z' },
-      { sequence: 3, sender: 'a', at: '2026-08-21T09:01:00Z' },
+      { sequence: 1, sender: 'a', at: `${year}-${month}-20T09:00:00Z` },
+      { sequence: 2, at: `${year}-${month}-21T09:00:00Z` },
+      { sequence: 3, sender: 'a', at: `${year}-${month}-21T09:01:00Z` },
     ]
     const entries: readonly TimelineEntry<Fact, Card>[] = facts.map(fact => ({ kind: 'fact', fact }))
     const nodes = chunkTimeline<Fact, Card>(entries, factSender, factAt, fact => fact.sequence === 2)
     expect(nodes.map(node => node.kind)).toEqual(['run', 'day', 'boundary', 'lone', 'run'])
-    if (nodes[1]?.kind === 'day') expect(nodes[1].label).toBe('08-21')
+    if (nodes[1]?.kind === 'day') expect(nodes[1].label).toBe(`${month}-21`)
     // Without a marker of its own a sender-less activity is still its own node, never a run member.
     const plain = chunkTimeline<Fact, Card>([{ kind: 'fact', fact: facts[1]! }, { kind: 'fact', fact: facts[2]! }], factSender, factAt)
     expect(plain.map(node => node.kind)).toEqual(['lone', 'run'])
