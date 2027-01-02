@@ -54,7 +54,13 @@ The preset adapter uses Harness's `BasicCompactionEngine`. It preserves the gene
 
 Pricing uses the last comparable provider prompt count plus surface growth, pending messages, changed tools, and system-prompt growth. Without comparable usage it falls back to the token meter's estimate. A failed/aborted request header is not mistaken for the usage-bearing request.
 
-At the trigger, Team prunes tool results and, if still needed, forces reduction with zero retained-tail budget; upstream may preserve a recent balanced block. Summary output defaults to 32768 tokens, independently of the input trigger, with per-model overrides.
+Tool-definition shrinkage below a provider usage anchor is credited only when the resolved route provably reclaims removed definitions (`replace` or `addition-only`), and the result is never lower than the full heuristic estimate of the visible surface, projected wire tools, pending input, and system updates. On `in-history` routes (where historical definitions remain on the wire until a series reset or schema redeclaration) and unknown routes (missing model metadata), shrinkage is not discounted.
+
+If a narrower tool set brings the next request below the trigger, Team can continue in the same Session. At the trigger, Team prunes tool results first. If it still needs a summary, it checks the fixed prefix against the available summary routes. DSH uses the latest logged `session.requestHeader()` to reuse the prefix cache, so an older, larger tool set can still block the summary.
+
+When the prefix fits, Team requests reduction with a retained-tail budget of zero. DSH may still keep a recent balanced block. Summary output defaults to 32768 tokens, independently of the input trigger, with per-model overrides.
+
+If the old header blocks summarization or the request remains too large after compaction, check the Host status or Manager `team_overview`. The diagnostic separates observed facts from token estimates and points to large tools, active MCP definitions or pending input. You can shorten the input, change the model route or explicitly recycle the Member. Team does not clear history or recycle the Member automatically.
 
 Summary route selection is deliberate:
 

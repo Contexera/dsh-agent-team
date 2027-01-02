@@ -12,6 +12,8 @@ import type {
   AgentTeamClientMemberStatus,
   AgentTeamCreateProjectRequest,
   AgentTeamCreateProjectResult,
+  AgentTeamExtraToolGrantsRequest,
+  AgentTeamExtraToolGrantsResult,
   AgentTeamInbox,
   AgentTeamInboxRequest,
   AgentTeamTaskBoard,
@@ -141,10 +143,16 @@ export interface TeamModelCatalog {
   readonly failures: readonly { readonly id: string; readonly name: string; readonly message: string }[]
 }
 
+export interface TeamManagerEntryOptions {
+  readonly workspaceId?: WorkspaceId | undefined
+  readonly draftPrompt?: string | undefined
+}
+
 export type TeamSidebarProps = PropsRuntime<'sidebar.workspaces'>
   & PropsLocale<'team'>
-  & TeamNavigationActions
+  & Omit<TeamNavigationActions, 'selectManager'>
   & {
+    selectManager: (options?: TeamManagerEntryOptions) => void
     navigation: TeamNavigationSource
     loadMembers: (request: AgentTeamMembersRequest) => Promise<RemoteResult<readonly AgentTeamClientMemberStatus[]>>
     /** Human direct-only Inbox slice; the badge sums each visible Workspace's total. */
@@ -165,6 +173,7 @@ export type TeamSidebarProps = PropsRuntime<'sidebar.workspaces'>
     updateMember: (request: AgentTeamUpdateMemberRequest) => Promise<RemoteResult<AgentTeamMemberResult>>
     /** One Member's reminders for Member detail; the Host judges participation, never the seat. */
     loadMemberReminders: (request: AgentTeamMemberReminderListRequest) => Promise<RemoteResult<readonly AgentTeamMemberReminderView[]>>
+    loadExtraToolGrants?: (request: AgentTeamExtraToolGrantsRequest) => Promise<RemoteResult<AgentTeamExtraToolGrantsResult>>
     /** Human withdrawal of one reminder from Member detail; only the Member's own reminders are listed to withdraw. */
     cancelMemberReminder: (request: Omit<AgentTeamMemberReminderCancelRequest, 'actor'>) => Promise<RemoteResult<AgentTeamMemberReminderCancelResult>>
     /** One Member's Worker runs: what this Host holds (running/stopping), the records it cannot confirm, and the newest ended runs. */
@@ -204,7 +213,7 @@ export interface TeamSubscriptionHost {
   replaySubscriptionDelivery: (request: AgentTeamSubscriptionReplayRequest) => Promise<RemoteResult<AgentTeamSubscriptionReplayResult>>
 }
 
-export type TeamConversationProps = PropsRuntime<'main'> & PropsLocale<'team'> & TeamNavigationActions & TeamSubscriptionHost & {
+export type TeamConversationProps = PropsRuntime<'main'> & PropsLocale<'team'> & Omit<TeamNavigationActions, 'selectManager'> & TeamSubscriptionHost & {
   navigation: TeamNavigationSource
   drafts: TeamDraftStore
   /** The Human's own identity: the display name and avatar every seat that names or draws them reads. */
@@ -252,5 +261,6 @@ export type TeamConversationProps = PropsRuntime<'main'> & PropsLocale<'team'> &
   createProject: (request: AgentTeamCreateProjectRequest) => Promise<RemoteResult<AgentTeamCreateProjectResult>>
   addProjectOwner: (request: AgentTeamProjectOwnerRequest) => Promise<RemoteResult<AgentTeamProjectOwnerResult>>
   loadModels: () => Promise<RemoteResult<TeamModelCatalog>>
-  selectManager: () => void
+  applyManagerDraftPrompt?: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], prompt: string) => void
+  selectManager: (options?: TeamManagerEntryOptions) => void
 }

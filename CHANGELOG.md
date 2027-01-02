@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+**Upgrade note**
+
+- Team adopts ledger rules version 13 on startup. Stop all Hosts using the same `$DSH_HOME`, back up the entire directory and upgrade those profiles together. Earlier builds cannot reopen an upgraded ledger. Rolling back requires restoring the backup.
+
+**Added**
+
+- Team settings now let you approve extra tools for individual Members or share them with everyone. New approvals default to individual assignment. Existing shared grants stay shared. When switching to individual assignment, you can choose who keeps access.
+- You can view shared tools and edit personal assignments when creating or editing a Member. Copying a Member’s setup leaves personal grants behind.
+- Ask the Manager to check a Member’s tool access, explain what is missing and adjust assignments within the approved set. The Member editor opens a draft in the current Workspace for you to review.
+- In Team settings, probe a managed MCP server to approve specific tools, including tools that have yet to load. Members load verified MCP tools on demand even when ordinary sessions use eager loading.
+- Subscribe a Member to future first approvals from a verified MCP service or keep a fixed list. Team settings show who gains access before approval. Revoked tools require reassignment or subscription reconfirmation after reapproval.
+
+**Fixed**
+
+- Existing Member sessions can resume after removing large tool definitions when the next model request fits. If the session still exceeds the budget, the Member and Manager views explain what blocks recovery.
+
 ## [0.4.0] - 2026-12-28
 
 **Upgrade note**

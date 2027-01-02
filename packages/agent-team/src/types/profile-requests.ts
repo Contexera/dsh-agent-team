@@ -1,6 +1,6 @@
 /** Remote contracts for composer attachments, the Human profile and avatar, sidebar order, environment and tool catalog. */
 import type { WorkspaceId } from "@deepseek-ai/dsh-workspace"
-import type { AgentTeamAttachmentId, AgentTeamRequestId } from "./entities.ts"
+import type { AgentTeamAttachmentId, AgentTeamMemberId, AgentTeamMemberServiceSubscription, AgentTeamRequestId } from "./entities.ts"
 
 /** Upload one composer attachment into the Team attachment cache. */
 export interface AgentTeamPutAttachmentRequest {
@@ -186,4 +186,164 @@ export interface AgentTeamRemoveHumanAvatarResult {
   readonly name: string
   readonly avatarRef?: string | undefined
   readonly settingsFence?: string | undefined
+}
+
+export type AgentTeamExtraToolGrantSource = 'legacy-shared' | 'pool-shared' | 'pool-member'
+
+export type AgentTeamMcpObservedMode = 'on-demand' | 'eager' | 'unknown'
+
+export interface AgentTeamMcpDiscoveredTool {
+  readonly rawName: string
+  readonly publicName: string
+  /** Empty string when unloaded and only raw name was returned by probe. */
+  readonly description: string
+  readonly registered: boolean
+  /** True when multiple probed MCP servers map to this same publicName. */
+  readonly ambiguous: boolean
+  readonly ambiguousWith?: readonly string[] | undefined
+  readonly eligible: boolean
+  readonly ineligibleReason?: 'baseline' | 'reserved' | 'loader' | undefined
+  /** True when this tool name was previously approved or revoked in this profile, so approving it is a re-approval skipped by existing subscriptions. */
+  readonly previouslyRevokedOrApproved?: boolean | undefined
+  /** Active/suspended Member IDs subscribed to this server's active service who will immediately receive this tool on first approval. */
+  readonly subscriberMemberIds?: readonly AgentTeamMemberId[] | undefined
+}
+
+export interface AgentTeamMcpServerView {
+  readonly serverName: string
+  readonly configured: boolean
+  readonly connectionState: string
+  /** Never fabricated from `list()`; inferred only from live observed registrations. */
+  readonly observedMode: AgentTeamMcpObservedMode
+  /** Active stable service identity in this profile when already confirmed. */
+  readonly serviceId?: string | undefined
+  readonly probed: boolean
+  readonly probedAt?: string | undefined
+  readonly probeOk?: boolean | undefined
+  readonly probeTruncated?: boolean | undefined
+  readonly probeError?: string | undefined
+  readonly probeStage?: string | undefined
+  readonly tools: readonly AgentTeamMcpDiscoveredTool[]
+}
+
+export interface AgentTeamMcpServiceSummary {
+  readonly serviceId: string
+  readonly serverName: string
+  readonly createdRevision: number
+  readonly retiredRevision?: number | undefined
+  readonly active: boolean
+  readonly managed: boolean
+  readonly connectionState?: string | undefined
+}
+
+export interface AgentTeamExtraToolGrantView {
+  readonly name: string
+  readonly source: AgentTeamExtraToolGrantSource
+  /** Present for pool entries; absent for legacy #82 shared entries. */
+  readonly grantId?: string | undefined
+  /** Monotonic approval revision for pool entries. */
+  readonly approvedRevision?: number | undefined
+  /** Whether this exact name is currently registered in the Host discovery catalog. */
+  readonly registered: boolean
+  /** A verified service currently offers a loader or an eager definition for this grant. */
+  readonly onDemand?: boolean | undefined
+  /** Whether this exact name is a known or active preset baseline tool. */
+  readonly isBaseline: boolean
+  /** Non-archived, non-inactive Members currently assigned this pool-member grantId in this profile scope. */
+  readonly assignedMemberIds: readonly AgentTeamMemberId[]
+  /** Verified stable MCP service identifier when confirmed by the Human. */
+  readonly serviceId?: string | undefined
+  /** Managed MCP server name resolved from `serviceId`, when known. */
+  readonly serverName?: string | undefined
+  /** True when the grant's `serviceId` has been retired. */
+  readonly serviceRetired?: boolean | undefined
+  /** Raw tool name within that MCP service when confirmed by the Human. */
+  readonly rawName?: string | undefined
+}
+
+export interface AgentTeamExtraToolMemberSummary {
+  readonly memberId: AgentTeamMemberId
+  readonly handle: string
+  readonly state: 'enabled' | 'suspended'
+  readonly workspaceId: WorkspaceId
+  readonly workspaceIds: readonly WorkspaceId[]
+  /** Active pool-member grantIds directly assigned to this Member in this profile scope. */
+  readonly personalGrantIds: readonly string[]
+  /** Confirmed verified MCP service subscriptions for this Member in this profile scope. */
+  readonly serviceSubscriptions?: readonly AgentTeamMemberServiceSubscription[] | undefined
+  /** Active pool-member grantIds currently granted to this Member via active service subscriptions. */
+  readonly subscribedGrantIds?: readonly string[] | undefined
+  /** Active pool-member grantIds skipped by subscriptions until re-confirmed (and not directly assigned). */
+  readonly pendingReapprovalGrantIds?: readonly string[] | undefined
+}
+
+/** Host-authoritative read of this profile's extra tool grants, discovery catalog, and per-Member assignments. */
+export interface AgentTeamExtraToolGrantsRequest {
+}
+
+export interface AgentTeamExtraToolGrantsResult {
+  readonly settingsFence?: string | undefined
+  readonly writable: boolean
+  /** False when the Host cannot confirm the current profile name; per-member writes are refused while false. */
+  readonly profileScopeAvailable: boolean
+  readonly profileName?: string | undefined
+  readonly configId: string
+  /** Current monotonic revision of this profile's grant pool (`0` before first pool write). */
+  readonly poolRevision?: number | undefined
+  readonly catalog: readonly string[]
+  readonly grants: readonly AgentTeamExtraToolGrantView[]
+  readonly members: readonly AgentTeamExtraToolMemberSummary[]
+  /** Whether DSH's optional `mcpManager` service is mounted on this Host. */
+  readonly mcpManagerAvailable?: boolean | undefined
+  /** Managed MCP servers visible via `mcpManager.list()` plus any explicit Human probe snapshots. */
+  readonly mcpServers?: readonly AgentTeamMcpServerView[] | undefined
+  /** Confirmed stable MCP service identities in this profile's grant pool (consumed by Web and service subscriptions). */
+  readonly mcpServices?: readonly AgentTeamMcpServiceSummary[] | undefined
+}
+
+export interface AgentTeamMcpApprovalAttribution {
+  readonly serverName: string
+  readonly rawName: string
+}
+
+export type AgentTeamMutateExtraToolGrantsAction =
+  | {
+    readonly kind: 'approve'
+    readonly name: string
+    readonly scope?: 'member' | 'shared' | undefined
+    /** Human-confirmed MCP attribution; Host verifies probe evidence and exact `publicToolName(serverName, rawName) === name`. */
+    readonly mcp?: AgentTeamMcpApprovalAttribution | undefined
+  }
+  | { readonly kind: 'revoke'; readonly name: string }
+  | { readonly kind: 'set-scope'; readonly name: string; readonly scope: 'shared' }
+  | { readonly kind: 'convert-to-member'; readonly name: string; readonly retainMemberIds: readonly AgentTeamMemberId[] }
+  | {
+    readonly kind: 'confirm-attribution'
+    readonly name: string
+    readonly serverName: string
+    readonly rawName: string
+  }
+  | { readonly kind: 'retire-service'; readonly serviceId: string }
+
+/** Human write to the profile's extra tool grant pool and legacy shared list, fenced by settings revision. */
+export interface AgentTeamMutateExtraToolGrantsRequest {
+  readonly expectedFence: string
+  readonly action: AgentTeamMutateExtraToolGrantsAction
+}
+
+export interface AgentTeamMutateExtraToolGrantsResult extends AgentTeamExtraToolGrantsResult {
+  /** Newly minted approval ID when an approve, set-scope, convert-to-member, or confirm-attribution created one. */
+  readonly mintedGrantId?: string | undefined
+  /** Stable MCP service ID created or resolved by the mutation, when applicable. */
+  readonly serviceId?: string | undefined
+}
+
+/** Explicit Human-triggered probe of one managed MCP server (never run automatically on page load or Manager query). */
+export interface AgentTeamProbeMcpServerRequest {
+  readonly serverName: string
+}
+
+export interface AgentTeamProbeMcpServerResult {
+  readonly server: AgentTeamMcpServerView
+  readonly grants: AgentTeamExtraToolGrantsResult
 }

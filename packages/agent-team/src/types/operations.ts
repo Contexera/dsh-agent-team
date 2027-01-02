@@ -67,6 +67,8 @@ export interface AgentTeamMemberAddedOperation extends AgentTeamOperationBase {
   readonly data: {
     readonly member: AgentTeamAgentMember
     readonly projectRefs: readonly AgentTeamProjectRef[]
+    /** Compact SHA-256 canonical digest of a Manager create request that carried `extraTools`; rules version 13+ only. */
+    readonly managerExtraToolsRequestDigest?: string | undefined
   }
 }
 
@@ -222,7 +224,27 @@ export interface AgentTeamProjectUpdatedOperation extends AgentTeamOperationBase
 /** Durable Human edit of one Member's mutable facts (handle, description, model). */
 export interface AgentTeamMemberUpdatedOperation extends AgentTeamOperationBase {
   readonly kind: 'team/member-updated'
-  readonly data: { readonly member: AgentTeamAgentMember }
+  readonly data: {
+    readonly member: AgentTeamAgentMember
+    /** Compact SHA-256 canonical digest of a Manager update request that carried `extraTools`; rules version 13+ only. */
+    readonly managerExtraToolsRequestDigest?: string | undefined
+  }
+}
+
+/**
+ * Durable Human batch staging of one brand-new approval ID onto selected Members
+ * before a shared-to-per-member settings transition commits. Unactivated grant IDs
+ * confer no runtime permission until the profile settings commit activates them.
+ * Rules version 13 and later only.
+ */
+export interface AgentTeamMemberExtraToolGrantsStagedOperation extends AgentTeamOperationBase {
+  readonly kind: 'team/member-extra-tool-grants-staged'
+  readonly data: {
+    readonly profileName: string
+    readonly configId: string
+    readonly grantId: string
+    readonly memberIds: readonly AgentTeamMemberId[]
+  }
 }
 
 /** Durable addition of one Agent Member to one Project. */
@@ -759,6 +781,7 @@ export type AgentTeamOperation =
   | AgentTeamProjectOwnerResponsibilityUpdatedOperation
   | AgentTeamProjectUpdatedOperation
   | AgentTeamMemberUpdatedOperation
+  | AgentTeamMemberExtraToolGrantsStagedOperation
   | AgentTeamProjectMemberAddedOperation
   | AgentTeamProjectMemberRemovedOperation
   | AgentTeamMemberWorkspaceJoinedOperation

@@ -121,14 +121,14 @@ export function createSettingsAndSubscriptionsDouble(options?: {
   const seedEnvironment = (next: Partial<typeof environmentValue>): void => { environmentValue = { ...environmentValue, ...next } }
   const failEnvironment = (message?: string): void => { environmentFailure = message }
 
-  let extraToolGrants: string[] = []
+  let legacyExtraToolGrants: string[] = []
   let settingsRevision = 1
   const settingsView = () => ({
     autoGenerate: false,
     ns: HUMAN_PROFILE_SETTINGS_NAMESPACE,
     schema: {},
-    value: { extraToolGrants: [...extraToolGrants] },
-    user: { extraToolGrants: [...extraToolGrants] },
+    value: { extraToolGrants: [...legacyExtraToolGrants] },
+    user: { extraToolGrants: [...legacyExtraToolGrants] },
     applies: 'live' as const,
     secrets: [],
     revision: settingsRevision,
@@ -144,13 +144,42 @@ export function createSettingsAndSubscriptionsDouble(options?: {
   ) => {
     for (const operation of ops) {
       if (operation.op === 'set' && operation.path.length === 1 && operation.path[0] === 'extraToolGrants') {
-        extraToolGrants = [...operation.value as string[]]
+        legacyExtraToolGrants = [...operation.value as string[]]
       }
     }
     settingsRevision += 1
     return { ok: true as const, value: settingsView() }
   })
   const toolCatalog = vi.fn(async () => ({ ok: true as const, value: { names: [] as string[] } }))
+  const extraToolGrants = vi.fn(async () => ({
+    ok: true as const,
+    value: {
+      settingsFence: `fixture-host:${settingsRevision}`,
+      writable: true,
+      profileScopeAvailable: true,
+      profileName: 'web',
+      configId: '',
+      catalog: [] as string[],
+      grants: [],
+      members: [],
+    },
+  }))
+  const mutateExtraToolGrants = vi.fn(async () => {
+    settingsRevision += 1
+    return {
+      ok: true as const,
+      value: {
+        settingsFence: `fixture-host:${settingsRevision}`,
+        writable: true,
+        profileScopeAvailable: true,
+        profileName: 'web',
+        configId: '',
+        catalog: [] as string[],
+        grants: [],
+        members: [],
+      },
+    }
+  })
 
   return {
     humanProfile,
@@ -167,6 +196,8 @@ export function createSettingsAndSubscriptionsDouble(options?: {
     settingsDescribe,
     settingsMutate,
     toolCatalog,
+    extraToolGrants,
+    mutateExtraToolGrants,
     loadSubscriptions,
     loadSubscriptionLogs,
     testSubscriptionDraft,

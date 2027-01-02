@@ -94,6 +94,243 @@ export interface AgentTeamManagerOverviewRequest {
   readonly memberRef?: AgentTeamMemberId
   /** Bound per collection, 1–100. A collection this bound cut says so; nothing is truncated silently. */
   readonly limit?: number
+  /** On-demand bounded extra-tool search, diagnosis, or narrow-shared impact preview. */
+  readonly extraTools?: AgentTeamManagerExtraToolsQuery
+}
+
+/** Bounded extra-tool query, diagnosis, or shared-scope narrowing preview on `team_overview`. */
+export interface AgentTeamManagerExtraToolsQuery {
+  /** Filter by verified service id or exact name prefix (case-insensitive). */
+  readonly service?: string
+  /** Case-insensitive keyword search over tool name and sanitized short description. */
+  readonly query?: string
+  /** Scope to one Member (defaults to top-level `memberRef` when omitted). */
+  readonly memberRef?: AgentTeamMemberId
+  /** Filter by approval/assignment state. Defaults to `'all'`. */
+  readonly filter?: 'all' | 'assignable' | 'assigned' | 'shared' | 'subscribed' | 'pending-reapproval' | 'unavailable' | 'unapproved'
+  /** Maximum items per page (1–50, default 20). */
+  readonly limit?: number
+  /** Opaque continuation cursor returned by a previous truncated page. */
+  readonly cursor?: string
+  /** Explain why one exact tool name is currently usable or blocked for the target Member or profile. */
+  readonly diagnoseTool?: string
+  /** Read-only impact preview of narrowing shared tools to specific Members by role. */
+  readonly previewNarrowShared?: {
+    readonly toolNames?: readonly string[]
+    readonly targetMemberRefs: readonly AgentTeamMemberId[]
+  }
+  /** Read-only preview of subscribing, re-confirming, converting to fixed list, or removing a verified MCP service group. */
+  readonly previewSubscription?: {
+    readonly serviceId: string
+    readonly action: 'subscribe' | 'reconfirm' | 'stop-keep-current' | 'remove-group'
+    readonly excludeToolNames?: readonly string[]
+  }
+}
+
+export type AgentTeamManagerExtraToolSource =
+  | 'legacy-shared'
+  | 'pool-shared'
+  | 'direct'
+  | 'subscribed'
+  | 'pending-reapproval'
+  | 'assignable'
+  | 'unapproved'
+
+export type AgentTeamManagerExtraToolAvailability =
+  | 'available'
+  | 'on-demand'
+  | 'service-retired'
+  | 'offline'
+  | 'unapproved'
+  | 'blocked-by-baseline'
+  | 'profile-scope-unavailable'
+
+export interface AgentTeamManagerExtraToolItem {
+  readonly name: string
+  /** Stable approval ref (`grantId`) for assignable pool items; absent for shared or unapproved items. */
+  readonly grantRef?: string
+  readonly approvedRevision?: number
+  readonly source: AgentTeamManagerExtraToolSource
+  readonly availability: AgentTeamManagerExtraToolAvailability
+  readonly assignedToMember?: boolean
+  /** Sanitized short description (no schemas, framing tags, or credentials); absent when unverified. */
+  readonly description?: string
+  readonly descriptionStatus: 'provided' | 'unverified'
+  readonly serviceId?: string
+  readonly rawName?: string
+  readonly assignedMemberCount: number
+}
+
+export type AgentTeamManagerExtraToolDiagnosisStatus =
+  | 'usable-shared'
+  | 'usable-direct'
+  | 'usable-subscribed'
+  | 'pending-reapproval'
+  | 'service-retired'
+  | 'not-assigned'
+  | 'unapproved'
+  | 'offline'
+  | 'member-not-enabled'
+  | 'profile-scope-unavailable'
+  | 'blocked-by-baseline'
+  | 'blocked-by-protected'
+  | 'not-found'
+
+export interface AgentTeamManagerExtraToolDiagnosis {
+  readonly toolName: string
+  readonly memberRef?: AgentTeamMemberId
+  readonly usable: boolean
+  readonly status: AgentTeamManagerExtraToolDiagnosisStatus
+  readonly reasons: readonly string[]
+  readonly nextStep: string
+}
+
+export interface AgentTeamManagerNarrowSharedPreview {
+  readonly previewVersion?: string
+  readonly tools: readonly {
+    readonly name: string
+    readonly source: 'legacy-shared' | 'pool-shared'
+    readonly registered: boolean
+    readonly onDemand?: boolean
+    readonly isBaseline: boolean
+  }[]
+  readonly toolCount: number
+  readonly retainCount: number
+  readonly loseCount: number
+  readonly truncated: boolean
+  readonly retainMembers: readonly AgentTeamManagerImpactMember[]
+  readonly losingMembers: readonly AgentTeamManagerImpactMember[]
+  readonly webActionHint: string
+}
+
+interface AgentTeamManagerImpactMember {
+  readonly memberRef: AgentTeamMemberId
+  readonly handle: string
+  readonly workspaceIds: readonly WorkspaceId[]
+}
+
+export interface AgentTeamManagerExtraToolServiceView {
+  readonly serviceId: string
+  readonly serverName: string
+  readonly active: boolean
+  readonly retiredRevision?: number
+  readonly approvedAssignableCount: number
+  readonly subscribedByMember?: boolean
+  readonly confirmedRevision?: number
+  readonly pendingReapprovalCount?: number
+}
+
+export interface AgentTeamManagerSubscriptionPreview {
+  readonly previewVersion?: string
+  readonly previewRef?: string
+  readonly action: 'subscribe' | 'reconfirm' | 'stop-keep-current' | 'remove-group'
+  readonly serviceId: string
+  readonly serverName: string
+  readonly active: boolean
+  readonly memberRef?: AgentTeamMemberId
+  readonly currentConfirmedRevision?: number
+  readonly nextConfirmedRevision?: number
+  readonly keptCount: number
+  readonly offlineKeptCount: number
+  readonly addedCount: number
+  readonly removedCount: number
+  readonly keptTools: readonly string[]
+  readonly addedTools: readonly string[]
+  readonly removedTools: readonly string[]
+  readonly sharedBlockers?: readonly string[]
+  readonly futureFollowAfterChange: boolean
+  readonly confirmationWarning: string
+}
+
+export interface AgentTeamManagerExtraToolsResult {
+  readonly profileScopeAvailable: boolean
+  readonly profileName?: string
+  /** Opaque Host fence for optimistic freshness checks on subsequent Manager writes. */
+  readonly previewVersion?: string
+  /**
+   * Stable preview ref pinning the exact matched assignable `grantId`s when
+   * `truncated === false` and at least one assignable item matched.
+   * Absent when truncated so a truncated page can never be committed as the full set.
+   */
+  readonly matchedSelectionRef?: string
+  readonly matchedAssignableCount: number
+  readonly totalMatched: number
+  readonly returnedCount: number
+  readonly truncated: boolean
+  readonly nextCursor?: string
+  readonly counts: {
+    readonly assignable: number
+    readonly shared: number
+    readonly unavailable: number
+    readonly unapproved: number
+  }
+  readonly items: readonly AgentTeamManagerExtraToolItem[]
+  readonly services?: readonly AgentTeamManagerExtraToolServiceView[]
+  readonly diagnosis?: AgentTeamManagerExtraToolDiagnosis
+  readonly narrowSharedPreview?: AgentTeamManagerNarrowSharedPreview
+  readonly subscriptionPreview?: AgentTeamManagerSubscriptionPreview
+  readonly note?: string
+}
+
+/** Compact per-Member extra-tool counts on `team_overview(memberRef)`. */
+export interface AgentTeamManagerMemberExtraToolsSummary {
+  readonly profileScopeAvailable: boolean
+  readonly sharedCount: number
+  readonly directCount: number
+  readonly subscriptionCount: number
+  readonly pendingReapprovalCount: number
+  readonly unavailableCount: number
+}
+
+/**
+ * Extra-tool assignment and service-subscription change shared by
+ * `member_create` and `member_update`.
+ */
+export type AgentTeamManagerExtraToolsChange =
+  | {
+      readonly mode: 'add' | 'remove' | 'replace'
+      /** Stable approval refs (`grantRef` / `grantId`) from `team_overview(extraTools)`. */
+      readonly grantRefs?: readonly string[]
+      /** Stable preview ref (`matchedSelectionRef`) from a non-truncated `team_overview(extraTools)` preview. */
+      readonly previewRef?: string
+      /** Preview version (`previewVersion`) from `team_overview(extraTools)`; required and verified against current Host fence. */
+      readonly previewVersion: string
+    }
+  | {
+      readonly mode: 'clear'
+      /** Preview version (`previewVersion`) from `team_overview(extraTools)`; required and verified against current Host fence. */
+      readonly previewVersion: string
+    }
+  | {
+      readonly mode: 'subscribe' | 'reconfirm-subscription' | 'unsubscribe-remove'
+      /** Verified MCP service identifier (`serviceId`) from `team_overview(extraTools)`. */
+      readonly serviceId: string
+      /** Preview version (`previewVersion`) from `team_overview(extraTools)`; required and verified against current Host fence. */
+      readonly previewVersion: string
+    }
+  | {
+      readonly mode: 'unsubscribe-keep-current'
+      /** Verified MCP service identifier (`serviceId`) to stop following while keeping current grants (minus exclusions) as a fixed direct list. */
+      readonly serviceId: string
+      /** Optional previewRef from `previewSubscription(action: 'stop-keep-current')`. */
+      readonly previewRef?: string
+      /** Optional tool names to exclude when converting to a fixed direct list (rejected if shared). */
+      readonly excludeToolNames?: readonly string[]
+      /** Preview version (`previewVersion`) from `team_overview(extraTools)`; required and verified against current Host fence. */
+      readonly previewVersion: string
+    }
+
+/** Current Host-authoritative extra-tool state read back after a Manager Member write or replay. */
+export interface AgentTeamManagerExtraToolsWriteReadback {
+  readonly profileScopeAvailable: boolean
+  readonly personalCount: number
+  readonly sharedCount: number
+  readonly subscriptionCount?: number
+  readonly pendingReapprovalCount?: number
+  readonly unavailableCount: number
+  readonly effectiveToolNames: readonly string[]
+  readonly unavailableToolNames: readonly string[]
+  readonly note?: string
 }
 
 /** One Workspace in the Host directory, carrying the checkout path a later write would target. */
@@ -164,6 +401,8 @@ export interface AgentTeamManagerMemberDetail {
   /** The Member's actual private directory. Never its contents, credentials, or Session bodies. */
   readonly privateMemoryPath: string
   readonly owns: readonly AgentTeamOwnedProject[]
+  /** Compact extra-tool summary for this Member in the current profile scope. */
+  readonly extraToolsSummary?: AgentTeamManagerMemberExtraToolsSummary
 }
 
 /**
@@ -193,6 +432,8 @@ export interface AgentTeamManagerOverview {
   readonly truncated: { readonly workspaces: boolean; readonly projects: boolean; readonly members: boolean }
   /** Present only when the request named a `memberRef`. */
   readonly member?: AgentTeamManagerMemberDetail
+  /** Present only when the request included an `extraTools` query. */
+  readonly extraTools?: AgentTeamManagerExtraToolsResult
 }
 
 /**
@@ -276,6 +517,8 @@ export interface AgentTeamManagerMemberCreateRequest {
   /** Creation always names a route, validated against the model controller's model catalog. */
   readonly model: AgentTeamModelSelection
   readonly capabilities?: AgentTeamMemberCapabilities
+  /** Optional initial extra-tool assignment in the current profile scope (`add` / `replace` / `clear`). */
+  readonly extraTools?: AgentTeamManagerExtraToolsChange
 }
 
 /** A created Member with the participation set the Host seeded and its live standing after the write. */
@@ -284,6 +527,8 @@ export interface AgentTeamManagerMemberCreateResult extends AgentTeamManagerWrit
   readonly workspaceIds: readonly WorkspaceId[]
   /** A committed Member whose activation failed reads unavailable with its diagnostic, never as an uncommitted write. */
   readonly status: AgentTeamAgentMemberStatus
+  /** Current Host-authoritative extra-tool readback when `extraTools` was requested. */
+  readonly extraTools?: AgentTeamManagerExtraToolsWriteReadback
 }
 
 /** What the manager asks when it records a Project's shared goal. */
@@ -373,6 +618,8 @@ export interface AgentTeamManagerMemberUpdateRequest {
   readonly model?: AgentTeamModelSelection
   /** A replacement capability intent; absent keeps the stored override, and `null` clears it back to the full surface. */
   readonly capabilities?: AgentTeamMemberCapabilities | null
+  /** Optional extra-tool assignment change in the current profile scope; absent leaves personal grants untouched. */
+  readonly extraTools?: AgentTeamManagerExtraToolsChange
 }
 
 /** An edited Member with its standing after the write and how far the stored configuration reached the live runtime. */
@@ -381,6 +628,8 @@ export interface AgentTeamManagerMemberUpdateResult extends AgentTeamManagerWrit
   /** A failed live apply reads `failed:model-apply` or `failed:capability-apply` here and as the Member's own diagnostic in `status`, never as an uncommitted write. */
   readonly status: AgentTeamAgentMemberStatus
   readonly effect: AgentTeamManagerMemberEffect
+  /** Current Host-authoritative extra-tool readback when `extraTools` was requested. */
+  readonly extraTools?: AgentTeamManagerExtraToolsWriteReadback
 }
 
 /** The lifecycle actions the manager surface holds; `recover` is a runtime operation with no ledger record. */

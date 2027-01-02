@@ -262,15 +262,47 @@ function isUnknownToCatalog(cause: unknown): boolean {
   return cause instanceof Error && cause.message.startsWith('sessions.retain: unknown session ')
 }
 
+/** Prefill the manager Session's composer without ever sending the message automatically. */
+function prefillManagerDraftImpl(
+  ctx: ClientContext,
+  sessionId: AgentTeamClientMemberStatus['member']['sessionId'],
+  prompt: string,
+): void {
+  if (prompt.trim() === '') return
+  const sessions = ctx.sessions as unknown as ISessions
+  const binding = typeof sessions.binding === 'function' ? sessions.binding(sessionId) : undefined
+  if (binding !== undefined && typeof ctx.conversation?.input?.requestDraftInitialization === 'function') {
+    ctx.conversation.input.requestDraftInitialization(binding, { prompt, whenDraftExists: 'append' })
+  }
+}
+
 /** Enter the durable manager destination; its runtime id is resolved by the gate before the shipped Conversation returns. */
-function selectManagerImpl(ctx: ClientContext, navigation: TeamNavigation): void {
+function selectManagerImpl(
+  ctx: ClientContext,
+  navigation: TeamNavigation,
+  options?: { readonly workspaceId?: WorkspaceId | undefined; readonly draftPrompt?: string | undefined },
+): void {
+  const safeOptions = options !== undefined && typeof options === 'object' && !('nativeEvent' in options) ? options : undefined
+  const draftPrompt = typeof safeOptions?.draftPrompt === 'string' && safeOptions.draftPrompt.trim() !== '' ? safeOptions.draftPrompt : undefined
+  const workspaceId = typeof safeOptions?.workspaceId === 'string' ? safeOptions.workspaceId : undefined
   const snapshot = navigation.getSnapshot()
   const current = currentMainSessionId(ctx)
   const managerSessions = openedManagerSessions.get(ctx) ?? new Set<string>()
   openedManagerSessions.set(ctx, managerSessions)
   const returnTo = snapshot.memberSessionId === undefined && snapshot.manager !== true && current !== undefined
     && !(openedMemberSessions.get(ctx)?.has(current) ?? false) && !managerSessions.has(current) ? current : undefined
-  navigation.actions().selectManager(returnTo)
+  if (snapshot.manager === true && snapshot.managerSessionId !== undefined
+    && (workspaceId === undefined || snapshot.workspaceId === workspaceId)) {
+    if (draftPrompt !== undefined) {
+      prefillManagerDraftImpl(ctx, snapshot.managerSessionId, draftPrompt)
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>('[data-composer-input][contenteditable="true"]')?.focus()
+      })
+    }
+    ctx.layout.selectPanel(null)
+    return
+  }
+  navigation.actions().selectManager(returnTo, workspaceId, draftPrompt)
   ctx.layout.selectPanel(null)
 }
 
@@ -395,6 +427,7 @@ function teamSharedRemotes(
     // Member detail's reminder list and cancel: a Human surface over the same Host authority
     // the Member's own `team_reminder` tool uses, so a reminder is withdrawn exactly once.
     loadMemberReminders: (request: AgentTeamMemberReminderListRequest) => ctx.remote.agentTeam.memberReminders(request),
+    loadExtraToolGrants: (request: Parameters<typeof ctx.remote.agentTeam.extraToolGrants>[0]) => ctx.remote.agentTeam.extraToolGrants(request),
     cancelMemberReminder: (request: Omit<AgentTeamMemberReminderCancelRequest, 'actor'>) => ctx.remote.agentTeam.cancelMemberReminder(request),
     // The Human's Worker controls: the same Host stop transaction a Member's tool
     // uses, read by the Member the edit surface belongs to.
@@ -416,6 +449,7 @@ function teamSharedRemotes(
     },
     loadManagerSession: (request: AgentTeamManagerSessionRequest) => ctx.remote.agentTeam.managerSession(request),
     openResolvedManagerSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], workspaceId: WorkspaceId) => openResolvedManagerSessionImpl(ctx, navigation, sessionId, workspaceId),
+    applyManagerDraftPrompt: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], prompt: string) => { prefillManagerDraftImpl(ctx, sessionId, prompt) },
     showManagerWorkspaceEmpty: () => { showManagerWorkspaceEmptyImpl(ctx, navigation) },
   }
 }
@@ -433,7 +467,7 @@ function teamSeatInject(
     ...navigation.actions(),
     // The rail row is a destination: leaving Team mode also hands the column back to the conversation.
     leaveTeam: () => { navigation.actions().leaveTeamForConversation(() => { ctx.layout.selectPanel(null) }) },
-    selectManager: () => { selectManagerImpl(ctx, navigation) },
+    selectManager: (options?: { readonly workspaceId?: WorkspaceId | undefined; readonly draftPrompt?: string | undefined }) => { selectManagerImpl(ctx, navigation, options) },
     ...sharedRemotes,
     ...(name === 'main' ? {
       // A committed durable read consumes mention markers; the Host's changes stream never wakes on reads,
@@ -566,17 +600,13 @@ function prepareTeamSettings(ctx: ClientContext) {
   const teamConfig = rowForm === undefined ? undefined : new TeamConfigController(teamConfigScope(rowForm, refreshSettingsRowFence))
   const workerConfig = rowForm === undefined ? undefined : new WorkerConfigController(workerConfigScope(rowForm, refreshSettingsRowFence))
   const wakeRecycleConfig = rowForm === undefined ? undefined : new WakeRecycleConfigController(wakeRecycleConfigScope(rowForm, refreshSettingsRowFence))
-  // The extra-tool editor writes the settings namespace directly. The shared
-  // ConfigForm loses the conflict/rejection distinction and also reloads before
-  // the Human can review a stale draft.
+  // The extra-tool grant pool editor writes through the Host Remote so the Host
+  // owns approval IDs, protected/baseline checks, and shared-to-per-member staging.
   const extraToolGrants = new ExtraToolGrantsController({
-    namespace: HUMAN_PROFILE_SETTINGS_NAMESPACE,
-    settings: {
-      describe: () => ctx.remote.settings.describe(),
-      mutate: (namespace, ops, expectedRevision) => ctx.remote.settings.mutate(namespace, [...ops], expectedRevision),
-    },
-    catalog: {
-      load: () => ctx.remote.agentTeam.toolCatalog({}),
+    remote: {
+      load: () => ctx.remote.agentTeam.extraToolGrants({}),
+      mutate: request => ctx.remote.agentTeam.mutateExtraToolGrants(request),
+      probeMcpServer: request => ctx.remote.agentTeam.probeMcpServer(request),
     },
   })
   return {

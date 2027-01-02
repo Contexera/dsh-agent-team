@@ -9,7 +9,7 @@ import { TeamManagerGate } from './TeamManagerGate.tsx'
 import { TeamWorkspaceOverview } from './TeamWorkspaceOverview.tsx'
 import css from './conversation.module.css'
 
-export function TeamConversation({ t, useWorkspaces, navigation, drafts, humanIdentity, putAttachment, getAttachment, openAttachment, loadAttachmentApplications, loadProjects, loadTaskBoard, readThread, loadThreadHistory, threadObservations, subscribeChanges, loadMembers, loadInbox, postMainMessage, startThread, readMainStream, mainStreamHistory, reply, changeAttention, transferTask, changeTask, promoteThread, selectThread, selectDiscussion, closeDiscussion, selectProject, selectWorkspace, selectManager, backToWorkspace, resolveTaskRefs, resolveThreadRefs, resolveMessageRefs, openMemberSession, loadManagerSession, openResolvedManagerSession, showManagerWorkspaceEmpty, resolveManagerSession, loadSubscriptions, loadSubscriptionLogs, pauseSubscription, resumeSubscription, deleteSubscription, addMember, createProject, addProjectOwner, loadModels }: TeamConversationProps) {
+export function TeamConversation({ t, useWorkspaces, navigation, drafts, humanIdentity, putAttachment, getAttachment, openAttachment, loadAttachmentApplications, loadProjects, loadTaskBoard, readThread, loadThreadHistory, threadObservations, subscribeChanges, loadMembers, loadInbox, postMainMessage, startThread, readMainStream, mainStreamHistory, reply, changeAttention, transferTask, changeTask, promoteThread, selectThread, selectDiscussion, closeDiscussion, selectProject, selectWorkspace, selectManager, backToWorkspace, resolveTaskRefs, resolveThreadRefs, resolveMessageRefs, openMemberSession, loadManagerSession, openResolvedManagerSession, applyManagerDraftPrompt, consumeManagerDraftPrompt, showManagerWorkspaceEmpty, resolveManagerSession, loadSubscriptions, loadSubscriptionLogs, pauseSubscription, resumeSubscription, deleteSubscription, addMember, createProject, addProjectOwner, loadModels }: TeamConversationProps) {
   const navigationState = useSyncExternalStore(navigation.subscribe, navigation.getSnapshot, navigation.getSnapshot)
   const identity = useHumanIdentity(humanIdentity)
   const humanName = identity.name ?? t('human')
@@ -17,7 +17,7 @@ export function TeamConversation({ t, useWorkspaces, navigation, drafts, humanId
   const current = workspaces.find(workspace => workspace.workspaceId === navigationState.workspaceId)
   const managerWorkspaceId = workspaces.length > 0 ? (current?.workspaceId ?? workspaces[0]?.workspaceId) : navigationState.workspaceId
   if (navigationState.manager === true) {
-    return <TeamManagerGate navigation={navigation} {...(managerWorkspaceId === undefined ? {} : { workspaceId: managerWorkspaceId })} loadManagerSession={loadManagerSession} openResolvedManagerSession={openResolvedManagerSession} resolveManagerSession={resolveManagerSession} showManagerWorkspaceEmpty={showManagerWorkspaceEmpty} t={t} />
+    return <TeamManagerGate navigation={navigation} {...(managerWorkspaceId === undefined ? {} : { workspaceId: managerWorkspaceId })} loadManagerSession={loadManagerSession} openResolvedManagerSession={openResolvedManagerSession} applyManagerDraftPrompt={applyManagerDraftPrompt} consumeManagerDraftPrompt={consumeManagerDraftPrompt} resolveManagerSession={resolveManagerSession} showManagerWorkspaceEmpty={showManagerWorkspaceEmpty} t={t} />
   }
   if (navigationState.inbox === true) {
     // The Inbox page is global; selecting it clears the Project/Thread faces, so this face owns the seat while the flag stands.

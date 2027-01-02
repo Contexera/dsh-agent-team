@@ -30,6 +30,10 @@ export interface RecoveryEntry {
 /** One entry per model-facing fault, naming the next action and its value. Lookup is by exact kind so a new kind cannot inherit a neighbour's sentence. */
 export const RECOVERY_REGISTRY: readonly RecoveryEntry[] = Object.freeze([
   {
+    kind: 'mcp_already_subscribed',
+    sentence: () => "Preview action 'reconfirm' in team_overview. Only after Human confirmation, use member_update mode 'reconfirm-subscription' to include re-approved tools.",
+  },
+  {
     kind: 'unread_required',
     sentence: ({ threadRef, taskRef, completeFacts }: RecoveryContext) => [
       completeFacts

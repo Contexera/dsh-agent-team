@@ -1,5 +1,5 @@
 import { projectRefOf, service } from './host-access.ts'
-import type { AgentTeamMemberId, AgentTeamModelSelection, AgentTeamManagerSessionEvidenceFailureKind, AgentTeamManagerSessionEvidenceLocator, AgentTeamManagerSessionEvidenceState, AgentTeamMemberCapabilities, AgentTeamOwnedProject, AgentTeamRequestId, AgentTeamProjectRef } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamMemberId, AgentTeamModelSelection, AgentTeamManagerExtraToolsChange, AgentTeamManagerExtraToolsQuery, AgentTeamManagerExtraToolsResult, AgentTeamManagerExtraToolsWriteReadback, AgentTeamManagerSessionEvidenceFailureKind, AgentTeamManagerSessionEvidenceLocator, AgentTeamManagerSessionEvidenceState, AgentTeamMemberCapabilities, AgentTeamOwnedProject, AgentTeamRequestId, AgentTeamProjectRef } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { memberCreateOutput, memberStateOutput, memberUpdateOutput, memberWorkspaceOutput, projectCreateOutput,
@@ -20,12 +20,45 @@ export const teamOverview = defineTool({
   parameters: {
     workspaceId: { type: 'string', description: "Narrow to one Workspace id exactly as listed in the overview. An unknown id is refused rather than answered as empty." },
     projectRef: { type: 'string', description: "Full branded Project ref exactly as returned by Team tools, including the 'project:' prefix. An unambiguous abbreviation of the first 6+ UUID hex characters also resolves; an unknown ref is refused rather than answered as empty." },
-    memberRef: { type: 'string', description: "Full branded Member ref exactly as returned by Team tools, including the 'member:' prefix. Reading one adds its full standing, its private directory path, its owned Projects, the last Agent owner and active subscription responder risks across Workspaces, and the locator for its current Session." },
+    memberRef: { type: 'string', description: "Full branded Member ref exactly as returned by Team tools, including the 'member:' prefix. Reading one adds its full standing, its private directory path, its owned Projects, its extra-tool counts summary, the last Agent owner and active subscription responder risks across Workspaces, and the locator for its current Session." },
     limit: { type: 'number', description: 'Maximum entries per collection — Workspaces, Projects and Members are each bounded separately — as an integer from 1 to 100; the default is 50. A collection the bound cuts is reported in `truncated`, so raise this or narrow the scope instead of assuming the Team is that small.' },
+    extraTools: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'On-demand bounded extra-tool discovery, diagnosis, or shared-scope narrowing preview. Only approved tools can be assigned; new approvals, revocations, and shared-scope changes belong in Web Team settings. Never assume an unloaded tool is read-only from its name alone.',
+      properties: {
+        service: { type: 'string', description: 'Filter by verified service id or exact tool-name prefix (e.g. "github").' },
+        query: { type: 'string', description: 'Case-insensitive keyword search over tool name and sanitized short description.' },
+        memberRef: { type: 'string', description: 'Optional Member ref to scope assignment status or diagnosis (defaults to top-level memberRef).' },
+        filter: { type: 'string', enum: ['all', 'assignable', 'assigned', 'shared', 'subscribed', 'pending-reapproval', 'unavailable', 'unapproved'], description: 'Filter by approval/assignment state; defaults to "all".' },
+        limit: { type: 'number', description: 'Maximum extra-tool items per page (1–50, default 20).' },
+        cursor: { type: 'string', description: 'Opaque continuation cursor from a previous truncated extraTools page.' },
+        diagnoseTool: { type: 'string', description: 'Explain why one exact tool name is usable or blocked for the target Member or profile.' },
+        previewNarrowShared: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Read-only preview of narrowing shared extra tools to specific Members by role. Manager never mutates shared scope; Human confirms and applies in Web Team settings.',
+          properties: {
+            toolNames: { type: 'array', items: { type: 'string' }, description: 'Shared tool names to preview; omit for the first 20 shared tools and total counts.' },
+            targetMemberRefs: { type: 'array', required: true, items: { type: 'string' }, description: 'Member refs that would retain access after narrowing.' },
+          },
+        },
+        previewSubscription: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'Read-only preview of subscribing to a verified MCP service, re-confirming re-approved tools, stopping following while keeping current grants (with optional exclusions), or removing the service group.',
+          properties: {
+            serviceId: { type: 'string', required: true, description: 'Verified MCP serviceId from team_overview(extraTools).' },
+            action: { type: 'string', required: true, enum: ['subscribe', 'reconfirm', 'stop-keep-current', 'remove-group'], description: 'Subscription preview action.' },
+            excludeToolNames: { type: 'array', items: { type: 'string' }, description: 'Optional tool names to exclude when converting to a fixed list (stop-keep-current).' },
+          },
+        },
+      },
+    },
   },
   output: teamOverviewOutput,
   async execute(rawArgs, exec) {
-    const args = blankToAbsent(rawArgs, ['workspaceId', 'projectRef', 'memberRef', 'limit'])
+    const args = blankToAbsent(rawArgs, ['workspaceId', 'projectRef', 'memberRef', 'limit', 'extraTools'])
     const agent = exec.agent
     if (agent === undefined) throw new Error('team_overview requires an Agent session')
     const host = service(agent)
@@ -34,6 +67,7 @@ export const teamOverview = defineTool({
       ...(args.projectRef === undefined ? {} : { projectRef: projectRefOf(args.projectRef) as AgentTeamProjectRef }),
       ...(args.memberRef === undefined ? {} : { memberRef: args.memberRef as AgentTeamMemberId }),
       ...(args.limit === undefined ? {} : { limit: args.limit }),
+      ...(args.extraTools === undefined ? {} : { extraTools: args.extraTools as unknown as AgentTeamManagerExtraToolsQuery }),
     })
     // The locator is a second read because it is a Session fact, not a ledger
     // one: the Host resolves the Member's current Session and asks the backend
@@ -43,6 +77,7 @@ export const teamOverview = defineTool({
       ...(overview.member.capabilities === undefined ? {} : { capabilities: managerCapabilitiesView(overview.member.capabilities) }),
       privateMemoryPath: overview.member.privateMemoryPath,
       owns: overview.member.owns.map(owned => managerOwnedProject(owned)),
+      ...(overview.member.extraToolsSummary === undefined ? {} : { extraToolsSummary: { ...overview.member.extraToolsSummary } }),
       impact: { suspended: overview.member.impact.suspended, projects: overview.member.impact.projects.map(project => ({
         ...project, subscriptions: [...project.subscriptions], returningTaskNumbers: [...project.returningTaskNumbers],
       })) },
@@ -82,9 +117,117 @@ export const teamOverview = defineTool({
       switches: { worker: overview.switches.worker },
       truncated: { workspaces: overview.truncated.workspaces, projects: overview.truncated.projects, members: overview.truncated.members },
       ...(detail === undefined ? {} : { member: detail }),
+      ...(overview.extraTools === undefined ? {} : { extraTools: managerExtraToolsView(overview.extraTools) }),
     }
   },
 })
+
+function managerExtraToolsView(result: AgentTeamManagerExtraToolsResult) {
+  return {
+    profileScopeAvailable: result.profileScopeAvailable,
+    ...(result.profileName === undefined ? {} : { profileName: result.profileName }),
+    ...(result.previewVersion === undefined ? {} : { previewVersion: result.previewVersion }),
+    ...(result.matchedSelectionRef === undefined ? {} : { matchedSelectionRef: result.matchedSelectionRef }),
+    matchedAssignableCount: result.matchedAssignableCount,
+    totalMatched: result.totalMatched,
+    returnedCount: result.returnedCount,
+    truncated: result.truncated,
+    ...(result.nextCursor === undefined ? {} : { nextCursor: result.nextCursor }),
+    counts: { ...result.counts },
+    items: result.items.map(item => ({
+      name: item.name,
+      ...(item.grantRef === undefined ? {} : { grantRef: item.grantRef }),
+      ...(item.approvedRevision === undefined ? {} : { approvedRevision: item.approvedRevision }),
+      source: item.source,
+      availability: item.availability,
+      ...(item.assignedToMember === undefined ? {} : { assignedToMember: item.assignedToMember }),
+      ...(item.description === undefined ? {} : { description: item.description }),
+      descriptionStatus: item.descriptionStatus,
+      ...(item.serviceId === undefined ? {} : { serviceId: item.serviceId }),
+      ...(item.rawName === undefined ? {} : { rawName: item.rawName }),
+      assignedMemberCount: item.assignedMemberCount,
+    })),
+    ...(result.services === undefined ? {} : {
+      services: result.services.map(service => ({
+        serviceId: service.serviceId,
+        serverName: service.serverName,
+        active: service.active,
+        ...(service.retiredRevision === undefined ? {} : { retiredRevision: service.retiredRevision }),
+        approvedAssignableCount: service.approvedAssignableCount,
+        ...(service.subscribedByMember === undefined ? {} : { subscribedByMember: service.subscribedByMember }),
+        ...(service.confirmedRevision === undefined ? {} : { confirmedRevision: service.confirmedRevision }),
+        ...(service.pendingReapprovalCount === undefined ? {} : { pendingReapprovalCount: service.pendingReapprovalCount }),
+      })),
+    }),
+    ...(result.diagnosis === undefined ? {} : {
+      diagnosis: {
+        toolName: result.diagnosis.toolName,
+        ...(result.diagnosis.memberRef === undefined ? {} : { memberRef: result.diagnosis.memberRef }),
+        usable: result.diagnosis.usable,
+        status: result.diagnosis.status,
+        reasons: [...result.diagnosis.reasons],
+        nextStep: result.diagnosis.nextStep,
+      },
+    }),
+    ...(result.narrowSharedPreview === undefined ? {} : {
+      narrowSharedPreview: {
+        ...(result.narrowSharedPreview.previewVersion === undefined ? {} : { previewVersion: result.narrowSharedPreview.previewVersion }),
+        tools: result.narrowSharedPreview.tools.map(tool => ({
+          name: tool.name,
+          source: tool.source,
+          registered: tool.registered,
+          ...(tool.onDemand ? { onDemand: true } : {}),
+          isBaseline: tool.isBaseline,
+        })),
+        toolCount: result.narrowSharedPreview.toolCount,
+        retainCount: result.narrowSharedPreview.retainCount,
+        loseCount: result.narrowSharedPreview.loseCount,
+        truncated: result.narrowSharedPreview.truncated,
+        retainMembers: result.narrowSharedPreview.retainMembers.map(member => ({ ...member, workspaceIds: [...member.workspaceIds] })),
+        losingMembers: result.narrowSharedPreview.losingMembers.map(member => ({ ...member, workspaceIds: [...member.workspaceIds] })),
+        webActionHint: result.narrowSharedPreview.webActionHint,
+      },
+    }),
+    ...(result.subscriptionPreview === undefined ? {} : {
+      subscriptionPreview: {
+        ...(result.subscriptionPreview.previewVersion === undefined ? {} : { previewVersion: result.subscriptionPreview.previewVersion }),
+        ...(result.subscriptionPreview.previewRef === undefined ? {} : { previewRef: result.subscriptionPreview.previewRef }),
+        action: result.subscriptionPreview.action,
+        serviceId: result.subscriptionPreview.serviceId,
+        serverName: result.subscriptionPreview.serverName,
+        active: result.subscriptionPreview.active,
+        ...(result.subscriptionPreview.memberRef === undefined ? {} : { memberRef: result.subscriptionPreview.memberRef }),
+        ...(result.subscriptionPreview.currentConfirmedRevision === undefined ? {} : { currentConfirmedRevision: result.subscriptionPreview.currentConfirmedRevision }),
+        ...(result.subscriptionPreview.nextConfirmedRevision === undefined ? {} : { nextConfirmedRevision: result.subscriptionPreview.nextConfirmedRevision }),
+        keptCount: result.subscriptionPreview.keptCount,
+        offlineKeptCount: result.subscriptionPreview.offlineKeptCount,
+        addedCount: result.subscriptionPreview.addedCount,
+        removedCount: result.subscriptionPreview.removedCount,
+        keptTools: [...result.subscriptionPreview.keptTools],
+        addedTools: [...result.subscriptionPreview.addedTools],
+        removedTools: [...result.subscriptionPreview.removedTools],
+        ...(result.subscriptionPreview.sharedBlockers === undefined ? {} : { sharedBlockers: [...result.subscriptionPreview.sharedBlockers] }),
+        futureFollowAfterChange: result.subscriptionPreview.futureFollowAfterChange,
+        confirmationWarning: result.subscriptionPreview.confirmationWarning,
+      },
+    }),
+    ...(result.note === undefined ? {} : { note: result.note }),
+  }
+}
+
+function managerExtraToolsReadbackView(readback: AgentTeamManagerExtraToolsWriteReadback) {
+  return {
+    profileScopeAvailable: readback.profileScopeAvailable,
+    personalCount: readback.personalCount,
+    sharedCount: readback.sharedCount,
+    ...(readback.subscriptionCount === undefined ? {} : { subscriptionCount: readback.subscriptionCount }),
+    ...(readback.pendingReapprovalCount === undefined ? {} : { pendingReapprovalCount: readback.pendingReapprovalCount }),
+    unavailableCount: readback.unavailableCount,
+    effectiveToolNames: [...readback.effectiveToolNames],
+    unavailableToolNames: [...readback.unavailableToolNames],
+    ...(readback.note === undefined ? {} : { note: readback.note }),
+  }
+}
 
 function managerCapabilitiesView(capabilities: AgentTeamMemberCapabilities): {
   tools?: { allow: string[] }
@@ -202,6 +345,18 @@ export const memberCreate = defineTool({
       tools: { type: 'object', additionalProperties: false, properties: { allow: { type: 'array', items: { type: 'string' } } } },
       skills: { type: 'object', additionalProperties: false, properties: { allow: { type: 'array', items: { type: 'string' } } } },
     }, description: 'Optional durable capability intent; absent means the full standard surface. Unknown names drop with a warning rather than failing the write.' },
+    extraTools: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'Optional initial per-Member extra-tool assignment or verified MCP service subscription in the current profile scope. Always include previewVersion from team_overview(extraTools).',
+      properties: {
+        mode: { type: 'string', required: true, enum: ['add', 'replace', 'subscribe', 'clear'], description: '"add"/"replace" assigns grantRefs or previewRef; "subscribe" follows a verified active serviceId (confirm continuous future-write intent first); "clear" leaves personal grants and subscriptions empty.' },
+        grantRefs: { type: 'array', items: { type: 'string' }, description: 'Stable approval refs (grantRef) from team_overview(extraTools). Mutually exclusive with previewRef.' },
+        previewRef: { type: 'string', description: 'Stable matchedSelectionRef from a non-truncated team_overview(extraTools) preview.' },
+        serviceId: { type: 'string', description: 'Verified active MCP serviceId from team_overview(extraTools); required for mode "subscribe".' },
+        previewVersion: { type: 'string', required: true, description: 'Required previewVersion from team_overview(extraTools); verified against current Host grants before commit.' },
+      },
+    },
     requestId: { type: 'string', description: 'Your own idempotency key for this write. Omit it and the Host derives one per call — but then a lost answer cannot be retried by id, so read back with team_overview instead.' },
   },
   output: memberCreateOutput,
@@ -217,12 +372,14 @@ export const memberCreate = defineTool({
       description: args.description,
       model: args.model as AgentTeamModelSelection,
       ...(args.capabilities === undefined ? {} : { capabilities: args.capabilities as AgentTeamMemberCapabilities }),
+      ...(rawArgs.extraTools === undefined ? {} : { extraTools: rawArgs.extraTools as AgentTeamManagerExtraToolsChange }),
     })
     return {
       requestId: result.requestId, outcome: result.outcome,
       receipt: { operationId: result.receipt.operationId, requestId: result.receipt.requestId, sequence: result.receipt.sequence, occurredAt: result.receipt.occurredAt },
       memberRef: result.memberRef, workspaceIds: [...result.workspaceIds],
       status: managerStatusView(result.status),
+      ...(result.extraTools === undefined ? {} : { extraTools: managerExtraToolsReadbackView(result.extraTools) }),
     }
   },
 })
@@ -393,7 +550,20 @@ export const memberUpdate = defineTool({
       tools: { type: 'object', additionalProperties: false, properties: { allow: { type: 'array', items: { type: 'string' } } } },
       skills: { type: 'object', additionalProperties: false, properties: { allow: { type: 'array', items: { type: 'string' } } } },
     }, description: 'A replacement capability intent. Omit to keep the stored override; unknown names drop with a warning rather than failing the write.' },
-    clearCapabilities: { type: 'boolean', description: 'Explicitly restore the full standard surface by clearing the stored capability override. Refused together with capabilities; omit (or false) to keep the override.' },
+    clearCapabilities: { type: 'boolean', description: 'Explicitly restore the full standard surface by clearing the stored capability override. Refused together with capabilities; omit (or false) to keep the override. Never clears personal extra-tool grants.' },
+    extraTools: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'Optional per-Member extra-tool assignment or verified MCP service subscription change in the current profile scope. Omit to keep current grants and subscriptions; always include previewVersion from team_overview(extraTools).',
+      properties: {
+        mode: { type: 'string', required: true, enum: ['add', 'remove', 'replace', 'clear', 'subscribe', 'reconfirm-subscription', 'unsubscribe-keep-current', 'unsubscribe-remove'], description: 'Direct list modes: "add", "remove", "replace", "clear". Subscription modes: "subscribe" (follow verified service), "reconfirm-subscription" (confirm pending re-approved items), "unsubscribe-keep-current" (stop following, convert current items incl. offline to fixed list, optional exclusions), "unsubscribe-remove" (unsubscribe and remove entire service group).' },
+        grantRefs: { type: 'array', items: { type: 'string' }, description: 'Stable approval refs (grantRef) from team_overview(extraTools) for add/remove/replace.' },
+        previewRef: { type: 'string', description: 'Stable previewRef from team_overview(extraTools) for add/remove/replace or unsubscribe-keep-current.' },
+        serviceId: { type: 'string', description: 'Verified MCP serviceId for subscribe, reconfirm-subscription, unsubscribe-keep-current, or unsubscribe-remove.' },
+        excludeToolNames: { type: 'array', items: { type: 'string' }, description: 'Optional exact tool names to exclude when converting via unsubscribe-keep-current (refused if shared).' },
+        previewVersion: { type: 'string', required: true, description: 'Required previewVersion from team_overview(extraTools); verified against current Host grants before commit.' },
+      },
+    },
     requestId: { type: 'string', description: 'Your own idempotency key for this write. Omit it and the Host derives one per call — but then a lost answer cannot be retried by id, so read back with team_overview instead.' },
   },
   output: memberUpdateOutput,
@@ -412,12 +582,14 @@ export const memberUpdate = defineTool({
       ...(args.description === undefined ? {} : { description: args.description }),
       ...(args.model === undefined ? {} : { model: args.model as AgentTeamModelSelection }),
       ...(capabilities === undefined ? {} : { capabilities }),
+      ...(rawArgs.extraTools === undefined ? {} : { extraTools: rawArgs.extraTools as AgentTeamManagerExtraToolsChange }),
     })
     return {
       requestId: result.requestId, outcome: result.outcome,
       receipt: { operationId: result.receipt.operationId, requestId: result.receipt.requestId, sequence: result.receipt.sequence, occurredAt: result.receipt.occurredAt },
       memberRef: result.memberRef, effect: result.effect,
       status: managerStatusView(result.status),
+      ...(result.extraTools === undefined ? {} : { extraTools: managerExtraToolsReadbackView(result.extraTools) }),
     }
   },
 })

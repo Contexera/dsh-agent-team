@@ -73,7 +73,7 @@ npm run test:browser -- --deep
 ### `team-manager`
 
 - **文件与命令：** `scripts/e2e/team-manager.e2e.ts` — `npm run test:browser -- team-manager`
-- **真实 Web/Harness 契约：** 按 Workspace 隔离的 `team-manager` 会话与 Hero 切换、替换与 reload 恢复、stale-read 守卫、跨工作区 Agent 引入/复制配置、从模板创建团队、多工作区任务看板、侧栏投影及普通 Session 恢复。
+- **真实 Web/Harness 契约：** 按 Workspace 隔离的 `team-manager` 会话与 Hero 切换、替换与 reload 恢复、stale-read 守卫、跨 Workspace 引入 Agent 和复制配置、当前 Manager 预填工具调整请求、从模板创建团队、多工作区任务看板、侧栏投影及普通 Session 恢复。
 - **低层测试：** `packages/agent-team/tests/manager-session.spec.ts`、`manager-writes.spec.ts`、`manager-reads.spec.ts`、`manager-skills.spec.ts`。
 - **触发条件：** `team-manager` preset、Manager Session 路由、`cordis.patch.yml` manager 行或 shipped Conversation 槽位改动。
 - **必需证据：** `artifacts/browser/team-manager/`（`1440` 与 `390` 视口）、普通 Session 恢复。
@@ -83,8 +83,8 @@ npm run test:browser -- --deep
 ### `team-settings-and-tools`
 
 - **文件与命令：** `scripts/e2e/team-settings-and-tools.e2e.ts` — `npm run test:browser -- team-settings-and-tools`（alias：`team-settings-nav-icon`）
-- **真实 Web/Harness 契约：** Settings 弹窗 Team 页身份/头像冲突处理、窄屏 `[data-environment]` 容器防溢出，以及 assembled Web 中 profile `extraToolGrants` 授权/撤销/对账。
-- **低层测试：** `packages/client-agent-team/tests/team-settings.client.spec.tsx`（含 `TeamSettingsNavIcon` 图标）、`environment-check.client.spec.tsx`、`team-extra-tool-grants.client.spec.tsx`。
+- **真实 Web/Harness 契约：** Settings Team 页身份/头像冲突、窄屏 `[data-environment]` 防溢出，以及经 Host Remote 的 `extraToolGrants` 按人/共享批准、转按人预览、成员新建/编辑分配、回读与冲突对账。
+- **低层测试：** `packages/client-agent-team/tests/` 中的 `team-settings`、`environment-check`、`team-extra-tool-grants` 与 `team-member-editor` Client spec。
 - **触发条件：** Settings 槽位、Human profile 表单、`extraToolGrants` 或 `EnvironmentCheck` UI 改动。
 - **必需证据：** `artifacts/browser/ui-09/`、`extra-tools/`（`1440` 与 `390` 视口）。
 - **不负责证明：** `team-member` preset 内部的后端工具门禁执行，或已由 Client spec 覆盖的 SVG 路径与文案矩阵。

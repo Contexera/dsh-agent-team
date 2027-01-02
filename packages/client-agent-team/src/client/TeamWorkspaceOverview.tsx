@@ -242,7 +242,7 @@ export function TeamWorkspaceOverview({
           {loaded && !isEmpty && <Button size="sm" variant="outline" onClick={() => { setTemplate('solo-owner-workers') }}>
             {t('workspaceTemplatesButton')}
           </Button>}
-          <Button size="sm" variant="primary" onClick={selectManager}>{t('workspaceOverviewOpenManager')}</Button>
+          <Button size="sm" variant="primary" onClick={() => { selectManager() }}>{t('workspaceOverviewOpenManager')}</Button>
         </div>
       </header>
     </div>

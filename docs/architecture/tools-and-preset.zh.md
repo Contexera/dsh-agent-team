@@ -14,9 +14,10 @@
 ### 执行基线与额外许可
 
 - 每个 Member 启动即由 `member-tool-policy.ts` 限制为 包含 `team_switch_workspace` 的 preset 基线；`capabilities.tools.allow` 仅可收窄基线。
-- profile 级 `extraToolGrants`（`member-tool-grants.ts`）按精确注册名对全部 Member 开放已有外部工具，不挂载插件也不启用内置能力。Team 工具、`working_directory`、`team_worker` 及 DSH 四个树内任务板工具均保留/排除。
-- Host 在 `turn/start` 同步冻结授权并在 `agent/pre-step` 刷新步声明。继承工具经 `tools.restrict()` 隐藏；未授权的 Agent 作用域注册虽仍可见于 schema，但会在 `team:tool-availability` 中标禁并由权威执行守卫拦截。
-- 授权策略安装失败时收紧回无额外授权基线（绝不恢复旧授权）；基线亦失败则在 `agent/pre-step` 拒绝模型请求。
+- 旧 `extraToolGrants`（`member-tool-grants.ts`）保留 `#82` 全员共享；`extraToolGrantPool` 按 `(profileName, configId)` 隔离存按成员/共享许可及已核验服务订阅（`previewSubscription` 与订阅写入模式），排除受保护与基线工具。
+- Host 在 `turn/start` 冻结授权并在 `agent/pre-step` 刷新声明，经 `tools.restrict()` 与执行守卫隔离；安装失败收紧回无额外授权基线，基线失败则拒绝对话。
+- MCP 按需加载（`mcp-discovery.ts`、`member-mcp-loader.ts`）：`probeMcpServer` 核验 `publicToolName`/`serviceId`；原生与 eager 经 `McpToolLoader` 按成员就地激活，受 `tools/post-execute` 原子校验、LRU 预算与 `serviceId`/`grantId` 缓存失效约束。
+- 无对应已分配子工具时仅靠 loader 名不产生入口；提示目录截断时才挂载只读保留工具 `team_mcp_catalog` 分页检索剩余已授权 `rawName`，加载仍走原生 `load_tools`。
 
 ### 公开扩展接口的限制
 

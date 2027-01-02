@@ -383,3 +383,141 @@ describe('member_workspace renders participation as a relation, not a Session mo
     expect(text).toContain('2 active Claim(s) released · 1 Attention row(s) cleared in workspace:beta')
   })
 })
+
+describe('manager extra-tools projections render bounded counts, unverified purpose, diagnosis, narrow-shared preview, and readback', () => {
+  it('renders extraToolsSummary on memberRef detail and bounded extraTools search, diagnosis, and narrowSharedPreview', () => {
+    const text = render('team_overview', overview({
+      member: {
+        memberRef: MEMBER, handle: 'Vera', description: 'Reviewer',
+        privateMemoryPath: '/team/vera', owns: [],
+        extraToolsSummary: { profileScopeAvailable: true, sharedCount: 1, directCount: 2, subscriptionCount: 0, pendingReapprovalCount: 0, unavailableCount: 1 },
+        impact: { suspended: false, projects: [] },
+        sessionEvidence: SESSION_EVIDENCE,
+      },
+      extraTools: {
+        profileScopeAvailable: true,
+        profileName: 'web-dev',
+        previewVersion: 'fence:1',
+        matchedSelectionRef: 'etp:1',
+        matchedAssignableCount: 2,
+        totalMatched: 2,
+        returnedCount: 2,
+        truncated: false,
+        counts: { assignable: 2, shared: 1, unavailable: 1, unapproved: 1 },
+        items: [
+          { name: 'github_list_issues', grantRef: 'grant:1', approvedRevision: 1, source: 'direct', availability: 'available', assignedToMember: true, description: 'Read GitHub issues.', descriptionStatus: 'provided', assignedMemberCount: 1 },
+          { name: 'github_offline', grantRef: 'grant:2', approvedRevision: 2, source: 'assignable', availability: 'offline', assignedToMember: false, descriptionStatus: 'unverified', assignedMemberCount: 0 },
+        ],
+        diagnosis: {
+          toolName: 'github_create_issue',
+          memberRef: MEMBER,
+          usable: false,
+          status: 'unapproved',
+          reasons: ["'github_create_issue' is registered in the Host catalog but has not been approved by the Human in this profile."],
+          nextStep: 'Open Team settings → Extra tools in the Web Client to approve, revoke, or change shared scope.',
+        },
+        narrowSharedPreview: {
+          previewVersion: 'fence:1',
+          tools: [{
+            name: 'legacy_github_all',
+            source: 'legacy-shared',
+            registered: true,
+            isBaseline: false,
+          }],
+          toolCount: 1, retainCount: 1, loseCount: 1, truncated: false,
+          retainMembers: [{ memberRef: MEMBER, handle: 'Vera', workspaceIds: [WORKSPACE] }],
+          losingMembers: [{ memberRef: OTHER_MEMBER, handle: 'Reeve', workspaceIds: [WORKSPACE] }],
+          webActionHint: 'Confirm target Members with the Human, then convert in Web Team settings.',
+        },
+      },
+    }))
+    expect(text).toContain('Extra tools: 2 direct · 1 shared · 0 subscribed · 0 pending re-approval · 1 unavailable')
+    expect(text).toContain('Matched selection ref: etp:1 (2 assignable)')
+    expect(text).toContain('github_list_issues · direct · available · grantRef grant:1 · assigned — untrusted description "Read GitHub issues."')
+    expect(text).toContain('github_offline · assignable · offline · grantRef grant:2 · not assigned — purpose unverified (do not assume read-only from name alone)')
+    expect(text).toContain(`Extra-tool diagnosis — github_create_issue for ${MEMBER}: blocked (unapproved)`)
+    expect(text).toContain('Narrow shared extra tools preview (1 tool(s))')
+    expect(text).toContain('retain [@Vera')
+    expect(text).toContain('lose [@Reeve')
+  })
+
+  it('renders extraTools readback on member_create and member_update', () => {
+    const readback = {
+      profileScopeAvailable: true,
+      personalCount: 2,
+      sharedCount: 1,
+      unavailableCount: 1,
+      effectiveToolNames: ['github_list_issues', 'github_offline', 'shared_search'],
+      unavailableToolNames: ['github_offline'],
+      note: '1 assigned tool(s) are currently offline/unregistered.',
+    }
+    const createdText = render('member_create', {
+      requestId: 'request:1', outcome: 'committed', receipt: RECEIPT,
+      memberRef: MEMBER, workspaceIds: [WORKSPACE],
+      status: { availability: 'active', presence: 'available', capabilityState: 'applied' },
+      extraTools: readback,
+    })
+    expect(createdText).toContain('Extra tools readback: 2 personal · 1 shared · 1 currently offline')
+    expect(createdText).toContain('Current effective extra tools (available on next turn): github_list_issues, github_offline, shared_search')
+    expect(createdText).toContain('Currently offline/unavailable: github_offline')
+
+    const updatedText = render('member_update', {
+      requestId: 'request:1', outcome: 'committed', receipt: RECEIPT,
+      memberRef: MEMBER, effect: 'applied',
+      status: { availability: 'active', presence: 'available', capabilityState: 'applied' },
+      extraTools: { ...readback, subscriptionCount: 1, pendingReapprovalCount: 2 },
+    })
+    expect(updatedText).toContain('Extra tools readback: 2 personal · 1 shared · 1 subscribed service(s) · 2 pending re-approval · 1 currently offline')
+  })
+
+  it('renders verified MCP services and subscriptionPreview on team_overview(extraTools)', () => {
+    const text = render('team_overview', overview({
+      extraTools: {
+        profileScopeAvailable: true,
+        profileName: 'web-dev',
+        previewVersion: 'fence:10',
+        matchedAssignableCount: 1,
+        totalMatched: 1,
+        returnedCount: 1,
+        truncated: false,
+        counts: { assignable: 2, shared: 1, unavailable: 1, unapproved: 0 },
+        items: [],
+        services: [{
+          serviceId: 'mcp-service:gh',
+          serverName: 'github',
+          active: true,
+          approvedAssignableCount: 2,
+          subscribedByMember: true,
+          confirmedRevision: 5,
+          pendingReapprovalCount: 1,
+        }],
+        subscriptionPreview: {
+          previewVersion: 'fence:10',
+          previewRef: 'etp:stop-1',
+          action: 'stop-keep-current',
+          serviceId: 'mcp-service:gh',
+          serverName: 'github',
+          active: true,
+          memberRef: MEMBER,
+          currentConfirmedRevision: 5,
+          keptCount: 2,
+          offlineKeptCount: 1,
+          addedCount: 0,
+          removedCount: 1,
+          keptTools: ['mcp__github__list_issues', 'mcp__github__offline'],
+          addedTools: [],
+          removedTools: ['mcp__github__delete_repo'],
+          futureFollowAfterChange: false,
+          confirmationWarning: 'Stops following github and converts to a fixed list.',
+        },
+      },
+    }))
+    expect(text).toContain('Verified MCP services')
+    expect(text).toContain('github (mcp-service:gh) · active · 2 assignable · subscribed (confirmed rev 5, 1 pending re-approval)')
+    expect(text).toContain('Service subscription preview (stop-keep-current) — github (mcp-service:gh)')
+    expect(text).toContain('Preview ref: etp:stop-1')
+    expect(text).toContain('keep 2 (1 offline) · add 0 · remove 1 · follow future approvals: no')
+    expect(text).toContain('Kept: mcp__github__list_issues, mcp__github__offline')
+    expect(text).toContain('Removed: mcp__github__delete_repo')
+  })
+})

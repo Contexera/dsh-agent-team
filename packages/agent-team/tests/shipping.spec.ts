@@ -253,7 +253,7 @@ describe('Agent Team shipping contract', () => {
     // volatile node, so a write lands without a remount and the settings
     // service can derive it at all.
     const rowFields = TEAM_HOST_ROW_SETTINGS_SCHEMA.dict ?? {}
-    expect(Object.keys(rowFields).sort()).toEqual(['avatarRef', 'extraToolGrants', 'memberCompaction', 'name', 'sidebarOrder', 'wakeRecycle', 'webhook', 'worker'])
+    expect(Object.keys(rowFields).sort()).toEqual(['avatarRef', 'extraToolGrantPool', 'extraToolGrants', 'memberCompaction', 'name', 'sidebarOrder', 'wakeRecycle', 'webhook', 'worker'])
     expect(rowFields.wakeRecycle?.meta.volatile).toBe(true)
     expect(Object.keys(rowFields.wakeRecycle?.dict ?? {}).sort()).toEqual(['enabled', 'idleMs', 'maxEvents', 'minContextTokens'])
     expect(Object.values(rowFields.wakeRecycle?.dict ?? {}).every(child => child.meta.default !== undefined)).toBe(true)
@@ -630,6 +630,7 @@ describe('Boot-critical host closure surface', () => {
     const manifest = JSON.parse(manifestText) as {
       dependencies: Record<string, string>
       peerDependencies: Record<string, string>
+      scripts: Record<string, string>
     }
     expect(
       Object.keys(manifest.dependencies).filter(name => name.startsWith('@deepseek-ai/')),
@@ -648,6 +649,14 @@ describe('Boot-critical host closure surface', () => {
         if (!entry.endsWith('.ts')) continue
         const file = join(absolute, entry)
         for (const specifier of valueImportSpecifiers(await readFile(file, 'utf8'))) {
+          // The build replaces this one module after tsc. native-mcp-loader.spec
+          // checks the resulting imports and runs it in a stripped Node host.
+          if (file === resolve(root, 'packages/agent-team/src/native-mcp-loader.ts')
+            && ['@deepseek-ai/dsh-mcp-client/src/tool-loading.ts', '@deepseek-ai/dsh-mcp-client/src/tools.ts'].includes(specifier)) {
+            expect(manifest.scripts.build).toContain('tsc -p packages/agent-team/tsconfig.build.json && npm run build:native-mcp-loader')
+            expect(manifest.scripts['build:native-mcp-loader']).toBe('node scripts/build-native-mcp-loader.mjs')
+            continue
+          }
           // Self-references resolve inside our own installed copy, which the
           // Desktop strip does not touch. Pinned to our own package name so a
           // typo'd sibling scope still fails below.

@@ -2,18 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AgentTeamAddMemberRequest,
   AgentTeamClientMemberStatus,
+  AgentTeamExtraToolGrantsResult,
   AgentTeamMemberCapabilities,
   AgentTeamModelSelection,
 } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { Button, IconArchiveOutlineRegular, IconEditOutlineRegular, IconPlayOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Modal, SegmentedControl, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MemberToolChoices } from './MemberToolChoices.tsx'
 import type { TeamSidebarProps } from './slots.ts'
 import type { TeamWorkspaceChoice } from './TeamWorkspaceSelector.tsx'
 import { TeamMemberIdentity } from './TeamMemberRow.tsx'
 import { SortableRow, useSidebarRowDrag } from './sidebar-drag.tsx'
 import { moveSidebarItem, useSidebarOrder } from './sidebar-order.ts'
 import { useSidebarSectionOpen, setSidebarSectionOpen } from './sidebar-sections.ts'
-import { mintRequestId } from './requests.ts'
+import { isUncertainRemoteFailure, mintRequestId } from './requests.ts'
 import { diagnosticText, restartOffered } from './TeamPresenceDot.tsx'
 import { TeamRowMenu } from './TeamRowMenu.tsx'
 import { TeamSidebarSection } from './TeamSidebarSection.tsx'
@@ -41,6 +43,7 @@ interface TeamAgentsPanelProps {
   readonly loadModels: TeamSidebarProps['loadModels']
   /** Member detail's reminder surface: read the Member's own reminders, withdraw one on its behalf. */
   readonly loadMemberReminders: TeamSidebarProps['loadMemberReminders']
+  readonly loadExtraToolGrants?: TeamSidebarProps['loadExtraToolGrants'] | undefined
   readonly cancelMemberReminder: TeamSidebarProps['cancelMemberReminder']
   /** Member detail's Worker surface: the Member's runs and the Human's stop of one. */
   readonly loadWorkerRuns: TeamSidebarProps['loadWorkerRuns']
@@ -48,6 +51,7 @@ interface TeamAgentsPanelProps {
   readonly inspectWorker: TeamSidebarProps['inspectWorker']
   readonly memberSessionId?: AgentTeamClientMemberStatus['member']['sessionId']
   readonly openMemberSession: TeamSidebarProps['openMemberSession']
+  readonly selectManager?: TeamSidebarProps['selectManager'] | undefined
   readonly onCreatingChange: (request: AgentTeamAddMemberRequest, creating: boolean) => void
   readonly t: TeamSidebarProps['t']
 }
@@ -102,7 +106,7 @@ function useMemberSessionFollow(
   }, [])
 }
 
-export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscribeChanges, addMember, updateMember, recoverMember, recycleMember, archiveMember, joinWorkspace, leaveWorkspace, loadMemberImpact, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, memberSessionId, openMemberSession, onCreatingChange, t }: TeamAgentsPanelProps) {
+export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscribeChanges, addMember, updateMember, recoverMember, recycleMember, archiveMember, joinWorkspace, leaveWorkspace, loadMemberImpact, loadModels, loadMemberReminders, loadExtraToolGrants, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, memberSessionId, openMemberSession, selectManager, onCreatingChange, t }: TeamAgentsPanelProps) {
   const [members, setMembers] = useState<readonly AgentTeamClientMemberStatus[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
@@ -113,6 +117,10 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
   const [description, setDescription] = useState('')
   const [model, setModel] = useState<AgentTeamModelSelection | undefined>(undefined)
   const [capabilities, setCapabilities] = useState<AgentTeamMemberCapabilities | undefined>(undefined)
+  const [extraGrantsCatalog, setExtraGrantsCatalog] = useState<AgentTeamExtraToolGrantsResult>()
+  const [extraGrantsError, setExtraGrantsError] = useState<string>()
+  const [extraGrantsAttempt, setExtraGrantsAttempt] = useState(0)
+  const [selectedExtraGrantIds, setSelectedExtraGrantIds] = useState<readonly string[]>([])
   const [copiedFrom, setCopiedFrom] = useState<{ readonly handle: string; readonly workspace: string; readonly conflict: boolean }>()
   const [creating, setCreating] = useState(false)
   const [retryRequest, setRetryRequest] = useState<AgentTeamAddMemberRequest>()
@@ -180,6 +188,33 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
   useEffect(() => { void refresh() }, [refresh])
   // Mount-scoped, not per refresh: presence wakes must not refetch the catalog.
   useEffect(() => { warmModelCatalog(loadModels) }, [loadModels])
+  useEffect(() => {
+    if (!formOpen || loadExtraToolGrants === undefined) return
+    let mounted = true
+    setExtraGrantsError(undefined)
+    void Promise.resolve()
+      .then(() => loadExtraToolGrants({}))
+      .then(
+        result => {
+          if (!mounted) return
+          if (!result.ok) {
+            setExtraGrantsError(result.error.message)
+            return
+          }
+          setExtraGrantsCatalog(result.value)
+          // A revoked or retired ID has no checkbox to clear after reopening.
+          const available = new Set(result.value.grants
+            .filter(grant => grant.source === 'pool-member' && !grant.serviceRetired)
+            .map(grant => grant.grantId))
+          setSelectedExtraGrantIds(current => current.filter(id => available.has(id)))
+        },
+        (cause: unknown) => {
+          if (!mounted) return
+          setExtraGrantsError(cause instanceof Error ? cause.message : String(cause))
+        },
+      )
+    return () => { mounted = false }
+  }, [formOpen, loadExtraToolGrants, extraGrantsAttempt])
   useEffect(() => subscribeChanges({ kind: 'workspace', workspaceId }, update => {
     if (update.type === 'failed') {
       setError(update.message)
@@ -205,6 +240,7 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
       setDescription('')
       setModel(undefined)
       setCapabilities(undefined)
+      setSelectedExtraGrantIds([])
       setCopiedFrom(undefined)
     }
     setFormOpen(false)
@@ -229,6 +265,7 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
         setDescription('')
         setModel(undefined)
         setCapabilities(undefined)
+        setSelectedExtraGrantIds([])
         setCopiedFrom(undefined)
         setFormOpen(false)
         if (result.value.status.presence === 'unavailable') {
@@ -238,6 +275,8 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
         }
         queueMicrotask(() => { triggerRef.current?.focus() })
       } else {
+        // Only an uncertain write may need its original receipt on retry.
+        if (!isUncertainRemoteFailure(result.error)) setRetryRequest(undefined)
         await refresh()
         setError(result.error.message)
       }
@@ -255,10 +294,12 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
     const normalizedDescription = description.trim()
     // The Host requires an explicit route at creation, so the form refuses to submit without one.
     if (normalizedHandle.length === 0 || model === undefined || creating) return
+    const normalizedGrantIds = [...selectedExtraGrantIds].sort()
     const sameRequest = retryRequest !== undefined && retryRequest.workspaceId === workspaceId
       && retryRequest.handle === normalizedHandle && retryRequest.description === normalizedDescription
       && sameModel(retryRequest.model, model)
       && JSON.stringify(retryRequest.capabilities) === JSON.stringify(capabilities)
+      && JSON.stringify(retryRequest.extraToolGrantIds ?? []) === JSON.stringify(normalizedGrantIds)
       && retryRequest.projectRefs.length === 0
     void provision(sameRequest ? retryRequest : {
       requestId: mintRequestId(),
@@ -270,6 +311,10 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
       projectRefs: [],
       model,
       ...(capabilities === undefined ? {} : { capabilities }),
+      ...(normalizedGrantIds.length === 0 ? {} : {
+        extraToolGrantIds: normalizedGrantIds,
+        ...(extraGrantsCatalog?.settingsFence === undefined ? {} : { extraToolSettingsFence: extraGrantsCatalog.settingsFence }),
+      }),
     })
   }
 
@@ -281,6 +326,8 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
     setDescription(source.member.description)
     setModel(source.member.model)
     setCapabilities(source.member.capabilities)
+    // Copying a Member deliberately never inherits personal extra tool grants.
+    setSelectedExtraGrantIds([])
     setCopiedFrom({ handle: sourceHandle, workspace: sourceWorkspace, conflict })
     setRetryRequest(undefined)
     setError(undefined)
@@ -331,6 +378,33 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
               onNameChange={value => { setHandle(value); setRetryRequest(undefined) }}
               onDescriptionChange={value => { setDescription(value); setRetryRequest(undefined) }} />
             <ModelPickerField model={model} onModelChange={choice => { setModel(choice); setRetryRequest(undefined) }} loadModels={loadModels} disabled={creating} t={t} />
+            {extraGrantsError !== undefined && extraGrantsCatalog === undefined && (
+              <div className={createCss.section} data-team-create-extra-tools>
+                <div className={createCss.sectionHead}>
+                  <h3 className={createCss.groupHeading}>{t('memberExtraToolsTitle')}</h3>
+                  <Button size="sm" variant="outline" type="button" disabled={creating} onClick={() => { setExtraGrantsAttempt(attempt => attempt + 1) }}>
+                    {t('retry')}
+                  </Button>
+                </div>
+                <p className={createCss.error} role="alert">{t('extraToolsListFailed', { message: extraGrantsError })}</p>
+              </div>
+            )}
+            {extraGrantsCatalog !== undefined && extraGrantsCatalog.profileScopeAvailable && extraGrantsCatalog.grants.some(g => g.source === 'pool-member' && !g.serviceRetired && g.grantId !== undefined) && (
+              <div className={createCss.section} data-team-create-extra-tools>
+                <h3 className={createCss.groupHeading}>{t('memberExtraToolsTitle')}</h3>
+                <p className={createCss.notice}>{copiedFrom !== undefined ? t('memberExtraToolsCopiedNotInherited') : t('memberExtraToolsCreateHint')}</p>
+                <MemberToolChoices
+                  grants={extraGrantsCatalog.grants.filter(g => g.source === 'pool-member' && !g.serviceRetired && g.grantId !== undefined)}
+                  selected={selectedExtraGrantIds} disabled={creating} t={t}
+                  toggle={grantId => {
+                    setRetryRequest(undefined)
+                    setSelectedExtraGrantIds(current => current.includes(grantId)
+                      ? current.filter(id => id !== grantId)
+                      : [...current, grantId].sort())
+                  }}
+                />
+              </div>
+            )}
           </form>
         </div>
         <div role="tabpanel" id="team-agent-mode-import-panel" aria-labelledby="team-agent-mode-import" hidden={!importing}>
@@ -354,7 +428,7 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
         <div className={css.agentList}>
           {orderedMembers.map(status => (
             <SortableRow key={status.member.memberId} drag={drag} orderKey={status.member.memberId}>
-              <AgentRow workspaceId={workspaceId} workspaces={workspaces} loadMembers={loadMembers} joinWorkspace={joinWorkspace} leaveWorkspace={leaveWorkspace} loadMemberImpact={loadMemberImpact} status={status} {...(memberSessionId === undefined ? {} : { current: status.member.sessionId === memberSessionId })} updateMember={updateMember} recoverMember={recoverMember} recycleMember={recycleMember} archiveMember={archiveMember} loadModels={loadModels} loadMemberReminders={loadMemberReminders} cancelMemberReminder={cancelMemberReminder} loadWorkerRuns={loadWorkerRuns} stopWorker={stopWorker} inspectWorker={inspectWorker} openMemberSession={openMemberSession} onUpdated={refresh} onEditCommitted={refreshAfterCommit} t={t} />
+              <AgentRow workspaceId={workspaceId} workspaces={workspaces} loadMembers={loadMembers} joinWorkspace={joinWorkspace} leaveWorkspace={leaveWorkspace} loadMemberImpact={loadMemberImpact} status={status} {...(memberSessionId === undefined ? {} : { current: status.member.sessionId === memberSessionId })} updateMember={updateMember} recoverMember={recoverMember} recycleMember={recycleMember} archiveMember={archiveMember} loadModels={loadModels} loadMemberReminders={loadMemberReminders} loadExtraToolGrants={loadExtraToolGrants} cancelMemberReminder={cancelMemberReminder} loadWorkerRuns={loadWorkerRuns} stopWorker={stopWorker} inspectWorker={inspectWorker} openMemberSession={openMemberSession} selectManager={selectManager} onUpdated={refresh} onEditCommitted={refreshAfterCommit} t={t} />
             </SortableRow>
           ))}
         </div>
@@ -372,7 +446,7 @@ export function TeamAgentsPanel({ workspaceId, workspaces, loadMembers, subscrib
   )
 }
 
-function AgentRow({ workspaceId, workspaces, loadMembers, joinWorkspace, leaveWorkspace, loadMemberImpact, status, current, updateMember, recoverMember, recycleMember, archiveMember, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, openMemberSession, onUpdated, onEditCommitted, t }: {
+function AgentRow({ workspaceId, workspaces, loadMembers, joinWorkspace, leaveWorkspace, loadMemberImpact, status, current, updateMember, recoverMember, recycleMember, archiveMember, loadModels, loadMemberReminders, loadExtraToolGrants, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, openMemberSession, selectManager, onUpdated, onEditCommitted, t }: {
   readonly workspaceId: WorkspaceId
   readonly workspaces: readonly TeamWorkspaceChoice[]
   readonly loadMembers: TeamSidebarProps['loadMembers']
@@ -388,11 +462,13 @@ function AgentRow({ workspaceId, workspaces, loadMembers, joinWorkspace, leaveWo
   readonly archiveMember: TeamSidebarProps['archiveMember']
   readonly loadModels: TeamSidebarProps['loadModels']
   readonly loadMemberReminders: TeamSidebarProps['loadMemberReminders']
+  readonly loadExtraToolGrants?: TeamSidebarProps['loadExtraToolGrants'] | undefined
   readonly cancelMemberReminder: TeamSidebarProps['cancelMemberReminder']
   readonly loadWorkerRuns: TeamSidebarProps['loadWorkerRuns']
   readonly stopWorker: TeamSidebarProps['stopWorker']
   readonly inspectWorker: TeamSidebarProps['inspectWorker']
   readonly openMemberSession: TeamSidebarProps['openMemberSession']
+  readonly selectManager?: TeamSidebarProps['selectManager'] | undefined
   readonly onUpdated: () => Promise<void> | void
   readonly onEditCommitted: () => Promise<void> | void
   readonly t: TeamSidebarProps['t']
@@ -524,10 +600,12 @@ function AgentRow({ workspaceId, workspaces, loadMembers, joinWorkspace, leaveWo
           recycleMember={recycleMember}
           loadModels={loadModels}
           loadMemberReminders={loadMemberReminders}
+          loadExtraToolGrants={loadExtraToolGrants}
           cancelMemberReminder={cancelMemberReminder}
           loadWorkerRuns={loadWorkerRuns}
           stopWorker={stopWorker}
           inspectWorker={inspectWorker}
+          askManager={selectManager && (draftPrompt => selectManager({ workspaceId, draftPrompt }))}
           onCommitted={onEditCommitted}
           onClose={() => { setEditing(false) }}
           t={t}

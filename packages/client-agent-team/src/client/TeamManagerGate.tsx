@@ -12,12 +12,14 @@ export interface TeamManagerGateProps extends PropsLocale<'team'> {
   readonly workspaceId?: WorkspaceId | undefined
   readonly loadManagerSession: (request: AgentTeamManagerSessionRequest) => Promise<RemoteResult<AgentTeamManagerSessionResult>>
   readonly openResolvedManagerSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], workspaceId: WorkspaceId) => Promise<AgentTeamClientMemberStatus['member']['sessionId'] | undefined>
+  readonly applyManagerDraftPrompt?: ((sessionId: AgentTeamClientMemberStatus['member']['sessionId'], prompt: string) => void) | undefined
+  readonly consumeManagerDraftPrompt?: (() => void) | undefined
   readonly resolveManagerSession: (sessionId: AgentTeamClientMemberStatus['member']['sessionId'], returnToSessionId?: AgentTeamClientMemberStatus['member']['sessionId'], workspaceId?: WorkspaceId) => void
   readonly showManagerWorkspaceEmpty: () => void
 }
 
 /** Resolves the active Workspace's Host-owned manager id before yielding the main seat to the shipped Conversation. */
-export function TeamManagerGate({ navigation, workspaceId, loadManagerSession, openResolvedManagerSession, resolveManagerSession, showManagerWorkspaceEmpty, t }: TeamManagerGateProps) {
+export function TeamManagerGate({ navigation, workspaceId, loadManagerSession, openResolvedManagerSession, applyManagerDraftPrompt, consumeManagerDraftPrompt, resolveManagerSession, showManagerWorkspaceEmpty, t }: TeamManagerGateProps) {
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<string>()
@@ -49,7 +51,12 @@ export function TeamManagerGate({ navigation, workspaceId, loadManagerSession, o
         const afterOpen = navigation.getSnapshot()
         if (!active || afterOpen.manager !== true) return
         if (workspaceId !== undefined && afterOpen.workspaceId !== undefined && afterOpen.workspaceId !== workspaceId) return
+        const draftPrompt = afterOpen.managerDraftPrompt
         resolveManagerSession(result.sessionId, returnTo, result.workspaceId)
+        if (draftPrompt !== undefined && draftPrompt.trim() !== '') {
+          applyManagerDraftPrompt?.(result.sessionId, draftPrompt)
+          consumeManagerDraftPrompt?.()
+        }
         requestAnimationFrame(() => {
           if (active && navigation.getSnapshot().managerSessionId === result.sessionId) {
             document.querySelector<HTMLElement>('[data-composer-input][contenteditable="true"]')?.focus()
@@ -62,7 +69,7 @@ export function TeamManagerGate({ navigation, workspaceId, loadManagerSession, o
       }
     })()
     return () => { active = false }
-  }, [attempt, workspaceId, loadManagerSession, navigation, openResolvedManagerSession, resolveManagerSession, showManagerWorkspaceEmpty])
+  }, [attempt, workspaceId, loadManagerSession, navigation, openResolvedManagerSession, applyManagerDraftPrompt, consumeManagerDraftPrompt, resolveManagerSession, showManagerWorkspaceEmpty])
 
   return <main className={css.welcomeSurface} data-team-manager-gate>
     <div className={css.welcome}>

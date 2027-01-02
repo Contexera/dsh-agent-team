@@ -2359,6 +2359,12 @@
       ],
       "@deepseek-ai/dsh-session-format-v3-to-v4/src/*": [
         "../deepseek-harness/packages/session/session-format-v3-to-v4/lib/types/*"
+      ],
+      "@deepseek-ai/dsh-mcp-client/src/tool-loading.ts": [
+        "../deepseek-harness/packages/mcp/mcp-client/lib/types/tool-loading.d.ts"
+      ],
+      "@deepseek-ai/dsh-mcp-client/src/tools.ts": [
+        "../deepseek-harness/packages/mcp/mcp-client/lib/types/tools.d.ts"
       ]
     }
   }

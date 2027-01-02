@@ -7,7 +7,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -52,7 +52,7 @@ import { createCheckpointContinuationMessage } from './context-codec.ts'
 import { TeamContextManagement, type TeamTransitionPlan } from './team-context-management.ts'
 import { decideWakeRecycle, type WakeRecycleConfig, type WakeRecyclePlan } from './wake-recycle.ts'
 import { createAcceptanceReminder, planAcceptanceContext, type AcceptancePerspective } from './acceptance-context.ts'
-import { installMemberCompaction, type MemberCompactionConfig } from './member-compaction.ts'
+import { installMemberCompaction, type MemberBudgetDiagnostic, type MemberCompactionConfig } from './member-compaction.ts'
 import { AGENT_TEAM_PLUGIN_ID, isAgentTeamContextSource, isAgentTeamSource } from './context-source.ts'
 import { surfaceVisibilityProbe, teamMessageSurface, visibleTeamSurface, isFactOnSurface, isMainEntryOnSurface } from './surface-visibility.ts'
 export { teamMessageSurface, visibleTeamSurface, missingMessageRange } from './surface-visibility.ts'
@@ -61,10 +61,34 @@ import { carriedInputOf, createTeamContextProjectionDefinition, foldTeamContextP
 import { AGENT_TEAM_HUMAN_MEMBER_ID, AgentTeamLedger, agentTeamHostActor, agentTeamHumanActor, type AgentTeamLedgerResult, type AgentTeamThreadReadOutcome } from './ledger.ts'
 import { deepCopyCapabilities, MemberRuntime, type TurnBoundary } from './member-runtime.ts'
 import { initializeMemberPrivateMemory, localMemberMemoryDirectory, memberMemoryDirectoryPath, workspaceManagerMemoryDirectory } from './private-assets.ts'
-import { AGENT_TEAM_TOOL_NAMES, FILE_READ_TOOL_NAMES, isExtraToolGrantCandidate, SHELL_TOOL_NAMES } from './member-tool-policy.ts'
+import { AGENT_TEAM_TOOL_NAMES, FILE_READ_TOOL_NAMES, isExtraToolGrantCandidate, isScopedExtraToolGrantCandidate, SHELL_TOOL_NAMES, type MemberExtraToolGrantsInput } from './member-tool-policy.ts'
 import {
-  EXTRA_TOOL_GRANTS_FIELD, extraToolGrantsFrom, sanitizeExtraToolGrants,
+  DEFAULT_EXTRA_TOOL_GRANT_POOL,
+  EXTRA_TOOL_GRANT_POOL_FIELD,
+  EXTRA_TOOL_GRANT_POOL_VERSION,
+  EXTRA_TOOL_GRANTS_FIELD,
+  extraToolGrantsFrom,
+  isFirstApprovalInPool,
+  sanitizeExtraToolGrantPool,
+  sanitizeExtraToolGrants,
+  subscriptionGrantMatchStatus,
+  type ExtraToolGrantEntry,
+  type ExtraToolGrantNameHistory,
+  type ExtraToolGrantPoolConfig,
 } from './member-tool-grants.ts'
+import { MCP_LOADER_RAW_NAME, publicToolName } from './native-mcp-loader.ts'
+import {
+  McpDiscoveryController,
+  resolveOrMintServiceId,
+  resolveVerifiedGrantAttribution,
+  retireServiceId,
+} from './mcp-discovery.ts'
+import {
+  MemberMcpLoaderController,
+  isNativeMcpLoaderForServer,
+  type AssignedMcpTool,
+  type MemberMcpActiveSnapshot,
+} from './member-mcp-loader.ts'
 import { PROJECT_OWNER_SECTION, projectOwnerGuidance } from './project-owner-guidance.ts'
 import { TOOL_AVAILABILITY_SECTION, toolAvailabilityGuidance } from './tool-availability-guidance.ts'
 import { failureMessage, classifyRecoverableError, failureDetail, RecoveryCoordinator, type RecoveryFact } from './recovery.ts'
@@ -77,6 +101,15 @@ import { subscriptionDomainSpec } from './subscription-store.ts'
 import { ManagerSessionStore, managerSessionDomainSpec } from './manager-session-store.ts'
 import { MANAGER_BUNDLED_SKILLS_DIRECTORY, ManagerSessionRuntime } from './manager-session.ts'
 import type { ManagerPrivateMemory } from './manager-context.ts'
+import {
+  buildManagerContextExtraToolsSummary,
+  buildManagerExtraToolsWriteReadback,
+  buildMemberExtraToolsSummary,
+  digestManagerExtraToolsRequest,
+  ManagerExtraToolPreviewStore,
+  queryManagerExtraTools,
+  resolveManagerExtraToolsWrite,
+} from './manager-extra-tools.ts'
 import { workspaceRulesFile, type WorkspaceRulesScope } from './workspace-rules-context.ts'
 import { MEMBER_SESSION_PRESET_ID } from './manager-tool-policy.ts'
 import { INITIAL_CHECKPOINT, SubscriptionScheduler, type SubscriptionCheckpoint, type SubscriptionRunOutcome } from './subscription-runtime.ts'
@@ -93,6 +126,15 @@ import type {
   AgentTeamAddMemberResult,
   AgentTeamAgentMember,
   AgentTeamAgentMemberStatus,
+  AgentTeamExtraToolGrantView,
+  AgentTeamExtraToolGrantsRequest,
+  AgentTeamExtraToolGrantsResult,
+  AgentTeamExtraToolMemberSummary,
+  AgentTeamManagerExtraToolsChange,
+  AgentTeamMutateExtraToolGrantsRequest,
+  AgentTeamMutateExtraToolGrantsResult,
+  AgentTeamProbeMcpServerRequest,
+  AgentTeamProbeMcpServerResult,
   AgentTeamArchiveProjectRequest,
   AgentTeamArchiveProjectResult,
   AgentTeamArchiveMemberRequest,
@@ -162,7 +204,9 @@ import type {
   AgentTeamMemberActor,
   AgentTeamMessageAttachment,
   AgentTeamMemberEffect,
+  AgentTeamMemberExtraToolGrantScope,
   AgentTeamMemberId,
+  AgentTeamMemberServiceSubscription,
   AgentTeamMemberResult,
   AgentTeamMembersRequest,
   AgentTeamSessionOwnership,
@@ -334,10 +378,10 @@ export type * from './types.ts'
 export { AGENT_TEAM_HUMAN_HANDLE, AGENT_TEAM_HUMAN_MEMBER_ID, AGENT_TEAM_INITIALIZE_REQUEST_ID } from './ledger.ts'
 export { HUMAN_PROFILE_DEFAULT_NAME, HUMAN_PROFILE_REPO_URL, HUMAN_PROFILE_SETTINGS_SCHEMA, HUMAN_PROFILE_VERSION, assertValidHumanName, normalizeHumanName } from './human-profile.ts'
 export { DEFAULT_WEBHOOK_CONFIG, EXTRA_TOOL_GRANTS_SETTINGS_SCHEMA, HOST_ROW_FIELDS, MEMBER_COMPACTION_SETTINGS_SCHEMA, TEAM_HOST_ROW_SETTINGS_SCHEMA, WAKE_RECYCLE_SETTINGS_SCHEMA, WEBHOOK_SETTINGS_SCHEMA, planHostRowWrite, type Config, type HostRowField, type HostRowWrite, type WebhookConfig } from './host-row-settings.ts'
-export { EXTRA_TOOL_GRANTS_FIELD, extraToolGrantsFrom, sanitizeExtraToolGrants } from './member-tool-grants.ts'
+export { EXTRA_TOOL_GRANT_POOL_FIELD, EXTRA_TOOL_GRANT_POOL_VERSION, EXTRA_TOOL_GRANTS_FIELD, extraToolGrantPoolFrom, extraToolGrantsFrom, sanitizeExtraToolGrantPool, sanitizeExtraToolGrants } from './member-tool-grants.ts'
 export { HUMAN_PROFILE_SETTINGS_NAMESPACE, LEGACY_HUMAN_PROFILE_SETTINGS_NAMESPACE } from './human-settings.ts'
 export { humanAvatarsRoot } from './human-avatar.ts'
-export { AGENT_TEAM_TOOL_NAMES } from './member-tool-policy.ts'
+export { AGENT_TEAM_TOOL_NAMES, KNOWN_MEMBER_BASELINE_TOOL_NAMES, isKnownBaselineToolName, isScopedExtraToolGrantCandidate } from './member-tool-policy.ts'
 export { MEMBER_REMINDER_REF_PATTERN, reminderRefForCallId, reminderRefIsStorable } from './member-reminders.ts'
 
 /** Process-stable marker carried by the final Team message tool definition. */
@@ -584,6 +628,7 @@ export default class AgentTeam extends TypertRemoteService {
   private attachmentGcTimer?: ReturnType<typeof setInterval> | undefined
   private readonly humanUpdateCheck = createHumanUpdateChecker({ currentVersion: HUMAN_PROFILE_VERSION })
   private readonly humanProfileHostFence = randomUUID()
+  private readonly managerExtraToolPreviews = new ManagerExtraToolPreviewStore()
   private readonly shutdown = (() => {
     let resolve!: () => void
     const promise = new Promise<void>(finish => { resolve = finish })
@@ -615,10 +660,17 @@ export default class AgentTeam extends TypertRemoteService {
   private readonly sessionOwnershipBlocked = new Set<AgentTeamMemberId>()
   private contextProjection: ProjectionHandle<TeamContextProjectionState> | undefined
   private readonly runningAgents = new Set<SessionId>()
+  private readonly mcpDiscovery = new McpDiscoveryController(this.ctx)
+  private readonly memberMcpLoader = new MemberMcpLoaderController(this.ctx)
   private readonly memberRuntime = new MemberRuntime({
     ctx: this.ctx,
     liveMemberContext: memberId => this.liveContextFor(memberId),
     runningAgents: this.runningAgents,
+    shouldDeclareTool: (memberId, definition) => this.memberMcpLoader.shouldDeclareTool(memberId, definition),
+    syncMemberTurn: (memberId, agentCtx, resolved) => this.syncMemberMcpTurn(memberId, agentCtx, resolved),
+    onMemberReleased: memberId => this.memberMcpLoader.clearMemberActive(memberId),
+    onMemberForgotten: memberId => this.memberMcpLoader.forgetMember(memberId),
+    isMemberEnabled: memberId => this.ledger?.getMember(memberId)?.state === 'enabled',
   })
   private readonly sessionReader = new StoredSessionReader(this.ctx)
   private readonly memberFailures = new Map<AgentTeamMemberId, {
@@ -953,9 +1005,310 @@ export default class AgentTeam extends TypertRemoteService {
     return this.config.worker.get().enabled
   }
 
-  /** The profile's exact extra tool-name grants, read at a turn start before tool resolution. */
+  /** The legacy #82 profile-wide exact extra tool-name grants, read at a turn start before tool resolution. */
   private extraToolGrants(): readonly string[] {
     return sanitizeExtraToolGrants(this.config[EXTRA_TOOL_GRANTS_FIELD].get())
+  }
+
+  /** Current profile name from DSH's profileContext, or `undefined` when scope cannot be confirmed. */
+  private currentProfileName(): string | undefined {
+    const raw = this.ctx.get('profileContext')?.name
+    if (typeof raw !== 'string') return undefined
+    const trimmed = raw.trim()
+    return trimmed === '' ? undefined : trimmed
+  }
+
+  /** The profile's #163 scoped extra tool grant pool. */
+  private extraToolGrantPool(): ExtraToolGrantPoolConfig {
+    const raw = this.config[EXTRA_TOOL_GRANT_POOL_FIELD]?.get?.()
+    if (raw === undefined) return DEFAULT_EXTRA_TOOL_GRANT_POOL
+    return sanitizeExtraToolGrantPool(raw)
+  }
+
+  private personalGrantIds(
+    member: AgentTeamAgentMember,
+    profileName: string | undefined,
+    configId: string,
+    assignable: ReadonlySet<string> | ReadonlyMap<string, string>,
+  ): readonly string[] {
+    const scope = member.extraToolGrants?.find(entry => entry.profileName === profileName && entry.configId === configId)
+    return Object.freeze(scope?.grantIds.filter(id => assignable.has(id)) ?? [])
+  }
+
+  private memberServiceSubscriptions(
+    member: AgentTeamAgentMember,
+    profileName: string | undefined,
+    configId: string,
+  ): readonly AgentTeamMemberServiceSubscription[] {
+    const scope = member.extraToolGrants?.find(entry => entry.profileName === profileName && entry.configId === configId)
+    return Object.freeze([...(scope?.serviceSubscriptions ?? [])])
+  }
+
+  /**
+   * Resolve one Member's subscription-matched and pending-reapproval grant IDs
+   * in the current profile scope using the single Host authority rule.
+   */
+  private resolveMemberSubscriptionGrants(
+    member: AgentTeamAgentMember,
+    pool: ExtraToolGrantPoolConfig,
+    profileName: string | undefined,
+    directGrantIds: readonly string[],
+  ): {
+    readonly serviceSubscriptions: readonly AgentTeamMemberServiceSubscription[]
+    readonly subscribedGrantIds: readonly string[]
+    readonly pendingReapprovalGrantIds: readonly string[]
+  } {
+    if (profileName === undefined || pool.configId === '') {
+      return Object.freeze({
+        serviceSubscriptions: Object.freeze([]),
+        subscribedGrantIds: Object.freeze([]),
+        pendingReapprovalGrantIds: Object.freeze([]),
+      })
+    }
+    const subscriptions = this.memberServiceSubscriptions(member, profileName, pool.configId)
+    if (subscriptions.length === 0) {
+      return Object.freeze({
+        serviceSubscriptions: Object.freeze([]),
+        subscribedGrantIds: Object.freeze([]),
+        pendingReapprovalGrantIds: Object.freeze([]),
+      })
+    }
+    const directSet = new Set(directGrantIds)
+    const matched = new Set<string>()
+    const pending = new Set<string>()
+    for (const sub of subscriptions) {
+      for (const entry of pool.grants) {
+        const status = subscriptionGrantMatchStatus(pool, entry, sub)
+        if (status === 'matched') {
+          matched.add(entry.grantId)
+        } else if (status === 'pending-reconfirmation' && !directSet.has(entry.grantId)) {
+          pending.add(entry.grantId)
+        }
+      }
+    }
+    for (const id of matched) pending.delete(id)
+    return Object.freeze({
+      serviceSubscriptions: subscriptions,
+      subscribedGrantIds: Object.freeze([...matched].sort()),
+      pendingReapprovalGrantIds: Object.freeze([...pending].sort()),
+    })
+  }
+
+  /** Read-only snapshot of one Member's currently active MCP definitions and budget usage. */
+  memberMcpActiveSnapshot(memberId: AgentTeamMemberId): MemberMcpActiveSnapshot {
+    return this.memberMcpLoader.activeSnapshot(memberId)
+  }
+
+  // A step refresh may observe new registrations, but must keep the attribution
+  // that was approved at the turn boundary even if Settings changed meanwhile.
+  private readonly turnMcpPools = new WeakMap<Context, ExtraToolGrantPoolConfig>()
+
+  private syncMemberMcpTurn(
+    memberId: AgentTeamMemberId,
+    agentCtx: Context,
+    resolved: { readonly legacyNames: readonly string[]; readonly scopedNames: readonly string[]; readonly refresh: boolean },
+  ): readonly string[] {
+    const pool = resolved.refresh ? this.turnMcpPools.get(agentCtx) : this.extraToolGrantPool()
+    if (pool === undefined) throw new Error('MCP grant snapshot missing for this Team Member turn')
+    if (!resolved.refresh) this.turnMcpPools.set(agentCtx, pool)
+    const allGrantedNames = new Set<string>([...resolved.legacyNames, ...resolved.scopedNames])
+    const assigned: AssignedMcpTool[] = []
+    for (const entry of pool.grants) {
+      if (!allGrantedNames.has(entry.name)) continue
+      const attribution = resolveVerifiedGrantAttribution(pool, entry)
+      if (attribution === undefined || attribution.serviceRetired) continue
+      assigned.push({
+        grantId: entry.grantId,
+        serviceId: attribution.serviceId,
+        serverName: attribution.serverName,
+        rawName: attribution.rawName,
+        publicName: attribution.publicName,
+      })
+    }
+    return this.memberMcpLoader.syncMemberTurn(memberId, agentCtx, {
+      assigned,
+      knownServers: this.mcpDiscovery.knownServerNames(pool),
+      allGrantedNames,
+    })
+  }
+
+  /**
+   * Single Host authority resolving one Member's effective extra tool grants
+   * (legacy #82 shared + pool shared + active per-member grants in this profile).
+   * Reusable by runtime policy, Manager queries, and MCP declaration gating.
+   */
+  resolveMemberExtraToolGrants(member: AgentTeamAgentMember): MemberExtraToolGrantsInput {
+    if (member.state !== 'enabled') {
+      return Object.freeze({ legacyShared: Object.freeze([]), scoped: Object.freeze([]) })
+    }
+    const legacyShared = this.extraToolGrants()
+    const pool = this.extraToolGrantPool()
+    const profileName = this.currentProfileName()
+    // An explicit service binding must never fall back to name-only access
+    // when the service retires or its recorded identity fails verification.
+    const activeGrants = pool.grants.filter(entry => this.activeExtraToolGrant(pool, entry))
+    const poolShared = activeGrants.filter(entry => entry.scope === 'shared').map(entry => entry.name)
+    const activeMemberGrantsById = new Map(
+      activeGrants.filter(entry => entry.scope === 'member').map(entry => [entry.grantId, entry.name]),
+    )
+    const personalIds = this.personalGrantIds(member, profileName, pool.configId, activeMemberGrantsById)
+    const { subscribedGrantIds } = this.resolveMemberSubscriptionGrants(member, pool, profileName, personalIds)
+    const personalNames = [...personalIds, ...subscribedGrantIds]
+      .map(grantId => activeMemberGrantsById.get(grantId))
+      .filter((name): name is string => name !== undefined)
+    const scoped = Object.freeze([...new Set([...poolShared, ...personalNames])].sort())
+    return Object.freeze({ legacyShared, scoped })
+  }
+
+  // Profile writes await settings I/O, while assignments commit to the ledger.
+  // Keep both previews stable until publication, including the two-phase conversion.
+  private extraToolWriteTail: Promise<void> = Promise.resolve()
+
+  private serializeExtraToolWrite<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.extraToolWriteTail.then(write)
+    this.extraToolWriteTail = result.then(() => undefined, () => undefined)
+    return result
+  }
+
+  /** Recheck the exact preview inside the serialized ledger commit, including Web edits. */
+  private authorizeExtraToolWrite(
+    authorize: (() => void) | undefined, replay: boolean, fence: string | undefined, changesSubscriptions: boolean,
+  ): (() => void) | undefined {
+    if (replay) return authorize
+    if (fence === undefined) {
+      if (changesSubscriptions) throw new Error('Refresh the extra tools preview before changing service subscriptions')
+      return authorize
+    }
+    return () => {
+      authorize?.()
+      const current = this.extraToolGrantsForClient({}).settingsFence
+      if (current === undefined) throw new Error('extraTools write requires readable Host settings state; settings fence is unavailable')
+      if (current !== fence) throw new RemoteError('gateway/bad-request', 'extraTools preview is stale because grants or Member assignments changed. Reopen the editor or refresh team_overview and confirm again.', {})
+    }
+  }
+
+  /** Validate verified MCP service subscriptions for a Member write or replay. */
+  private resolveServiceSubscriptionWrite(
+    subscriptions: readonly AgentTeamMemberServiceSubscription[],
+    isReplay: boolean,
+    priorSubscriptions: readonly AgentTeamMemberServiceSubscription[] = [],
+  ): {
+    readonly scope?: { readonly profileName: string; readonly configId: string } | undefined
+    readonly serviceSubscriptions: readonly AgentTeamMemberServiceSubscription[]
+  } {
+    const profileName = this.currentProfileName()
+    if (profileName === undefined) {
+      throw new Error('per-member extra tool service subscriptions require a confirmed profile context')
+    }
+    const byId = new Map<string, AgentTeamMemberServiceSubscription>()
+    for (const sub of subscriptions) {
+      if (typeof sub.serviceId !== 'string' || sub.serviceId.length === 0) {
+        throw new Error('extraToolServiceSubscriptions serviceId must be a non-empty string')
+      }
+      if (typeof sub.confirmedRevision !== 'number' || !Number.isSafeInteger(sub.confirmedRevision) || sub.confirmedRevision < 1) {
+        throw new Error('extraToolServiceSubscriptions confirmedRevision must be a positive integer')
+      }
+      if (byId.has(sub.serviceId)) {
+        throw new Error(`duplicate extraToolServiceSubscriptions entry for service '${sub.serviceId}'`)
+      }
+      byId.set(sub.serviceId, Object.freeze({ serviceId: sub.serviceId, confirmedRevision: sub.confirmedRevision }))
+    }
+    const normalized = Object.freeze([...byId.values()].sort((left, right) => (left.serviceId < right.serviceId ? -1 : left.serviceId > right.serviceId ? 1 : 0)))
+    const pool = this.extraToolGrantPool()
+    if (normalized.length === 0) {
+      return pool.configId === ''
+        ? { serviceSubscriptions: Object.freeze([]) }
+        : { scope: { profileName, configId: pool.configId }, serviceSubscriptions: Object.freeze([]) }
+    }
+    if (pool.configId === '') {
+      throw new Error('this profile has no initialized extra tool grant pool')
+    }
+    if (isReplay) return { scope: { profileName, configId: pool.configId }, serviceSubscriptions: normalized }
+    const priorById = new Map(priorSubscriptions.map(sub => [sub.serviceId, sub.confirmedRevision]))
+    for (const sub of normalized) {
+      // Keeping an unchanged existing subscription (even if its service was later retired) is allowed.
+      if (priorById.get(sub.serviceId) === sub.confirmedRevision) continue
+      const service = pool.services?.find(record => record.serviceId === sub.serviceId)
+      if (service === undefined) {
+        throw new Error(`MCP service '${sub.serviceId}' is unknown in this profile`)
+      }
+      if (service.retiredRevision !== undefined) {
+        throw new Error(`MCP service '${sub.serviceId}' (${service.serverName}) is retired and cannot be subscribed to`)
+      }
+      if (sub.confirmedRevision !== pool.nextRevision) {
+        throw new Error(`stale subscription revision ${sub.confirmedRevision}, current pool revision is ${pool.nextRevision}`)
+      }
+    }
+    return {
+      scope: { profileName, configId: pool.configId },
+      serviceSubscriptions: normalized,
+    }
+  }
+
+  private activeExtraToolGrant(pool: ExtraToolGrantPoolConfig, entry: ExtraToolGrantEntry): boolean {
+    return (entry.serviceId === undefined && entry.rawName === undefined)
+      || resolveVerifiedGrantAttribution(pool, entry)?.serviceRetired === false
+  }
+
+  /** Replays must compare the original IDs even after revocation. Only a fresh write needs active approvals. */
+  private resolveGrantWrite(grantIds: readonly string[], isReplay: boolean): {
+    readonly scope?: { readonly profileName: string; readonly configId: string } | undefined
+    readonly grantIds: readonly string[]
+  } {
+    const profileName = this.currentProfileName()
+    if (profileName === undefined) {
+      throw new Error('per-member extra tool grants require a confirmed profile context')
+    }
+    const normalized = [...new Set(grantIds)].sort()
+    for (const grantId of normalized) {
+      if (typeof grantId !== 'string' || grantId.length === 0) {
+        throw new Error('extraToolGrantIds entries must be non-empty strings')
+      }
+    }
+    const pool = this.extraToolGrantPool()
+    if (normalized.length === 0) {
+      return pool.configId === ''
+        ? { grantIds: Object.freeze([]) }
+        : { scope: { profileName, configId: pool.configId }, grantIds: Object.freeze([]) }
+    }
+    if (pool.configId === '') {
+      throw new Error('this profile has no initialized extra tool grant pool')
+    }
+    if (isReplay) return { scope: { profileName, configId: pool.configId }, grantIds: normalized }
+    const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
+    const assignable = new Map(pool.grants.filter(entry => entry.scope === 'member' && this.activeExtraToolGrant(pool, entry)).map(entry => [entry.grantId, entry]))
+    for (const grantId of normalized) {
+      const entry = assignable.get(grantId)
+      if (entry === undefined) {
+        throw new Error(`extra tool grant '${grantId}' is not an active assignable grant in this profile`)
+      }
+      if (!isScopedExtraToolGrantCandidate(entry.name, baseline)) {
+        throw new Error(`extra tool '${entry.name}' cannot be assigned as a per-member grant`)
+      }
+    }
+    return {
+      scope: { profileName, configId: pool.configId },
+      grantIds: Object.freeze(normalized),
+    }
+  }
+
+  /** Refresh idle live Members after a profile grant pool or legacy shared change without interrupting running turns. */
+  private refreshLiveMemberExtraToolPolicies(): void {
+    const ledger = this.ledger
+    if (ledger === undefined) return
+    const workerEnabled = this.workerEnabled()
+    for (const [memberId, handle] of this.handles) {
+      if (this.runningAgents.has(handle.agent.id)) continue
+      const member = ledger.getMember(memberId)
+      if (member === undefined || member.state !== 'enabled') continue
+      try {
+        const extraGrants = this.resolveMemberExtraToolGrants(member)
+        this.memberRuntime.toolPolicy.reapplyMemberToolPolicy(member, workerEnabled, extraGrants)
+        this.memberRuntime.toolPolicy.recordAppliedCapabilities(memberId, member.capabilities, extraGrants)
+      } catch (error: unknown) {
+        this.ctx.logger.warn(`agent-team: failed to refresh extra tool policy for member '${this.memberLabel(memberId)}': ${failureMessage(error)}`)
+      }
+    }
   }
 
   /**
@@ -998,10 +1351,11 @@ export default class AgentTeam extends TypertRemoteService {
         // the accepted intent now rather than restoring a pre-wait snapshot.
         const member = this.requireLedger().getMember(memberId)
         if (member === undefined) return
-        this.memberRuntime.toolPolicy.reapplyMemberToolPolicy(member, enabled, this.extraToolGrants())
+        const extraGrants = this.resolveMemberExtraToolGrants(member)
+        this.memberRuntime.toolPolicy.reapplyMemberToolPolicy(member, enabled, extraGrants)
         // The swap released the applied-capability record; the stored intent is
         // in force again, so the roster must not read as pending after a toggle.
-        this.memberRuntime.toolPolicy.recordAppliedCapabilities(memberId, member.capabilities)
+        this.memberRuntime.toolPolicy.recordAppliedCapabilities(memberId, member.capabilities, extraGrants)
         if (boundary === 'waited') {
           this.ctx.logger.info(`agent-team: member '${member.handle}' session '${member.sessionId}' stage 'worker-exposure' applied the Worker switch at its next turn boundary`)
         }
@@ -1407,6 +1761,7 @@ export default class AgentTeam extends TypertRemoteService {
     await Promise.all([...this.handles.values()].map(handle => this.disposeWithWakeGuard(handle)))
     this.handles.clear()
     this.memberRuntime.disposeAll()
+    this.memberMcpLoader.disposeAll()
     this.runningAgents.clear()
     // Manager restoration was aborted before the bounded drain above. Late
     // completions dispose their candidates instead of publishing into a
@@ -1576,11 +1931,22 @@ export default class AgentTeam extends TypertRemoteService {
     if (workspaceId === undefined) return undefined
     const workspace = this.ctx.workspaceRegistry.get(workspaceId)
     const teamHome = dshHomePath('agent-team')
+    let extraToolsSummary: ReturnType<typeof buildManagerContextExtraToolsSummary> | undefined
+    try {
+      extraToolsSummary = buildManagerContextExtraToolsSummary(this.extraToolGrantsForClient({}))
+    } catch {
+      // Resident context stays available even if settings/catalog read fails; explicit team_overview surfaces the failure.
+    }
     return Object.freeze({
       root: workspaceManagerMemoryDirectory(teamHome, workspaceId),
       skillsRoot: join(teamHome, 'manager', 'skills'),
       cwd: agent.session.header.cwd,
-      workspace: Object.freeze({ workspaceId, title: workspace?.title, path: this.workspaceMainDirectory(workspace) }),
+      workspace: Object.freeze({
+        workspaceId,
+        title: workspace?.title,
+        path: this.workspaceMainDirectory(workspace),
+        ...(extraToolsSummary === undefined ? {} : { extraToolsSummary }),
+      }),
     })
   }
 
@@ -1907,7 +2273,14 @@ export default class AgentTeam extends TypertRemoteService {
    */
   private async addMemberInternal(
     request: AgentTeamAddMemberRequest,
-    options: { readonly modelValidated?: boolean; readonly authorize?: () => void },
+    options: {
+      readonly modelValidated?: boolean
+      readonly authorize?: () => void
+      readonly managerExtraTools?: {
+        readonly change: AgentTeamManagerExtraToolsChange
+        readonly requestDigest: string
+      }
+    },
   ): Promise<AgentTeamAddMemberResult> {
     return this.enqueueAddition(request.requestId, async () => {
       // The manager composition is Host-owned and never an ordinary Member.
@@ -1920,9 +2293,40 @@ export default class AgentTeam extends TypertRemoteService {
       const ledger = this.requireLedger()
       // Idempotency before the route check: a replay of a committed request
       // answers with the original receipt even when the catalog moved since.
-      if (!ledger.hasCommitted(request.requestId) && options.modelValidated !== true) {
+      const isReplay = ledger.hasCommitted(request.requestId)
+      if (!isReplay && options.modelValidated !== true) {
         await this.assertModelRoute(request.model)
       }
+      let extraToolGrantsScope: readonly AgentTeamMemberExtraToolGrantScope[] | undefined
+      const selection = options.managerExtraTools === undefined
+        ? {
+            extraToolGrantIds: request.extraToolGrantIds,
+            serviceSubscriptions: request.extraToolServiceSubscriptions,
+            expectedSettingsFence: request.extraToolSettingsFence,
+          }
+        : isReplay ? undefined : resolveManagerExtraToolsWrite({
+            action: 'create',
+            change: options.managerExtraTools.change,
+            currentPersonalGrantIds: [],
+            currentServiceSubscriptions: [],
+            snapshot: this.extraToolGrantsForClient({}),
+            previews: this.managerExtraToolPreviews,
+          })
+      const grants = selection?.extraToolGrantIds === undefined
+        ? undefined : this.resolveGrantWrite(selection.extraToolGrantIds, isReplay)
+      const requestedSubs = selection?.serviceSubscriptions
+      const subs = requestedSubs === undefined ? undefined : this.resolveServiceSubscriptionWrite(requestedSubs, isReplay)
+      const scope = grants?.scope ?? subs?.scope
+      const grantIds = grants?.grantIds ?? []
+      const serviceSubscriptions = subs?.serviceSubscriptions ?? []
+      if (scope !== undefined && (grantIds.length > 0 || serviceSubscriptions.length > 0)) {
+        extraToolGrantsScope = Object.freeze([Object.freeze({
+          profileName: scope.profileName, configId: scope.configId, grantIds,
+          ...(serviceSubscriptions.length === 0 ? {} : { serviceSubscriptions }),
+        })])
+      }
+      const commitAuthorize = this.authorizeExtraToolWrite(options.authorize, isReplay,
+        selection?.expectedSettingsFence, requestedSubs !== undefined)
       const memberId = `member:${randomUUID()}` as AgentTeamMemberId
       const member: AgentTeamAgentMember = Object.freeze({
         memberId,
@@ -1933,11 +2337,16 @@ export default class AgentTeam extends TypertRemoteService {
         presetId: request.presetId,
         ...(request.model === undefined ? {} : { model: Object.freeze({ ...request.model }) }),
         ...(request.capabilities === undefined ? {} : { capabilities: Object.freeze(deepCopyCapabilities(request.capabilities)) }),
+        ...(extraToolGrantsScope === undefined ? {} : { extraToolGrants: extraToolGrantsScope }),
         privateMemoryPath: localMemberMemoryDirectory(memberId),
         state: 'enabled',
       })
-      const result = await ledger.addMember({ ...request, actor: agentTeamHumanActor(), member },
-        options.authorize === undefined ? {} : { authorize: options.authorize })
+      const result = await this.serializeExtraToolWrite(() => ledger.addMember({
+        ...request,
+        actor: agentTeamHumanActor(),
+        member,
+        ...(options.managerExtraTools === undefined ? {} : { managerExtraToolsRequestDigest: options.managerExtraTools.requestDigest }),
+      }, commitAuthorize === undefined ? {} : { authorize: commitAuthorize }))
       if (result.committed) this.emitCommitted(result.value.receipt)
       const stored = result.value.member
       if (!this.handles.has(stored.memberId)) {
@@ -2394,13 +2803,76 @@ export default class AgentTeam extends TypertRemoteService {
    */
   private async updateMemberInternal(
     request: AgentTeamUpdateMemberRequest,
-    options: { readonly authorize?: () => void; readonly modelValidated?: boolean; readonly reportApplyFailure?: boolean },
+    options: {
+      readonly authorize?: () => void
+      readonly modelValidated?: boolean
+      readonly reportApplyFailure?: boolean
+      readonly managerExtraTools?: {
+        readonly change: AgentTeamManagerExtraToolsChange
+        readonly requestDigest: string
+      }
+    },
   ): Promise<{ readonly receipt: AgentTeamOperationReceipt; readonly status: AgentTeamAgentMemberStatus; readonly effect: AgentTeamManagerMemberEffect }> {
     return this.enqueueLifecycle(request.memberId, async () => {
       const ledger = this.requireLedger()
-      if (!ledger.hasCommitted(request.requestId) && options.modelValidated !== true) await this.assertModelRoute(request.model)
-      const result = await ledger.updateMember({ ...request, actor: agentTeamHumanActor() },
-        options.authorize === undefined ? {} : { authorize: options.authorize })
+      const isReplay = ledger.hasCommitted(request.requestId)
+      if (!isReplay && options.modelValidated !== true) await this.assertModelRoute(request.model)
+      const { extraToolGrantIds, extraToolServiceSubscriptions, extraToolSettingsFence, ...requestRest } = request
+      let grants: ReturnType<AgentTeam['resolveGrantWrite']> | undefined
+      let serviceSubs: ReturnType<AgentTeam['resolveServiceSubscriptionWrite']> | undefined
+      let expectedSettingsFence: string | undefined
+      if (options.managerExtraTools !== undefined) {
+        if (!isReplay) {
+          const target = ledger.getMember(request.memberId)
+          if (target === undefined || target.state === 'archived' || target.state === 'inactive') {
+            throw new Error(`cannot update extra tools for unavailable or archived Member '${request.memberId}'`)
+          }
+          const snapshot = this.extraToolGrantsForClient({})
+          const memberSummary = snapshot.members.find(entry => entry.memberId === request.memberId)
+          const currentPersonalGrantIds = memberSummary?.personalGrantIds ?? []
+          const currentServiceSubscriptions = memberSummary?.serviceSubscriptions ?? []
+          const resolved = resolveManagerExtraToolsWrite({
+            action: 'update',
+            targetMemberRef: request.memberId,
+            change: options.managerExtraTools.change,
+            currentPersonalGrantIds,
+            currentServiceSubscriptions,
+            snapshot,
+            previews: this.managerExtraToolPreviews,
+          })
+          expectedSettingsFence = resolved.expectedSettingsFence
+          if (resolved.extraToolGrantIds !== undefined) {
+            grants = this.resolveGrantWrite(resolved.extraToolGrantIds, false)
+          }
+          if (resolved.serviceSubscriptions !== undefined) {
+            serviceSubs = this.resolveServiceSubscriptionWrite(resolved.serviceSubscriptions, false, currentServiceSubscriptions)
+          }
+        }
+      } else {
+        if (extraToolGrantIds !== undefined) {
+          grants = this.resolveGrantWrite(extraToolGrantIds, isReplay)
+        }
+        if (extraToolServiceSubscriptions !== undefined) {
+          const target = ledger.getMember(request.memberId)
+          const pool = this.extraToolGrantPool()
+          const priorSubs = target === undefined ? [] : this.memberServiceSubscriptions(target, this.currentProfileName(), pool.configId)
+          serviceSubs = this.resolveServiceSubscriptionWrite(extraToolServiceSubscriptions, isReplay, priorSubs)
+        }
+      }
+      const extraToolGrantScope = grants?.scope ?? serviceSubs?.scope
+      const commitAuthorize = this.authorizeExtraToolWrite(options.authorize, isReplay,
+        expectedSettingsFence ?? extraToolSettingsFence, serviceSubs !== undefined)
+      const result = await this.serializeExtraToolWrite(() => ledger.updateMember({
+        ...requestRest,
+        ...(extraToolGrantScope === undefined ? {} : {
+          extraToolGrantScope,
+          ...(grants === undefined ? {} : { extraToolGrantIds: grants.grantIds }),
+          ...(serviceSubs === undefined ? {} : { extraToolServiceSubscriptions: serviceSubs.serviceSubscriptions }),
+        }),
+        ...(options.managerExtraTools === undefined ? {} : { managerExtraToolsRequestDigest: options.managerExtraTools.requestDigest }),
+        actor: agentTeamHumanActor(),
+      },
+        commitAuthorize === undefined ? {} : { authorize: commitAuthorize }))
       if (result.committed) this.emitCommitted(result.value.receipt)
       // A replayed request resolves to the member as it was at its own commit; driving the runtime from that history would let a late retry roll back a newer configuration.
       // Apply and report the currently accepted member instead (lifecycle calls serialize).
@@ -2461,7 +2933,10 @@ export default class AgentTeam extends TypertRemoteService {
     // The live route now runs the stored one, so a failure recorded by an
     // earlier attempt is retired whether this call applied it or found it in force.
     this.clearMemberFailure(current.memberId, 'modelApply')
-    if (!this.memberRuntime.toolPolicy.appliedCapabilitiesMatch(current.memberId, current.capabilities)) {
+    const currentExtraGrants = this.resolveMemberExtraToolGrants(current)
+    const needsPolicyApply = !this.memberRuntime.toolPolicy.appliedCapabilitiesMatch(current.memberId, current.capabilities)
+      || !this.memberRuntime.toolPolicy.appliedExtraGrantsMatch(current.memberId, currentExtraGrants)
+    if (needsPolicyApply) {
       try {
         effect = await this.applyCapabilityEdit(active, current)
       } catch (error) {
@@ -2522,9 +2997,10 @@ export default class AgentTeam extends TypertRemoteService {
     // Shutdown releases boundary waits before disposing the active handles;
     // it must not install another observer or apply to that retiring scope.
     if (!this.accepting || this.generationSwappedDuringWait(memberId, active, boundary)) return 'deferred:generation-changed'
-    this.memberRuntime.toolPolicy.reapplyMemberToolPolicy(stored, this.workerEnabled(), this.extraToolGrants())
+    const extraGrants = this.resolveMemberExtraToolGrants(stored)
+    this.memberRuntime.toolPolicy.reapplyMemberToolPolicy(stored, this.workerEnabled(), extraGrants)
     this.memberRuntime.swapSkillSelection(memberId, stored.capabilities?.skills?.allow)
-    this.memberRuntime.toolPolicy.recordAppliedCapabilities(memberId, stored.capabilities)
+    this.memberRuntime.toolPolicy.recordAppliedCapabilities(memberId, stored.capabilities, extraGrants)
     return 'applied'
   }
 
@@ -2796,22 +3272,476 @@ export default class AgentTeam extends TypertRemoteService {
 
   /**
    * Foreign global and live Member-scoped tool names a Human could grant.
-   * Activated preset baselines and protected names are absent; discovery is
-   * not a step-admission snapshot and cannot reopen protected controls.
+   * Known and activated preset baselines and protected names are absent;
+   * discovery reads from the independent `teamRegistrations` view so
+   * per-Member declaration filtering never hides own-scope registrations.
    */
   @Remote('toolCatalog')
   toolCatalogForClient(_request: AgentTeamToolCatalogRequest): AgentTeamToolCatalogResult {
+    const registrations = teamRegistrations(this.ctx)
     const scoped = [...this.handles.values()].flatMap((handle) => {
       const scope = scopeOf(handle.agent.ctx)
-      return scope === undefined ? [] : this.ctx.tools.getAll(scope)
+      return scope === undefined ? [] : registrations.getAll(scope)
     })
     const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
-    const names = [...new Set([...teamRegistrations(this.ctx).getAll(), ...scoped]
+    // The loader is derived from approved children. Offering it independently
+    // would expose a useless grant even when none of its children were approved.
+    const loaders = new Set([...this.mcpDiscovery.knownServerNames(this.extraToolGrantPool())]
+      .map(server => publicToolName(server, MCP_LOADER_RAW_NAME)))
+    const names = [...new Set([...registrations.getAll(), ...scoped]
       .map(tool => tool.name)
-      .filter(name => !baseline.has(name) && isExtraToolGrantCandidate(name)
+      .filter(name => !loaders.has(name) && !baseline.has(name) && isExtraToolGrantCandidate(name)
         && extraToolGrantsFrom([name]) !== undefined))]
       .sort((left, right) => left < right ? -1 : left > right ? 1 : 0)
     return Object.freeze({ names: Object.freeze(names) })
+  }
+
+  /** Member changes live in the ledger, independently of the settings revision. */
+  private grantPreview(pool: ExtraToolGrantPoolConfig, profileName: string | undefined) {
+    const assignable = new Set(pool.grants.filter(grant => grant.scope === 'member' && this.activeExtraToolGrant(pool, grant)).map(grant => grant.grantId))
+    const ledger = this.ledger
+    const subscribersByServiceId = new Map<string, AgentTeamMemberId[]>()
+    const activeServiceIds = new Set((pool.services ?? []).filter(svc => svc.retiredRevision === undefined).map(svc => svc.serviceId))
+    const members: AgentTeamExtraToolMemberSummary[] = ledger === undefined
+      ? []
+      : ledger.listMembers()
+        .filter((member): member is AgentTeamAgentMember & { readonly state: 'enabled' | 'suspended' } =>
+          member.state === 'enabled' || member.state === 'suspended')
+        .map(member => {
+          const personalGrantIds = this.personalGrantIds(member, profileName, pool.configId, assignable)
+          const {
+            serviceSubscriptions,
+            subscribedGrantIds,
+            pendingReapprovalGrantIds,
+          } = this.resolveMemberSubscriptionGrants(member, pool, profileName, personalGrantIds)
+          for (const sub of serviceSubscriptions) {
+            if (!activeServiceIds.has(sub.serviceId)) continue
+            const list = subscribersByServiceId.get(sub.serviceId)
+            if (list === undefined) subscribersByServiceId.set(sub.serviceId, [member.memberId])
+            else list.push(member.memberId)
+          }
+          return Object.freeze({
+            memberId: member.memberId,
+            handle: member.handle,
+            state: member.state,
+            workspaceId: member.workspaceId,
+            workspaceIds: ledger.workspacesOf(member.memberId),
+            personalGrantIds,
+            ...(serviceSubscriptions.length === 0 ? {} : { serviceSubscriptions }),
+            ...(subscribedGrantIds.length === 0 ? {} : { subscribedGrantIds }),
+            ...(pendingReapprovalGrantIds.length === 0 ? {} : { pendingReapprovalGrantIds }),
+          })
+        })
+    for (const [serviceId, list] of subscribersByServiceId) {
+      subscribersByServiceId.set(serviceId, [...list].sort())
+    }
+    const digest = createHash('sha256').update(JSON.stringify([profileName, pool.configId, pool.nextRevision, members])).digest('base64url')
+    return { members, subscribersByServiceId, nonce: this.humanProfileHostFence + '.' + digest }
+  }
+
+  /**
+   * Host-authoritative overview of this profile's extra tool grants (legacy #82
+   * shared + #163 scoped pool), discovery catalog, and non-archived Members.
+   * Reusable by both Web settings and Manager read tools.
+   */
+  @Remote('extraToolGrants')
+  extraToolGrantsForClient(_request: AgentTeamExtraToolGrantsRequest): AgentTeamExtraToolGrantsResult {
+    const profileName = this.currentProfileName()
+    const pool = this.extraToolGrantPool()
+    const { members, subscribersByServiceId, nonce } = this.grantPreview(pool, profileName)
+    const settingsFence = this.humanProfileSettingsFence(nonce)
+    const writable = settingsFence !== undefined
+    const legacy = this.extraToolGrants()
+    const catalog = this.toolCatalogForClient({}).names
+    const catalogSet = new Set(catalog)
+    const registrations = teamRegistrations(this.ctx)
+    const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
+    const assignedByGrantId = new Map<string, Set<AgentTeamMemberId>>()
+    for (const member of members) {
+      for (const grantId of [...member.personalGrantIds, ...(member.subscribedGrantIds ?? [])]) {
+        let set = assignedByGrantId.get(grantId)
+        if (set === undefined) {
+          set = new Set()
+          assignedByGrantId.set(grantId, set)
+        }
+        set.add(member.memberId)
+      }
+    }
+    const poolNames = new Set(pool.grants.map(entry => entry.name))
+    const grantViews: AgentTeamExtraToolGrantView[] = []
+    for (const name of legacy) {
+      if (poolNames.has(name)) continue
+      grantViews.push(Object.freeze({
+        name,
+        source: 'legacy-shared' as const,
+        registered: catalogSet.has(name),
+        isBaseline: baseline.has(name),
+        assignedMemberIds: Object.freeze([]),
+      }))
+    }
+    for (const entry of pool.grants) {
+      const attribution = resolveVerifiedGrantAttribution(pool, entry)
+      const loader = attribution && registrations.get(publicToolName(attribution.serverName, MCP_LOADER_RAW_NAME))
+      const onDemand = attribution && !attribution.serviceRetired && (loader === undefined
+        ? registrations.get(entry.name) !== undefined
+        : isNativeMcpLoaderForServer(loader, attribution.serverName))
+      grantViews.push(Object.freeze({
+        name: entry.name,
+        source: entry.scope === 'shared' ? 'pool-shared' as const : 'pool-member' as const,
+        grantId: entry.grantId,
+        approvedRevision: entry.approvedRevision,
+        registered: catalogSet.has(entry.name),
+        isBaseline: baseline.has(entry.name),
+        assignedMemberIds: entry.scope === 'member'
+          ? Object.freeze([...(assignedByGrantId.get(entry.grantId) ?? [])].sort())
+          : Object.freeze([]),
+        ...(entry.serviceId === undefined ? {} : { serviceId: entry.serviceId }),
+        ...(attribution === undefined ? {} : {
+          serverName: attribution.serverName,
+          ...(onDemand ? { onDemand: true } : {}),
+          ...(attribution.serviceRetired ? { serviceRetired: true } : {}),
+        }),
+        ...(entry.rawName === undefined ? {} : { rawName: entry.rawName }),
+      }))
+    }
+    grantViews.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
+    const mcpManagerAvailable = this.mcpDiscovery.isAvailable()
+    const mcpServers = this.mcpDiscovery.listServers(pool, baseline, subscribersByServiceId)
+    const mcpServices = this.mcpDiscovery.listServices(pool)
+    return Object.freeze({
+      ...(settingsFence === undefined ? {} : { settingsFence }),
+      writable,
+      profileScopeAvailable: profileName !== undefined,
+      ...(profileName === undefined ? {} : { profileName }),
+      configId: pool.configId,
+      poolRevision: pool.nextRevision,
+      catalog,
+      grants: Object.freeze(grantViews),
+      members: Object.freeze(members),
+      mcpManagerAvailable,
+      mcpServers,
+      mcpServices,
+    })
+  }
+
+  /**
+   * Explicit Human-triggered probe of one managed MCP server. Never runs
+   * automatically on page load or Manager queries, and failure or truncation
+   * never revokes existing approvals.
+   */
+  @Remote('probeMcpServer')
+  async probeMcpServer(request: AgentTeamProbeMcpServerRequest): Promise<AgentTeamProbeMcpServerResult> {
+    this.requireAccepting()
+    const serverName = request.serverName
+    if (typeof serverName !== 'string' || serverName.length === 0) {
+      throw new RemoteError('gateway/bad-request', 'MCP serverName must be a non-empty string', {})
+    }
+    const pool = this.extraToolGrantPool()
+    const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
+    const { subscribersByServiceId } = this.grantPreview(pool, this.currentProfileName())
+    try {
+      const server = await this.mcpDiscovery.probeServer(serverName, pool, baseline, undefined, subscribersByServiceId)
+      return Object.freeze({
+        server,
+        grants: this.extraToolGrantsForClient({}),
+      })
+    } catch (error) {
+      throw new RemoteError('gateway/bad-request', failureMessage(error), {})
+    }
+  }
+
+  /**
+   * Human-only Remote write for profile extra tool grants. Enforces settings
+   * revision fencing, protected/baseline checks, no dual-write between legacy
+   * and pool, brand-new never-reused approval IDs, and the two-phase ledger
+   * staging protocol when converting shared grants to per-member assignments.
+   */
+  @Remote('mutateExtraToolGrants')
+  async mutateExtraToolGrants(request: AgentTeamMutateExtraToolGrantsRequest): Promise<AgentTeamMutateExtraToolGrantsResult> {
+    return this.serializeExtraToolWrite(() => this.commitExtraToolGrants(request))
+  }
+
+  private async commitExtraToolGrants(request: AgentTeamMutateExtraToolGrantsRequest): Promise<AgentTeamMutateExtraToolGrantsResult> {
+    this.requireAccepting()
+    const legacy = this.extraToolGrants()
+    const pool = this.extraToolGrantPool()
+    const verifyPreview = () => this.humanProfileWriteRevision(request.expectedFence, this.grantPreview(pool, this.currentProfileName()).nonce)
+    const expectedRevision = verifyPreview()
+    const baseline = this.memberRuntime.toolPolicy.baselineToolNames()
+    const action = request.action
+    const existingServices = pool.services
+
+    const withHistory = (
+      base: Readonly<Record<string, ExtraToolGrantNameHistory>>,
+      toolName: string,
+      patch: ExtraToolGrantNameHistory,
+    ): Record<string, ExtraToolGrantNameHistory> => ({
+      ...base,
+      [toolName]: {
+        ...(base[toolName] ?? {}),
+        ...patch,
+      },
+    })
+
+    if (action.kind === 'retire-service') {
+      if (typeof action.serviceId !== 'string' || action.serviceId.length === 0) {
+        throw new RemoteError('gateway/bad-request', 'MCP serviceId must be a non-empty string', {})
+      }
+      const retiredRevision = pool.nextRevision + 1
+      const nextServices = retireServiceId(pool, action.serviceId, retiredRevision)
+      if (nextServices === undefined) {
+        throw new RemoteError('gateway/bad-request', `MCP service '${action.serviceId}' is unknown or already retired`, {})
+      }
+      const nextPool: ExtraToolGrantPoolConfig = {
+        version: EXTRA_TOOL_GRANT_POOL_VERSION,
+        configId: pool.configId || randomUUID(),
+        nextRevision: retiredRevision,
+        grants: [...pool.grants],
+        history: pool.history,
+        services: nextServices,
+      }
+      await this.mutateHumanProfile([{ op: 'set', path: [EXTRA_TOOL_GRANT_POOL_FIELD], value: nextPool }], expectedRevision)
+      this.mcpDiscovery.invalidateServer(nextServices.find(service => service.serviceId === action.serviceId)!.serverName)
+      this.refreshLiveMemberExtraToolPolicies()
+      return Object.freeze({ ...this.extraToolGrantsForClient({}), serviceId: action.serviceId })
+    }
+
+    const name = action.name
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new RemoteError('gateway/bad-request', 'extra tool grant name must be a non-empty string', {})
+    }
+
+    if (action.kind === 'confirm-attribution') {
+      const existing = pool.grants.find(entry => entry.name === name)
+      if (existing === undefined) {
+        throw new RemoteError('gateway/bad-request', `tool '${name}' is not currently in this profile's grant pool`, {})
+      }
+      const verified = this.mcpDiscovery.verifyHumanAttribution(action.serverName, action.rawName, name, baseline)
+      if (!verified.ok) {
+        throw new RemoteError('settings/rejected', verified.reason, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+      }
+      const nextRevision = pool.nextRevision + 1
+      const { serviceId, services } = resolveOrMintServiceId(pool, verified.serverName, nextRevision)
+      const changingService = existing.serviceId !== undefined && existing.serviceId !== serviceId
+      const grantId = changingService ? `grant:${randomUUID()}` : existing.grantId
+      const nextEntry: ExtraToolGrantEntry = {
+        grantId,
+        name,
+        scope: existing.scope,
+        approvedRevision: nextRevision,
+        serviceId,
+        rawName: verified.rawName,
+      }
+      const nextPool: ExtraToolGrantPoolConfig = {
+        version: EXTRA_TOOL_GRANT_POOL_VERSION,
+        configId: pool.configId || randomUUID(),
+        nextRevision,
+        grants: [...pool.grants.filter(entry => entry.name !== name), nextEntry],
+        history: withHistory(pool.history, name, { lastApprovedRevision: nextRevision, lastGrantId: grantId }),
+        services,
+      }
+      await this.mutateHumanProfile([{ op: 'set', path: [EXTRA_TOOL_GRANT_POOL_FIELD], value: nextPool }], expectedRevision)
+      this.refreshLiveMemberExtraToolPolicies()
+      return Object.freeze({
+        ...this.extraToolGrantsForClient({}),
+        ...(changingService ? { mintedGrantId: grantId } : {}),
+        serviceId,
+      })
+    }
+
+    if (action.kind === 'approve') {
+      const scope = action.scope ?? 'member'
+      if (scope !== 'member' && scope !== 'shared') {
+        throw new RemoteError('gateway/bad-request', 'extra tool grant scope must be "member" or "shared"', {})
+      }
+      if (!isScopedExtraToolGrantCandidate(name, baseline)) {
+        throw new RemoteError('settings/rejected', `tool '${name}' is protected or part of the Member preset baseline and cannot be added as an extra grant`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+      }
+      if (scope === 'member' && this.currentProfileName() === undefined) {
+        throw new RemoteError('settings/rejected', 'cannot approve per-member extra tools without a confirmed profile context', { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+      }
+      if (legacy.includes(name) || pool.grants.some(entry => entry.name === name)) {
+        throw new RemoteError('settings/rejected', `tool '${name}' is already approved in this profile`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+      }
+      const configId = pool.configId || randomUUID()
+      const approvedRevision = pool.nextRevision + 1
+      const grantId = `grant:${randomUUID()}`
+      let serviceId: string | undefined
+      let rawName: string | undefined
+      let nextServices = existingServices
+      if (action.mcp !== undefined) {
+        const verified = this.mcpDiscovery.verifyHumanAttribution(action.mcp.serverName, action.mcp.rawName, name, baseline)
+        if (!verified.ok) {
+          throw new RemoteError('settings/rejected', verified.reason, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+        }
+        const resolvedService = resolveOrMintServiceId(pool, verified.serverName, approvedRevision)
+        serviceId = resolvedService.serviceId
+        rawName = verified.rawName
+        nextServices = resolvedService.services
+      } else if (!this.toolCatalogForClient({}).names.includes(name)) {
+        throw new RemoteError('settings/rejected', `tool '${name}' is not registered`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+      }
+      const firstApproval = scope === 'member' && serviceId !== undefined && isFirstApprovalInPool(pool, name)
+      const nextEntry: ExtraToolGrantEntry = {
+        grantId,
+        name,
+        scope,
+        approvedRevision,
+        ...(serviceId === undefined ? {} : { serviceId }),
+        ...(rawName === undefined ? {} : { rawName }),
+        ...(firstApproval ? { autoFollow: true } : {}),
+      }
+      const nextPool: ExtraToolGrantPoolConfig = {
+        version: EXTRA_TOOL_GRANT_POOL_VERSION,
+        configId,
+        nextRevision: approvedRevision,
+        grants: [...pool.grants, nextEntry],
+        history: withHistory(pool.history, name, { lastApprovedRevision: approvedRevision, lastGrantId: grantId }),
+        ...(nextServices === undefined ? {} : { services: nextServices }),
+      }
+      await this.mutateHumanProfile([{ op: 'set', path: [EXTRA_TOOL_GRANT_POOL_FIELD], value: nextPool }], expectedRevision)
+      if (scope === 'shared' || serviceId !== undefined) this.refreshLiveMemberExtraToolPolicies()
+      return Object.freeze({
+        ...this.extraToolGrantsForClient({}),
+        mintedGrantId: grantId,
+        ...(serviceId === undefined ? {} : { serviceId }),
+      })
+    }
+
+    if (action.kind === 'revoke') {
+      if (legacy.includes(name)) {
+        const nextLegacy = legacy.filter(entry => entry !== name)
+        const revokedRevision = pool.nextRevision + 1
+        const nextPool: ExtraToolGrantPoolConfig = {
+          version: EXTRA_TOOL_GRANT_POOL_VERSION,
+          configId: pool.configId || randomUUID(),
+          nextRevision: revokedRevision,
+          grants: [...pool.grants],
+          history: withHistory(pool.history, name, { lastRevokedRevision: revokedRevision }),
+          ...(existingServices === undefined ? {} : { services: existingServices }),
+        }
+        await this.mutateHumanProfile([
+          { op: 'set', path: [EXTRA_TOOL_GRANTS_FIELD], value: nextLegacy },
+          { op: 'set', path: [EXTRA_TOOL_GRANT_POOL_FIELD], value: nextPool },
+        ], expectedRevision)
+        this.refreshLiveMemberExtraToolPolicies()
+        return this.extraToolGrantsForClient({})
+      }
+      const existing = pool.grants.find(entry => entry.name === name)
+      if (existing === undefined) {
+        throw new RemoteError('gateway/bad-request', `tool '${name}' is not currently approved in this profile`, {})
+      }
+      const revokedRevision = pool.nextRevision + 1
+      const nextPool: ExtraToolGrantPoolConfig = {
+        version: EXTRA_TOOL_GRANT_POOL_VERSION,
+        configId: pool.configId || randomUUID(),
+        nextRevision: revokedRevision,
+        grants: pool.grants.filter(entry => entry.name !== name),
+        history: withHistory(pool.history, name, { lastRevokedRevision: revokedRevision, lastGrantId: existing.grantId }),
+        ...(existingServices === undefined ? {} : { services: existingServices }),
+      }
+      await this.mutateHumanProfile([{ op: 'set', path: [EXTRA_TOOL_GRANT_POOL_FIELD], value: nextPool }], expectedRevision)
+      this.refreshLiveMemberExtraToolPolicies()
+      return this.extraToolGrantsForClient({})
+    }
+
+    if (action.kind === 'set-scope') {
+      if (action.scope !== 'shared') {
+        throw new RemoteError('gateway/bad-request', 'use convert-to-member to narrow a shared grant to per-member', {})
+      }
+      if (!isScopedExtraToolGrantCandidate(name, baseline)) {
+        throw new RemoteError('settings/rejected', `tool '${name}' is protected or part of the Member preset baseline`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+      }
+      const existing = pool.grants.find(entry => entry.name === name)
+      if (existing === undefined || existing.scope !== 'member') {
+        throw new RemoteError('gateway/bad-request', `tool '${name}' is not an assignable per-member grant`, {})
+      }
+      const approvedRevision = pool.nextRevision + 1
+      const grantId = `grant:${randomUUID()}`
+      const nextEntry: ExtraToolGrantEntry = {
+        grantId,
+        name,
+        scope: 'shared',
+        approvedRevision,
+        ...(existing.serviceId === undefined ? {} : { serviceId: existing.serviceId }),
+        ...(existing.rawName === undefined ? {} : { rawName: existing.rawName }),
+      }
+      const nextPool: ExtraToolGrantPoolConfig = {
+        version: EXTRA_TOOL_GRANT_POOL_VERSION,
+        configId: pool.configId || randomUUID(),
+        nextRevision: approvedRevision,
+        grants: [...pool.grants.filter(entry => entry.name !== name), nextEntry],
+        history: withHistory(pool.history, name, { lastApprovedRevision: approvedRevision, lastGrantId: grantId }),
+        ...(existingServices === undefined ? {} : { services: existingServices }),
+      }
+      await this.mutateHumanProfile([{ op: 'set', path: [EXTRA_TOOL_GRANT_POOL_FIELD], value: nextPool }], expectedRevision)
+      this.refreshLiveMemberExtraToolPolicies()
+      return Object.freeze({ ...this.extraToolGrantsForClient({}), mintedGrantId: grantId })
+    }
+
+    // action.kind === 'convert-to-member'
+    if (!isScopedExtraToolGrantCandidate(name, baseline)) {
+      throw new RemoteError('settings/rejected', `tool '${name}' is protected or part of the Member preset baseline and can only be kept or revoked in legacy shared grants`, { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+    }
+    const profileName = this.currentProfileName()
+    if (profileName === undefined) {
+      throw new RemoteError('settings/rejected', 'cannot convert to per-member extra tools without a confirmed profile context', { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
+    }
+    const inLegacy = legacy.includes(name)
+    const existingPool = pool.grants.find(entry => entry.name === name)
+    if (!inLegacy && (existingPool === undefined || existingPool.scope !== 'shared')) {
+      throw new RemoteError('gateway/bad-request', `tool '${name}' is not currently shared in this profile`, {})
+    }
+    const retainMemberIds = [...new Set(action.retainMemberIds)]
+    const ledger = this.requireLedger()
+    for (const memberId of retainMemberIds) {
+      const member = ledger.getMember(memberId)
+      if (member === undefined || member.state === 'inactive' || member.state === 'archived') {
+        throw new RemoteError('gateway/bad-request', `retained Member '${memberId}' is not active or suspended`, {})
+      }
+    }
+    const configId = pool.configId || randomUUID()
+    const approvedRevision = pool.nextRevision + 1
+    const grantId = `grant:${randomUUID()}`
+    // Phase 1: stage the brand-new grantId onto retained Members in the ledger.
+    // Unactivated grantIds confer zero permissions if Phase 2 fails or conflicts.
+    if (retainMemberIds.length > 0) {
+      const staged = await ledger.stageMemberExtraToolGrants({
+        requestId: `stage-extra-grant:${randomUUID()}` as AgentTeamRequestId,
+        actor: agentTeamHumanActor(),
+        profileName,
+        configId,
+        grantId,
+        memberIds: retainMemberIds,
+      })
+      if (staged.committed) this.emitCommitted(staged.value.receipt)
+      verifyPreview()
+    }
+    // Phase 2: atomically remove from legacy (if applicable) and activate the
+    // new per-member grantId in the profile's Host settings row.
+    const nextEntry: ExtraToolGrantEntry = {
+      grantId,
+      name,
+      scope: 'member',
+      approvedRevision,
+      ...(existingPool?.serviceId === undefined ? {} : { serviceId: existingPool.serviceId }),
+      ...(existingPool?.rawName === undefined ? {} : { rawName: existingPool.rawName }),
+    }
+    const nextPool: ExtraToolGrantPoolConfig = {
+      version: EXTRA_TOOL_GRANT_POOL_VERSION,
+      configId,
+      nextRevision: approvedRevision,
+      grants: [...pool.grants.filter(entry => entry.name !== name), nextEntry],
+      history: withHistory(pool.history, name, { lastApprovedRevision: approvedRevision, lastGrantId: grantId }),
+      ...(existingServices === undefined ? {} : { services: existingServices }),
+    }
+    const ops: SettingsPathOp[] = [
+      ...(inLegacy ? [{ op: 'set' as const, path: [EXTRA_TOOL_GRANTS_FIELD], value: legacy.filter(entry => entry !== name) }] : []),
+      { op: 'set' as const, path: [EXTRA_TOOL_GRANT_POOL_FIELD], value: nextPool },
+    ]
+    await this.mutateHumanProfile(ops, expectedRevision)
+    this.refreshLiveMemberExtraToolPolicies()
+    return Object.freeze({ ...this.extraToolGrantsForClient({}), mintedGrantId: grantId })
   }
 
   /**
@@ -2899,13 +3829,13 @@ export default class AgentTeam extends TypertRemoteService {
   }
 
   /** The opaque value a page returns on its next write; it changes with the Host process and every settings revision. */
-  private humanProfileSettingsFence(): string | undefined {
+  private humanProfileSettingsFence(nonce: string = this.humanProfileHostFence): string | undefined {
     const revision = this.humanProfileRevision()
-    return revision === undefined ? undefined : `${this.humanProfileHostFence}:${String(revision)}`
+    return revision === undefined ? undefined : `${nonce}:${String(revision)}`
   }
 
   /** Validate the Host instance before a write can touch avatar bytes, then return the Harness revision to fence. */
-  private humanProfileWriteRevision(expectedFence: string): number {
+  private humanProfileWriteRevision(expectedFence: string, expectedNonce: string = this.humanProfileHostFence): number {
     const settings = this.ctx.get('settings')
     if (settings === undefined) throw new RemoteError('settings/rejected', 'the settings service is unavailable', { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE })
     const actual = this.humanProfileRevision()
@@ -2917,7 +3847,7 @@ export default class AgentTeam extends TypertRemoteService {
     if (nonce === '' || !Number.isSafeInteger(expected)) {
       throw new RemoteError('gateway/bad-request', 'invalid Human profile settings fence', {})
     }
-    if (nonce !== this.humanProfileHostFence || expected !== actual) {
+    if (nonce !== expectedNonce || expected !== actual) {
       throw new RemoteError('settings/conflict', 'the Human profile settings changed since this page read them', {
         ns: HUMAN_PROFILE_SETTINGS_NAMESPACE, expected, actual,
       })
@@ -3553,6 +4483,15 @@ export default class AgentTeam extends TypertRemoteService {
       memberCount: entry.directory.memberIds.length,
     }))
     const detail = request.memberRef === undefined ? undefined : this.managerMemberDetail(ledger, request.memberRef)
+    const extraTools = request.extraTools === undefined
+      ? undefined
+      : queryManagerExtraTools(request.extraTools, request.memberRef, {
+        snapshot: this.extraToolGrantsForClient({}),
+        descriptions: this.managerToolDescriptions(),
+        baselineNames: this.memberRuntime.toolPolicy.baselineToolNames(),
+        previews: this.managerExtraToolPreviews,
+        getMember: memberRef => ledger.getMember(memberRef),
+      })
     return Object.freeze({
       workspaces: Object.freeze(workspaces.slice(0, limit)),
       projects: Object.freeze(projects.slice(0, limit)),
@@ -3564,6 +4503,7 @@ export default class AgentTeam extends TypertRemoteService {
         members: members.length > limit,
       }),
       ...(detail === undefined ? {} : { member: detail }),
+      ...(extraTools === undefined ? {} : { extraTools }),
     })
   }
 
@@ -3633,6 +4573,20 @@ export default class AgentTeam extends TypertRemoteService {
     const description = request.description.trim()
     if (description === '') throw new Error('a Member the manager creates needs a description of its standing')
     await this.assertNewManagerModelRoute(agent, request.requestId, request.model)
+    const managerExtraTools = request.extraTools === undefined
+      ? undefined
+      : {
+          change: request.extraTools,
+          requestDigest: digestManagerExtraToolsRequest({
+            action: 'create',
+            workspaceId: request.workspaceId,
+            handle: request.handle,
+            description,
+            model: request.model,
+            capabilities: request.capabilities,
+            extraTools: request.extraTools,
+          }),
+        }
     const written = await write.commit(authorize => this.addMemberInternal({
       requestId: request.requestId,
       workspaceId: request.workspaceId,
@@ -3642,7 +4596,18 @@ export default class AgentTeam extends TypertRemoteService {
       ...(request.model === undefined ? {} : { model: request.model }),
       ...(request.capabilities === undefined ? {} : { capabilities: request.capabilities }),
       projectRefs: [],
-    }, { modelValidated: true, authorize }))
+    }, {
+      modelValidated: true,
+      authorize,
+      ...(managerExtraTools === undefined ? {} : { managerExtraTools }),
+    }))
+    const extraToolsReadback = request.extraTools === undefined
+      ? undefined
+      : buildManagerExtraToolsWriteReadback(
+        this.extraToolGrantsForClient({}),
+        written.status.member,
+        this.resolveMemberExtraToolGrants(written.status.member),
+      )
     return Object.freeze({
       requestId: written.requestId,
       outcome: 'committed' as const,
@@ -3650,6 +4615,7 @@ export default class AgentTeam extends TypertRemoteService {
       memberRef: written.status.member.memberId,
       workspaceIds: written.workspaceIds,
       status: written.status,
+      ...(extraToolsReadback === undefined ? {} : { extraTools: extraToolsReadback }),
     })
   }
 
@@ -3821,13 +4787,38 @@ export default class AgentTeam extends TypertRemoteService {
     const description = request.description?.trim()
     if (description === '') throw new Error('a Member the manager edits needs a non-empty description of its standing')
     await this.assertNewManagerModelRoute(agent, request.requestId, request.model)
+    const managerExtraTools = request.extraTools === undefined
+      ? undefined
+      : {
+          change: request.extraTools,
+          requestDigest: digestManagerExtraToolsRequest({
+            action: 'update',
+            memberRef: request.memberRef,
+            description,
+            model: request.model,
+            capabilities: request.capabilities,
+            extraTools: request.extraTools,
+          }),
+        }
     const written = await write.commit(authorize => this.updateMemberInternal({
       requestId: request.requestId,
       memberId: request.memberRef,
       ...(description === undefined ? {} : { description }),
       ...(request.model === undefined ? {} : { model: request.model }),
       ...(request.capabilities === undefined ? {} : { capabilities: request.capabilities }),
-    }, { authorize, modelValidated: true, reportApplyFailure: true }))
+    }, {
+      authorize,
+      modelValidated: true,
+      reportApplyFailure: true,
+      ...(managerExtraTools === undefined ? {} : { managerExtraTools }),
+    }))
+    const extraToolsReadback = request.extraTools === undefined
+      ? undefined
+      : buildManagerExtraToolsWriteReadback(
+        this.extraToolGrantsForClient({}),
+        written.status.member,
+        this.resolveMemberExtraToolGrants(written.status.member),
+      )
     return Object.freeze({
       requestId: written.requestId,
       outcome: 'committed' as const,
@@ -3835,6 +4826,7 @@ export default class AgentTeam extends TypertRemoteService {
       memberRef: request.memberRef,
       status: written.status,
       effect: written.effect,
+      ...(extraToolsReadback === undefined ? {} : { extraTools: extraToolsReadback }),
     })
   }
 
@@ -3979,9 +4971,36 @@ export default class AgentTeam extends TypertRemoteService {
     })
   }
 
+  /** Collect raw tool descriptions from Host discovery registrations for Manager-side sanitization. */
+  private managerToolDescriptions(): Map<string, string | undefined> {
+    const registrations = teamRegistrations(this.ctx)
+    const descriptions = new Map<string, string | undefined>()
+    for (const tool of registrations.getAll()) {
+      if (!descriptions.has(tool.name) || (descriptions.get(tool.name) === undefined && tool.description !== undefined)) {
+        descriptions.set(tool.name, tool.description)
+      }
+    }
+    for (const handle of this.handles.values()) {
+      const scope = scopeOf(handle.agent.ctx)
+      if (scope === undefined) continue
+      for (const tool of registrations.getAll(scope)) {
+        if (!descriptions.has(tool.name) || (descriptions.get(tool.name) === undefined && tool.description !== undefined)) {
+          descriptions.set(tool.name, tool.description)
+        }
+      }
+    }
+    return descriptions
+  }
+
   /** One Member read by ref: the private directory a later write targets, and nothing beyond it. */
   private managerMemberDetail(ledger: AgentTeamLedger, memberId: AgentTeamMemberId): AgentTeamManagerMemberDetail {
     const member = ledger.requireMember(memberId)
+    let extraToolsSummary: ReturnType<typeof buildMemberExtraToolsSummary> | undefined
+    try {
+      extraToolsSummary = buildMemberExtraToolsSummary(this.extraToolGrantsForClient({}), memberId)
+    } catch {
+      // Keep member detail readable even when profile settings are temporarily unreadable.
+    }
     return Object.freeze({
       memberRef: member.memberId,
       handle: member.handle,
@@ -3992,6 +5011,7 @@ export default class AgentTeam extends TypertRemoteService {
       privateMemoryPath: memberMemoryDirectoryPath(member),
       ...(member.capabilities === undefined ? {} : { capabilities: member.capabilities }),
       owns: ledger.ownedProjects(memberId),
+      ...(extraToolsSummary === undefined ? {} : { extraToolsSummary }),
     })
   }
 
@@ -4455,7 +5475,7 @@ export default class AgentTeam extends TypertRemoteService {
     return async (agentCtx: Context, agent: Agent) => {
       try {
         await this.ctx.agentPresets.mount(agentCtx, member.presetId)
-        this.memberRuntime.toolPolicy.applyMemberToolPolicy(agentCtx, member, this.workerEnabled(), this.extraToolGrants())
+        this.memberRuntime.toolPolicy.applyMemberToolPolicy(agentCtx, member, this.workerEnabled(), this.resolveMemberExtraToolGrants(member))
         this.validateMemberPreset(agentCtx)
       } catch (error) {
         // Tag composition failures with their own class: the activation
@@ -4471,7 +5491,7 @@ export default class AgentTeam extends TypertRemoteService {
       this.memberRuntime.toolPolicy.observeMemberToolPolicyTurns(agentCtx, agent, member.memberId, () => {
         const current = this.requireLedger().getMember(member.memberId)
         if (current === undefined) throw new Error(`Member '${member.memberId}' is no longer in the Team ledger`)
-        return { member: current, workerEnabled: this.workerEnabled(), grants: this.extraToolGrants() }
+        return { member: current, workerEnabled: this.workerEnabled(), grants: this.resolveMemberExtraToolGrants(current) }
       })
       agentCtx.on('session/event', (session, event) => {
         if (session !== agent.session || event.type !== 'request/header') return
@@ -4483,6 +5503,8 @@ export default class AgentTeam extends TypertRemoteService {
         {
           escalate: failure => this.escalateUnreachableCompaction(member.memberId, failure),
           clear: () => this.clearUnreachableCompaction(member.memberId),
+          reportBudgetBlocked: diagnostic => this.reportMemberBudgetDiagnostic(member.memberId, diagnostic),
+          mcpActiveSnapshot: () => this.memberMcpActiveSnapshot(member.memberId),
         },
       )
       agentCtx.on('agent/pre-step', async ({ agent }, next) => {
@@ -4536,8 +5558,8 @@ export default class AgentTeam extends TypertRemoteService {
 
   private async attachMemberSession(member: AgentTeamAgentMember, created: AgentHandle, workspace: ReturnType<AgentTeam['requireWorkspace']>): Promise<void> {
     this.memberRuntime.mountMemberSkillProvider(member, created.agent.ctx, member.capabilities?.skills?.allow)
-    // Both capability effects are now live: record the intent the surface reflects so a later edit or retry compares against reality.
-    this.memberRuntime.toolPolicy.recordAppliedCapabilities(member.memberId, member.capabilities)
+    // Both capability and extra-grant effects are now live: record the intent the surface reflects so a later edit or retry compares against reality.
+    this.memberRuntime.toolPolicy.recordAppliedCapabilities(member.memberId, member.capabilities, this.resolveMemberExtraToolGrants(member))
     await workspace.attachSession(member.sessionId)
   }
 
@@ -7500,7 +8522,28 @@ export default class AgentTeam extends TypertRemoteService {
     this.emitMemberPresenceChanged(member)
   }
 
-  /** Retire the unreachable-compaction diagnostic: a response landed, the route moved, or a fresh generation replaced the paused one. */
+  /**
+   * Surface a preflight or post-compaction budget block through the Member's
+   * existing `compaction` diagnostic slot so both Host status and Manager
+   * `team_overview` distinguish confirmed causes from estimates and list
+   * narrowable sources plus manual recovery options.
+   */
+  private reportMemberBudgetDiagnostic(memberId: AgentTeamMemberId, diagnostic: MemberBudgetDiagnostic): void {
+    const member = this.requireLedger().getMember(memberId)
+    if (member === undefined) return
+    const failures = this.memberFailures.get(memberId) ?? {}
+    failures.compaction = Object.freeze({
+      class: 'runtime' as const,
+      detail: diagnostic.detail,
+      source: diagnostic.source,
+      occurredAt: new Date().toISOString(),
+    })
+    this.memberFailures.set(memberId, failures)
+    this.ctx.logger.warn(`agent-team: ${this.memberScope(memberId)} ${diagnostic.source}: ${diagnostic.detail}`)
+    this.emitMemberPresenceChanged(member)
+  }
+
+  /** Retire the unreachable-compaction or budget-blocked diagnostic: a response landed, the route moved, or a fresh generation replaced the paused one. */
   private clearUnreachableCompaction(memberId: AgentTeamMemberId): boolean {
     if (!this.clearMemberFailure(memberId, 'compaction')) return false
     const member = this.requireLedger().getMember(memberId)

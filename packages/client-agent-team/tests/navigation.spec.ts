@@ -359,6 +359,16 @@ describe('TeamNavigation', () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '')).toEqual({ mode: 'team', inbox: true })
   })
 
+  it('drops a pending Member draft when the Workspace changes before Manager opens', () => {
+    const navigation = new TeamNavigation()
+    navigation.actions().enterTeam()
+    navigation.actions().selectManager(undefined, 'w1' as never, 'adjust @alice')
+    expect(navigation.getSnapshot().managerDraftPrompt).toBe('adjust @alice')
+    expect(localStorage.getItem(STORAGE_KEY)).not.toContain('@alice')
+    navigation.actions().selectWorkspace('w2' as never)
+    expect(navigation.getSnapshot().managerDraftPrompt).toBeUndefined()
+  })
+
   it('switches to the new Workspace manager Session when changing Workspace while in manager mode', () => {
     const navigation = new TeamNavigation()
     navigation.actions().enterTeam()

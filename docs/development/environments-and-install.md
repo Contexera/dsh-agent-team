@@ -71,7 +71,9 @@ The runtime must match the installation form. Published `dsh` runs the stable pr
 
 Release cadence is batched. Between releases, daily use of a local build is a lightweight acceptance channel; choose the narrowest check for each small change and batch a release after accumulated fixes are stable. The release procedure itself — pre-flight, the check ladder, release material, the tag and publish sequence, and post-publish verification — is [`release-runbook.md`](../release-runbook.md).
 
-Profiles in the same `$DSH_HOME` share `storages/`. If a stable old version reads a ledger written by a newer version, schema validation can fail. Back up the shared ledger and upgrade all profiles together before opening Team. The current Host adopts rules version 12 (`AGENT_TEAM_RULES_VERSION` in [`ledger.ts`](../../packages/agent-team/src/ledger.ts)); older builds that do not accept that version refuse a ledger once it adopts it.
+Profiles in the same `$DSH_HOME` share `storages/`. Stop every Host using that directory, back up the entire `$DSH_HOME`, then upgrade the profiles together. The current Host adopts [ledger rules version 13](../../packages/agent-team/src/ledger.ts) on startup. Team 0.4.0 cannot reopen that ledger even before the first tool assignment.
+
+To roll back, stop the Hosts and restore the entire pre-upgrade backup so profile approvals and Member assignments in the shared ledger stay consistent. Restoring the backup discards later changes.
 
 Before opening Team on the new build, [back up `agent_team.sqlite`](../release-runbook.md#2-pre-flight) and upgrade every profile that shares it.
 

@@ -22,6 +22,7 @@ import type {
   AgentTeamMainStreamStanding,
   AgentTeamManagerDirectory,
   AgentTeamMemberImpact,
+  AgentTeamMemberServiceSubscription,
   AgentTeamMainThreadCard,
   AgentTeamMainTimelineEntry,
   AgentTeamMainUnreadRequired,
@@ -85,6 +86,8 @@ import type {
   AgentTeamMemberAddedOperation,
   AgentTeamMemberArchivedOperation,
   AgentTeamMemberCapabilities,
+  AgentTeamMemberExtraToolGrantScope,
+  AgentTeamMemberExtraToolGrantsStagedOperation,
   AgentTeamMemberId,
   AgentTeamMemberReminder,
   AgentTeamMemberReminderCancelledOperation,
@@ -305,8 +308,10 @@ export const TASK_BOARD_FINISHED_PER_PROJECT = 5
  * in a second write, and a promotion that names one records it instead of the promoter.
  * Version 11 permits immutable links to Main messages and published subscription events on Task creation.
  * Version 12 keeps the released Claims' status when the same departure returns responsibility to the Human.
+ * Version 13 adds profile-scoped per-Member extra tool grant assignments and the Human batch staging record for
+ * shared-to-per-member transitions.
  */
-export const AGENT_TEAM_RULES_VERSION = 12
+export const AGENT_TEAM_RULES_VERSION = 13
 
 /**
  * The bounded, single-line reason a finished run gives its Thread. It is derived
@@ -385,6 +390,8 @@ export interface AgentTeamAuthorizedCreateProjectRequest extends AgentTeamCreate
 export interface AgentTeamAuthorizedAddMemberRequest extends AgentTeamAddMemberRequest {
   readonly actor: AgentTeamHumanActor
   readonly member: AgentTeamAgentMember
+  /** Compact canonical request digest for Manager creates carrying `extraTools` (rules version 13+). */
+  readonly managerExtraToolsRequestDigest?: string | undefined
 }
 
 export interface AgentTeamAuthorizedSetMemberStateRequest extends AgentTeamSetMemberStateRequest {
@@ -496,6 +503,24 @@ export interface AgentTeamAuthorizedArchiveProjectRequest extends AgentTeamArchi
 
 export interface AgentTeamAuthorizedUpdateMemberRequest extends AgentTeamUpdateMemberRequest {
   readonly actor: AgentTeamHumanActor
+  /** Profile scope for `extraToolGrantIds`; required whenever `extraToolGrantIds` is provided. */
+  readonly extraToolGrantScope?: { readonly profileName: string; readonly configId: string } | undefined
+  /** Compact canonical request digest for Manager updates carrying `extraTools` (rules version 13+). */
+  readonly managerExtraToolsRequestDigest?: string | undefined
+}
+
+export interface AgentTeamAuthorizedStageMemberExtraToolGrantsRequest {
+  readonly requestId: AgentTeamRequestId
+  readonly actor: AgentTeamHumanActor
+  readonly profileName: string
+  readonly configId: string
+  readonly grantId: string
+  readonly memberIds: readonly AgentTeamMemberId[]
+}
+
+export interface AgentTeamStageMemberExtraToolGrantsResult {
+  readonly receipt: AgentTeamOperationReceipt
+  readonly memberIds: readonly AgentTeamMemberId[]
 }
 
 export interface AgentTeamAuthorizedDmRequest extends AgentTeamDmRequest {
@@ -874,6 +899,120 @@ const V6_ONLY_KINDS: readonly string[] = ['team/worker-started', 'team/worker-se
 /** Steer receipts extend the version-7 Worker ledger; a pre-7 segment never carries one. */
 const V7_ONLY_KINDS: readonly string[] = ['team/worker-steer-admitted', 'team/worker-steer-recorded']
 const V8_ONLY_KINDS: readonly string[] = ['team/project-owner-responsibility-updated']
+const V13_ONLY_KINDS: readonly string[] = ['team/member-extra-tool-grants-staged']
+
+function normalizeExtraToolGrantIds(ids: readonly string[]): readonly string[] {
+  const unique = new Set<string>()
+  for (const id of ids) {
+    if (typeof id !== 'string' || id.length === 0) throw new Error('extraToolGrantIds entries must be non-empty strings')
+    unique.add(id)
+  }
+  return Object.freeze([...unique].sort())
+}
+
+function normalizeServiceSubscriptions(
+  subscriptions: readonly AgentTeamMemberServiceSubscription[] | undefined,
+): readonly AgentTeamMemberServiceSubscription[] {
+  if (subscriptions === undefined || subscriptions.length === 0) return Object.freeze([])
+  const byServiceId = new Map<string, AgentTeamMemberServiceSubscription>()
+  for (const sub of subscriptions) {
+    if (typeof sub.serviceId !== 'string' || sub.serviceId.length === 0) {
+      throw new Error('extraToolServiceSubscriptions serviceId must be a non-empty string')
+    }
+    if (typeof sub.confirmedRevision !== 'number' || !Number.isSafeInteger(sub.confirmedRevision) || sub.confirmedRevision < 1) {
+      throw new Error('extraToolServiceSubscriptions confirmedRevision must be a positive integer')
+    }
+    if (byServiceId.has(sub.serviceId)) {
+      throw new Error(`duplicate extraToolServiceSubscriptions entry for serviceId '${sub.serviceId}'`)
+    }
+    byServiceId.set(sub.serviceId, Object.freeze({ serviceId: sub.serviceId, confirmedRevision: sub.confirmedRevision }))
+  }
+  const ordered = [...byServiceId.values()].sort((left, right) => (left.serviceId < right.serviceId ? -1 : left.serviceId > right.serviceId ? 1 : 0))
+  return Object.freeze(ordered)
+}
+
+function freezeExtraToolGrantScopes(
+  scopes: readonly AgentTeamMemberExtraToolGrantScope[] | undefined,
+): { readonly extraToolGrants?: readonly AgentTeamMemberExtraToolGrantScope[] } {
+  if (scopes === undefined || scopes.length === 0) return {}
+  const merged = new Map<string, AgentTeamMemberExtraToolGrantScope>()
+  for (const scope of scopes) {
+    if (scope.profileName.length === 0) throw new Error('extraToolGrants profileName must be non-empty')
+    if (scope.configId.length === 0) throw new Error('extraToolGrants configId must be non-empty')
+    const grantIds = normalizeExtraToolGrantIds(scope.grantIds)
+    const serviceSubscriptions = normalizeServiceSubscriptions(scope.serviceSubscriptions)
+    if (grantIds.length === 0 && serviceSubscriptions.length === 0) continue
+    const key = `${scope.profileName}\u0000${scope.configId}`
+    if (merged.has(key)) throw new Error(`duplicate extraToolGrants scope for profile '${scope.profileName}' config '${scope.configId}'`)
+    merged.set(key, Object.freeze({
+      profileName: scope.profileName,
+      configId: scope.configId,
+      grantIds,
+      ...(serviceSubscriptions.length === 0 ? {} : { serviceSubscriptions }),
+    }))
+  }
+  if (merged.size === 0) return {}
+  const ordered = [...merged.values()].sort((left, right) =>
+    left.profileName !== right.profileName
+      ? (left.profileName < right.profileName ? -1 : 1)
+      : (left.configId < right.configId ? -1 : left.configId > right.configId ? 1 : 0))
+  return { extraToolGrants: Object.freeze(ordered) }
+}
+
+function grantIdsForMemberScope(
+  scopes: readonly AgentTeamMemberExtraToolGrantScope[] | undefined,
+  scope: { readonly profileName: string; readonly configId: string },
+): readonly string[] {
+  const match = scopes?.find(entry => entry.profileName === scope.profileName && entry.configId === scope.configId)
+  return match?.grantIds ?? Object.freeze([])
+}
+
+function serviceSubscriptionsForMemberScope(
+  scopes: readonly AgentTeamMemberExtraToolGrantScope[] | undefined,
+  scope: { readonly profileName: string; readonly configId: string },
+): readonly AgentTeamMemberServiceSubscription[] {
+  const match = scopes?.find(entry => entry.profileName === scope.profileName && entry.configId === scope.configId)
+  return match?.serviceSubscriptions ?? Object.freeze([])
+}
+
+function replaceMemberExtraToolGrantScope(
+  prior: readonly AgentTeamMemberExtraToolGrantScope[] | undefined,
+  scope: { readonly profileName: string; readonly configId: string },
+  patch: {
+    readonly grantIds?: readonly string[] | undefined
+    readonly serviceSubscriptions?: readonly AgentTeamMemberServiceSubscription[] | undefined
+  },
+): readonly AgentTeamMemberExtraToolGrantScope[] | undefined {
+  const retained = (prior ?? []).filter(entry => !(entry.profileName === scope.profileName && entry.configId === scope.configId))
+  const existingGrantIds = grantIdsForMemberScope(prior, scope)
+  const existingSubs = serviceSubscriptionsForMemberScope(prior, scope)
+  const grantIds = patch.grantIds === undefined ? existingGrantIds : normalizeExtraToolGrantIds(patch.grantIds)
+  const serviceSubscriptions = patch.serviceSubscriptions === undefined ? existingSubs : normalizeServiceSubscriptions(patch.serviceSubscriptions)
+  const combined = grantIds.length === 0 && serviceSubscriptions.length === 0
+    ? retained
+    : [...retained, {
+      profileName: scope.profileName,
+      configId: scope.configId,
+      grantIds,
+      ...(serviceSubscriptions.length === 0 ? {} : { serviceSubscriptions }),
+    }]
+  return freezeExtraToolGrantScopes(combined).extraToolGrants
+}
+
+function addStagedGrantToMember(
+  member: AgentTeamAgentMember,
+  profileName: string,
+  configId: string,
+  grantId: string,
+): AgentTeamAgentMember {
+  const existing = grantIdsForMemberScope(member.extraToolGrants, { profileName, configId })
+  const nextScopes = replaceMemberExtraToolGrantScope(member.extraToolGrants, { profileName, configId }, { grantIds: [...existing, grantId] })
+  const { extraToolGrants: _priorGrants, ...withoutGrants } = member
+  return Object.freeze({
+    ...withoutGrants,
+    ...freezeExtraToolGrantScopes(nextScopes),
+  })
+}
 
 type WorkerVersionedExecution = Pick<AgentTeamWorkerStartRecord, 'workerRef' | 'continuedFrom'>
   & Pick<AgentTeamWorkerSettlement, 'nativeTurnIds' | 'nativeInputIds'>
@@ -3113,14 +3252,23 @@ export class AgentTeamLedger {
       if (request.member.model === undefined) throw new Error('creating a Member requires an explicit model selection')
       this.assertModelSelection(request.member.model)
       this.assertCapabilities(request.member.capabilities)
+      if ((request.member.extraToolGrants !== undefined || request.managerExtraToolsRequestDigest !== undefined) && this.state.rulesVersion < 13) {
+        throw new Error(`per-member extra tool grants need rules version 13; this ledger runs version ${this.state.rulesVersion}`)
+      }
+      const { extraToolGrants: rawExtraToolGrants, ...memberRest } = request.member
       const member = Object.freeze({
-        ...request.member, handle, description, presetId, state: 'enabled' as const,
+        ...memberRest, handle, description, presetId, state: 'enabled' as const,
         ...(request.member.model === undefined ? {} : { model: Object.freeze({ ...request.member.model }) }),
         ...freezeCapabilities(request.member.capabilities),
+        ...freezeExtraToolGrantScopes(rawExtraToolGrants),
       })
       const operation: AgentTeamMemberAddedOperation = Object.freeze({
         ...this.operationBase(request, this.nextSequence()), kind: 'team/member-added',
-        data: Object.freeze({ member, projectRefs }),
+        data: Object.freeze({
+          member,
+          projectRefs,
+          ...(request.managerExtraToolsRequestDigest === undefined ? {} : { managerExtraToolsRequestDigest: request.managerExtraToolsRequestDigest }),
+        }),
       })
       return this.commitOperation(operation, () => this.memberResult(operation))
     })
@@ -3150,22 +3298,91 @@ export class AgentTeamLedger {
       if (request.model === null) throw new Error('a Member model cannot be cleared; name the route it should run')
       this.assertModelSelection(request.model)
       this.assertCapabilities(request.capabilities)
+      let nextExtraToolGrants = prior.extraToolGrants
+      if (request.managerExtraToolsRequestDigest !== undefined && this.state.rulesVersion < 13) {
+        throw new Error(`per-member extra tool grants need rules version 13; this ledger runs version ${this.state.rulesVersion}`)
+      }
+      if (request.extraToolGrantIds !== undefined || request.extraToolServiceSubscriptions !== undefined) {
+        if (this.state.rulesVersion < 13) {
+          throw new Error(`per-member extra tool grants need rules version 13; this ledger runs version ${this.state.rulesVersion}`)
+        }
+        if (request.extraToolGrantScope === undefined || request.extraToolGrantScope.profileName === '' || request.extraToolGrantScope.configId === '') {
+          throw new Error('updating per-member extra tool grants requires a confirmed profile scope and configId')
+        }
+        nextExtraToolGrants = replaceMemberExtraToolGrantScope(prior.extraToolGrants, request.extraToolGrantScope, {
+          ...(request.extraToolGrantIds === undefined ? {} : { grantIds: request.extraToolGrantIds }),
+          ...(request.extraToolServiceSubscriptions === undefined ? {} : { serviceSubscriptions: request.extraToolServiceSubscriptions }),
+        })
+      }
       const nextModel = request.model === undefined ? prior.model : Object.freeze({ ...request.model })
       const nextCapabilities = request.capabilities === undefined ? prior.capabilities
         : request.capabilities === null ? undefined : request.capabilities
-      // Both overlays come off `prior` before being re-added, or a cleared field
-      // would survive in the spread and the null branch would do nothing.
-      const { model: _priorModel, capabilities: _priorCapabilities, ...priorWithoutOverlays } = prior
+      // Overlays come off `prior` before being re-added, or a cleared field
+      // would survive in the spread and the null/empty branch would do nothing.
+      const { model: _priorModel, capabilities: _priorCapabilities, extraToolGrants: _priorExtraGrants, ...priorWithoutOverlays } = prior
       const member = Object.freeze({
         ...priorWithoutOverlays, handle, description,
         ...(nextModel === undefined ? {} : { model: nextModel }),
         ...freezeCapabilities(nextCapabilities),
+        ...freezeExtraToolGrantScopes(nextExtraToolGrants),
       })
       const operation: AgentTeamMemberUpdatedOperation = Object.freeze({
         ...this.operationBase(request, this.nextSequence()), kind: 'team/member-updated',
-        data: Object.freeze({ member }),
+        data: Object.freeze({
+          member,
+          ...(request.managerExtraToolsRequestDigest === undefined ? {} : { managerExtraToolsRequestDigest: request.managerExtraToolsRequestDigest }),
+        }),
       })
       return this.commitOperation(operation, () => this.memberResult(operation))
+    })
+  }
+
+  /**
+   * Human-only batch staging of one brand-new approval ID onto selected Members
+   * before a shared-to-per-member settings transition commits.
+   */
+  stageMemberExtraToolGrants(
+    request: AgentTeamAuthorizedStageMemberExtraToolGrantsRequest,
+  ): Promise<AgentTeamLedgerResult<AgentTeamStageMemberExtraToolGrantsResult>> {
+    return this.enqueue(async () => {
+      const existing = this.state.byRequest.get(request.requestId)
+      if (existing !== undefined) {
+        if (existing.kind !== 'team/member-extra-tool-grants-staged'
+          || !this.sameActor(existing.actor, request.actor)
+          || existing.data.profileName !== request.profileName
+          || existing.data.configId !== request.configId
+          || existing.data.grantId !== request.grantId
+          || !this.sameList(existing.data.memberIds, this.normalizeUnique(request.memberIds, 'retained Members'))) {
+          this.throwRequestCollision(request.requestId)
+        }
+        return this.resolved(Object.freeze({ receipt: this.receipt(existing), memberIds: existing.data.memberIds }))
+      }
+      if (this.state.rulesVersion < 13) {
+        throw new Error(`staging per-member extra tool grants needs rules version 13; this ledger runs version ${this.state.rulesVersion}`)
+      }
+      this.assertHumanActor(request.actor)
+      if (request.profileName === '' || request.configId === '' || request.grantId === '') {
+        throw new Error('staging extra tool grants requires non-empty profileName, configId, and grantId')
+      }
+      const memberIds = this.normalizeUnique(request.memberIds, 'retained Members')
+      if (memberIds.length === 0) throw new Error('staging extra tool grants requires at least one Member')
+      for (const memberId of memberIds) {
+        const member = this.requireMember(memberId)
+        if (member.state === 'inactive' || member.state === 'archived') {
+          throw new Error(`Agent Member '${member.memberId}' is ${member.state} and cannot receive staged extra tool grants`)
+        }
+      }
+      const operation: AgentTeamMemberExtraToolGrantsStagedOperation = Object.freeze({
+        ...this.operationBase(request, this.nextSequence()),
+        kind: 'team/member-extra-tool-grants-staged',
+        data: Object.freeze({
+          profileName: request.profileName,
+          configId: request.configId,
+          grantId: request.grantId,
+          memberIds,
+        }),
+      })
+      return this.commitOperation(operation, () => Object.freeze({ receipt: this.receipt(operation), memberIds }))
     })
   }
 
@@ -5284,6 +5501,7 @@ export class AgentTeamLedger {
       case 'team/member-session-rolled-over':
       case 'team/member-session-recycled':
       case 'team/member-updated':
+      case 'team/member-extra-tool-grants-staged':
       case 'team/member-removed':
       case 'team/member-archived':
       case 'team/member-workspace-joined':
@@ -5402,6 +5620,7 @@ export class AgentTeamLedger {
       | 'team/member-session-rolled-over'
       | 'team/member-session-recycled'
       | 'team/member-updated'
+      | 'team/member-extra-tool-grants-staged'
       | 'team/member-removed'
       | 'team/member-archived'
       | 'team/member-workspace-joined'
@@ -5420,6 +5639,8 @@ export class AgentTeamLedger {
       case 'team/member-updated':
       case 'team/member-removed':
         return this.memberWorkspaceScopes(operation.data.member.memberId)
+      case 'team/member-extra-tool-grants-staged':
+        return operation.data.memberIds.flatMap(memberId => this.memberWorkspaceScopes(memberId))
       case 'team/member-archived':
         return this.withReleasedActivityScopes(
           this.memberWorkspaceScopes(operation.data.member.memberId),
@@ -5680,6 +5901,7 @@ export class AgentTeamLedger {
       case 'team/member-session-rolled-over':
       case 'team/member-session-recycled':
       case 'team/member-updated':
+      case 'team/member-extra-tool-grants-staged':
       case 'team/project-member-added':
       case 'team/thread-read':
       case 'team/reminder-raised':
@@ -5821,6 +6043,9 @@ export class AgentTeamLedger {
     if (V8_ONLY_KINDS.includes(operation.kind) && projection.rulesVersion < 8) {
       throw new Error(`agent-team operation ${operation.sequence} (${operation.kind}) needs rules version 8; its segment runs version ${projection.rulesVersion}`)
     }
+    if (V13_ONLY_KINDS.includes(operation.kind) && projection.rulesVersion < 13) {
+      throw new Error(`agent-team operation ${operation.sequence} (${operation.kind}) needs rules version 13; its segment runs version ${projection.rulesVersion}`)
+    }
     // A caller's steer request id may also be the id of the continuation it
     // opens. No other record may reuse that id while a steer admission owns it.
     const admittedSteer = projection.workerSteerRequests.get(operation.requestId)
@@ -5854,6 +6079,7 @@ export class AgentTeamLedger {
       case 'team/member-session-recycled':
       case 'team/member-session-rolled-over':
       case 'team/member-updated':
+      case 'team/member-extra-tool-grants-staged':
       case 'team/member-workspace-joined':
       case 'team/member-workspace-left':
       case 'team/member-removed':
@@ -6049,6 +6275,7 @@ export class AgentTeamLedger {
       | 'team/member-session-recycled'
       | 'team/member-session-rolled-over'
       | 'team/member-updated'
+      | 'team/member-extra-tool-grants-staged'
       | 'team/member-workspace-joined'
       | 'team/member-workspace-left'
       | 'team/member-removed'
@@ -6061,7 +6288,10 @@ export class AgentTeamLedger {
   ): void {
     if (operation.kind === 'team/member-added') {
       assertHuman()
-      const { member, projectRefs } = operation.data
+      const { member, projectRefs, managerExtraToolsRequestDigest } = operation.data
+      if ((member.extraToolGrants !== undefined || managerExtraToolsRequestDigest !== undefined) && projection.rulesVersion < 13) {
+        throw new Error(`per-member extra tool grants need rules version 13; its segment runs version ${projection.rulesVersion}`)
+      }
       if (projection.members.has(member.memberId) || new Set(projectRefs).size !== projectRefs.length) throw new Error('invalid Member creation')
       this.addRef(refs, member.memberId)
       for (const projectRef of projectRefs) {
@@ -6134,6 +6364,9 @@ export class AgentTeamLedger {
     if (operation.kind === 'team/member-updated') {
       assertHuman()
       const prior = projection.members.get(operation.data.member.memberId)
+      if ((operation.data.member.extraToolGrants !== undefined || operation.data.managerExtraToolsRequestDigest !== undefined) && projection.rulesVersion < 13) {
+        throw new Error(`per-member extra tool grants need rules version 13; its segment runs version ${projection.rulesVersion}`)
+      }
       if (prior === undefined || prior.state === 'inactive' || prior.state === 'archived' || operation.data.member.state !== prior.state
         || operation.data.member.sessionId !== prior.sessionId || operation.data.member.workspaceId !== prior.workspaceId
         || operation.data.member.presetId !== prior.presetId
@@ -6145,6 +6378,18 @@ export class AgentTeamLedger {
           && other.handle.normalize('NFKC').trim().toLowerCase() === normalized) throw new Error('invalid Member update handle')
       }
       if (normalized === this.humanHandle.normalize('NFKC').trim().toLowerCase()) throw new Error('invalid Member update handle')
+      return
+    }
+    if (operation.kind === 'team/member-extra-tool-grants-staged') {
+      assertHuman()
+      const { memberIds } = operation.data
+      if (memberIds.length === 0 || new Set(memberIds).size !== memberIds.length) throw new Error('invalid staged extra tool grants')
+      for (const memberId of memberIds) {
+        const member = projection.members.get(memberId)
+        if (member === undefined || member.state === 'inactive' || member.state === 'archived') {
+          throw new Error('invalid staged extra tool grants Member')
+        }
+      }
       return
     }
     if (operation.kind === 'team/member-workspace-joined') {
@@ -7438,6 +7683,7 @@ export class AgentTeamLedger {
       case 'team/member-session-recycled':
       case 'team/member-session-rolled-over':
       case 'team/member-updated':
+      case 'team/member-extra-tool-grants-staged':
       case 'team/member-workspace-joined':
       case 'team/member-workspace-left':
       case 'team/member-removed':
@@ -7581,6 +7827,7 @@ export class AgentTeamLedger {
       | 'team/member-session-recycled'
       | 'team/member-session-rolled-over'
       | 'team/member-updated'
+      | 'team/member-extra-tool-grants-staged'
       | 'team/member-workspace-joined'
       | 'team/member-workspace-left'
       | 'team/member-removed'
@@ -7619,6 +7866,15 @@ export class AgentTeamLedger {
     }
     if (operation.kind === 'team/member-updated') {
       target.members.set(operation.data.member.memberId, operation.data.member)
+      return
+    }
+    if (operation.kind === 'team/member-extra-tool-grants-staged') {
+      const { profileName, configId, grantId, memberIds } = operation.data
+      for (const memberId of memberIds) {
+        const prior = target.members.get(memberId)
+        if (prior === undefined) continue
+        target.members.set(memberId, addStagedGrantToMember(prior, profileName, configId, grantId))
+      }
       return
     }
     if (operation.kind === 'team/member-workspace-joined') {
@@ -10333,11 +10589,19 @@ export class AgentTeamLedger {
   }
 
   private assertSameMemberAdd(operation: AgentTeamOperation, request: AgentTeamAuthorizedAddMemberRequest): asserts operation is AgentTeamMemberAddedOperation {
-    if (operation.kind !== 'team/member-added' || !this.sameActor(operation.actor, request.actor)
+    if (operation.kind !== 'team/member-added') this.throwRequestCollision(request.requestId)
+    const storedDigest = operation.data.managerExtraToolsRequestDigest
+    const requestDigest = request.managerExtraToolsRequestDigest
+    const digestMismatch = (storedDigest !== undefined || requestDigest !== undefined) && storedDigest !== requestDigest
+    const extraToolGrantsMismatch = storedDigest === undefined && requestDigest === undefined
+      && !isDeepStrictEqual(operation.data.member.extraToolGrants ?? undefined, freezeExtraToolGrantScopes(request.member.extraToolGrants).extraToolGrants)
+    if (!this.sameActor(operation.actor, request.actor)
       || operation.data.member.workspaceId !== request.workspaceId || operation.data.member.handle !== request.handle.trim()
       || operation.data.member.description !== request.description.trim() || operation.data.member.presetId !== request.presetId.trim()
       || !isDeepStrictEqual(operation.data.member.model ?? undefined, request.member.model ?? undefined)
       || !isDeepStrictEqual(operation.data.member.capabilities ?? undefined, request.member.capabilities ?? undefined)
+      || digestMismatch
+      || extraToolGrantsMismatch
       || !this.sameList(operation.data.projectRefs, this.normalizeUnique(request.projectRefs, 'initial Member Projects'))) this.throwRequestCollision(request.requestId)
   }
 
@@ -10364,7 +10628,23 @@ export class AgentTeamLedger {
   }
 
   private assertSameMemberUpdate(operation: AgentTeamOperation, request: AgentTeamAuthorizedUpdateMemberRequest): asserts operation is AgentTeamMemberUpdatedOperation {
-    if (operation.kind !== 'team/member-updated' || !this.sameActor(operation.actor, request.actor)
+    if (operation.kind !== 'team/member-updated') this.throwRequestCollision(request.requestId)
+    const storedDigest = operation.data.managerExtraToolsRequestDigest
+    const requestDigest = request.managerExtraToolsRequestDigest
+    const digestMismatch = (storedDigest !== undefined || requestDigest !== undefined) && storedDigest !== requestDigest
+    const extraToolGrantsMismatch = storedDigest === undefined && requestDigest === undefined
+      && request.extraToolGrantIds !== undefined && (request.extraToolGrantScope === undefined
+        || !this.sameList(
+          grantIdsForMemberScope(operation.data.member.extraToolGrants, request.extraToolGrantScope),
+          normalizeExtraToolGrantIds(request.extraToolGrantIds),
+        ))
+    const serviceSubscriptionsMismatch = storedDigest === undefined && requestDigest === undefined
+      && request.extraToolServiceSubscriptions !== undefined && (request.extraToolGrantScope === undefined
+        || !isDeepStrictEqual(
+          serviceSubscriptionsForMemberScope(operation.data.member.extraToolGrants, request.extraToolGrantScope),
+          normalizeServiceSubscriptions(request.extraToolServiceSubscriptions),
+        ))
+    if (!this.sameActor(operation.actor, request.actor)
       || operation.data.member.memberId !== request.memberId
       // Only fields the request actually states are comparable: an absent one
       // means "keep the stored value", which the record cannot distinguish from
@@ -10373,7 +10653,10 @@ export class AgentTeamLedger {
       || (request.handle !== undefined && operation.data.member.handle !== request.handle.trim())
       || (request.description !== undefined && operation.data.member.description !== request.description.trim())
       || (request.model !== undefined && !isDeepStrictEqual(operation.data.member.model ?? undefined, request.model ?? undefined))
-      || (request.capabilities !== undefined && !isDeepStrictEqual(operation.data.member.capabilities ?? undefined, request.capabilities ?? undefined))) this.throwRequestCollision(request.requestId)
+      || (request.capabilities !== undefined && !isDeepStrictEqual(operation.data.member.capabilities ?? undefined, request.capabilities ?? undefined))
+      || digestMismatch
+      || extraToolGrantsMismatch
+      || serviceSubscriptionsMismatch) this.throwRequestCollision(request.requestId)
   }
 
   private assertSameProjectJoin(operation: AgentTeamOperation, request: AgentTeamAuthorizedJoinProjectRequest): asserts operation is AgentTeamProjectMemberAddedOperation {
@@ -10520,6 +10803,7 @@ export class AgentTeamLedger {
     return left.memberId === right.memberId && left.workspaceId === right.workspaceId
       && left.handle === right.handle && left.description === right.description && left.presetId === right.presetId
       && isDeepStrictEqual(left.model ?? undefined, right.model ?? undefined)
+      && isDeepStrictEqual(left.extraToolGrants ?? undefined, right.extraToolGrants ?? undefined)
       && left.privateMemoryPath === right.privateMemoryPath
   }
 

@@ -1,16 +1,23 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type {
-  SettingsDescribeValue, SettingsNamespaceView, SettingsPathOpView,
-} from '@deepseek-ai/dsh-api-remotes/client'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { AgentTeamHumanProfileResult, AgentTeamToolCatalogResult } from '@contexera/dsh-agent-team/types'
-import { HUMAN_PROFILE_SETTINGS_NAMESPACE } from '@contexera/dsh-agent-team/human-settings'
+import type {
+  AgentTeamExtraToolGrantView,
+  AgentTeamExtraToolGrantsResult,
+  AgentTeamExtraToolMemberSummary,
+  AgentTeamHumanProfileResult,
+  AgentTeamMemberId,
+  AgentTeamMutateExtraToolGrantsRequest,
+  AgentTeamMutateExtraToolGrantsResult,
+} from '@contexera/dsh-agent-team/types'
+import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { TeamHumanIdentity } from '../src/client/human-identity.ts'
 import { ExtraToolGrantsController } from '../src/client/extra-tool-grants.ts'
 import { zh } from '../src/client/locales.ts'
 import { TeamSettingsSection } from '../src/client/TeamSettingsSection.tsx'
+
+afterEach(cleanup)
 
 const t = ((key: keyof typeof zh, params?: Record<string, string | number>) => {
   let value: string = zh[key]
@@ -20,7 +27,7 @@ const t = ((key: keyof typeof zh, params?: Record<string, string | number>) => {
 
 const PROFILE = {
   name: 'Ada',
-  version: '0.2.7',
+  version: '0.4.0',
   repoUrl: 'https://github.com/Contexera/dsh-agent-team',
 }
 
@@ -30,549 +37,504 @@ const INERT_ENVIRONMENT_SOURCE = {
   subscribe: () => () => {},
 }
 
-function view(names: readonly string[], revision: number): SettingsNamespaceView {
-  return {
-    autoGenerate: false,
-    ns: HUMAN_PROFILE_SETTINGS_NAMESPACE,
-    schema: {},
-    value: { extraToolGrants: [...names] },
-    user: { extraToolGrants: [...names] },
-    applies: 'live',
-    secrets: [],
-    revision,
-  } as SettingsNamespaceView
-}
-
-function describeValue(names: readonly string[], revision: number, writable = true): RemoteResult<SettingsDescribeValue> {
-  return {
-    ok: true,
-    value: {
-      writable,
-      hasDocument: true,
-      namespaces: [view(names, revision)],
-    },
-  }
-}
-
-interface GrantHost {
-  readonly controller: ExtraToolGrantsController
-  readonly describe: ReturnType<typeof vi.fn<() => Promise<RemoteResult<SettingsDescribeValue>>>>
-  readonly mutate: ReturnType<typeof vi.fn<(
-    namespace: string,
-    ops: readonly SettingsPathOpView[],
-    expectedRevision: number | undefined,
-  ) => Promise<RemoteResult<SettingsNamespaceView>>>>
-  readonly catalog: ReturnType<typeof vi.fn<() => Promise<RemoteResult<AgentTeamToolCatalogResult>>>>
-  readonly names: string[]
-  revision: number
-}
-
-function grantHost(options: {
-  readonly names?: readonly string[]
-  readonly revision?: number
-  readonly writable?: boolean
-  readonly catalog?: readonly string[]
-  readonly catalogFailure?: string
-} = {}): GrantHost {
-  const host: GrantHost = {
-    names: [...(options.names ?? [])],
-    revision: options.revision ?? 1,
-    describe: vi.fn<() => Promise<RemoteResult<SettingsDescribeValue>>>(),
-    mutate: vi.fn<(
-      namespace: string,
-      ops: readonly SettingsPathOpView[],
-      expectedRevision: number | undefined,
-    ) => Promise<RemoteResult<SettingsNamespaceView>>>(),
-    catalog: vi.fn<() => Promise<RemoteResult<AgentTeamToolCatalogResult>>>(),
-    controller: undefined as never,
-  }
-  host.describe.mockImplementation(async () => describeValue(host.names, host.revision, options.writable ?? true))
-  host.mutate.mockImplementation(async (
-    _namespace: string,
-    ops: readonly SettingsPathOpView[],
-    _expectedRevision: number | undefined,
-  ) => {
-    const op = ops[0]
-    if (op?.op !== 'set') throw new Error('test host expects one set operation')
-    host.names.splice(0, host.names.length, ...(op.value as string[]))
-    host.revision += 1
-    return { ok: true as const, value: view(host.names, host.revision) }
-  })
-  host.catalog.mockImplementation(async (): Promise<RemoteResult<AgentTeamToolCatalogResult>> =>
-    options.catalogFailure === undefined
-      ? { ok: true, value: { names: [...(options.catalog ?? [])] } }
-      : { ok: false, error: { message: options.catalogFailure } } as RemoteResult<AgentTeamToolCatalogResult>)
-  const controller = new ExtraToolGrantsController({
-    namespace: HUMAN_PROFILE_SETTINGS_NAMESPACE,
-    settings: { describe: host.describe, mutate: host.mutate },
-    catalog: { load: host.catalog },
-  })
-  ;(host as { controller: ExtraToolGrantsController }).controller = controller
-  return host
-}
-
-function identityWith(failure?: string): TeamHumanIdentity {
+function identity(): TeamHumanIdentity {
   return new TeamHumanIdentity({
-    loadProfile: async (): Promise<RemoteResult<AgentTeamHumanProfileResult>> => failure === undefined
-      ? { ok: true, value: PROFILE }
-      : { ok: false, error: { message: failure } } as RemoteResult<AgentTeamHumanProfileResult>,
+    loadProfile: async (): Promise<RemoteResult<AgentTeamHumanProfileResult>> => ({ ok: true, value: PROFILE }),
     loadAvatarUrl: async () => null,
   })
 }
 
-function renderSection(host: GrantHost, identity = identityWith()) {
+const ALICE_ID = 'member:alice' as AgentTeamMemberId
+const BOB_ID = 'member:bob' as AgentTeamMemberId
+const WS_ALPHA = WorkspaceId('workspace:alpha')
+
+const WS_BETA = WorkspaceId('workspace:beta')
+
+const SAMPLE_MEMBERS: readonly AgentTeamExtraToolMemberSummary[] = [
+  { memberId: ALICE_ID, handle: 'alice', state: 'enabled', workspaceId: WS_ALPHA, workspaceIds: [WS_ALPHA, WS_BETA], personalGrantIds: [] },
+  { memberId: BOB_ID, handle: 'bob', state: 'enabled', workspaceId: WS_ALPHA, workspaceIds: [WS_ALPHA], personalGrantIds: [] },
+]
+
+function createRemoteHost(initial: {
+  readonly catalog?: readonly string[]
+  readonly grants?: readonly AgentTeamExtraToolGrantView[]
+  readonly members?: readonly AgentTeamExtraToolMemberSummary[]
+  readonly writable?: boolean
+  readonly profileScopeAvailable?: boolean
+  readonly fence?: string
+} = {}) {
+  let state: AgentTeamExtraToolGrantsResult = {
+    settingsFence: initial.fence ?? 'host:1',
+    writable: initial.writable ?? true,
+    profileScopeAvailable: initial.profileScopeAvailable ?? true,
+    profileName: (initial.profileScopeAvailable ?? true) ? 'web' : undefined,
+    configId: 'cfg-1',
+    catalog: [...(initial.catalog ?? [])],
+    grants: [...(initial.grants ?? [])],
+    members: [...(initial.members ?? SAMPLE_MEMBERS)],
+  }
+  let seq = 1
+  const load = vi.fn(async (): Promise<RemoteResult<AgentTeamExtraToolGrantsResult>> => ({ ok: true, value: state }))
+  const mutate = vi.fn(async (request: AgentTeamMutateExtraToolGrantsRequest): Promise<RemoteResult<AgentTeamMutateExtraToolGrantsResult>> => {
+    seq += 1
+    const nextFence = `host:${seq}`
+    const action = request.action
+    if (action.kind === 'approve') {
+      const grantId = `grant:${seq}`
+      const scope = action.scope ?? 'member'
+      state = {
+        ...state,
+        settingsFence: nextFence,
+        grants: [
+          ...state.grants,
+          {
+            name: action.name,
+            source: scope === 'shared' ? 'pool-shared' : 'pool-member',
+            grantId,
+            approvedRevision: seq,
+            registered: state.catalog.includes(action.name),
+            isBaseline: false,
+            assignedMemberIds: [],
+          },
+        ],
+      }
+      return { ok: true, value: { ...state, mintedGrantId: grantId } }
+    }
+    if (action.kind === 'revoke') {
+      state = {
+        ...state,
+        settingsFence: nextFence,
+        grants: state.grants.filter(g => g.name !== action.name),
+      }
+      return { ok: true, value: state }
+    }
+    if (action.kind === 'set-scope') {
+      const grantId = `grant:${seq}`
+      state = {
+        ...state,
+        settingsFence: nextFence,
+        grants: state.grants.map(g => g.name === action.name ? { ...g, source: 'pool-shared', grantId, assignedMemberIds: [] } : g),
+      }
+      return { ok: true, value: { ...state, mintedGrantId: grantId } }
+    }
+    if (action.kind === 'convert-to-member') {
+      const grantId = `grant:${seq}`
+      state = {
+        ...state,
+        settingsFence: nextFence,
+        grants: state.grants.map(g => g.name === action.name
+          ? { ...g, source: 'pool-member', grantId, assignedMemberIds: [...action.retainMemberIds] }
+          : g),
+      }
+      return { ok: true, value: { ...state, mintedGrantId: grantId } }
+    }
+    return { ok: true, value: state }
+  })
+  const probeMcpServer = vi.fn()
+  const controller = new ExtraToolGrantsController({ remote: { load, mutate, probeMcpServer } })
+  return {
+    probeMcpServer,
+    controller,
+    load,
+    mutate,
+    setState: (next: Partial<AgentTeamExtraToolGrantsResult>) => { state = { ...state, ...next } },
+  }
+}
+
+function renderSection(controller: ExtraToolGrantsController) {
   const props = {
-    close: () => {},
     t,
-    identity,
+    close: () => {},
+    identity: identity(),
     environment: INERT_ENVIRONMENT_SOURCE,
-    saveName: vi.fn(async () => undefined),
-    uploadAvatar: vi.fn(async () => undefined),
-    removeAvatar: vi.fn(async () => undefined),
-    extraToolGrants: host.controller,
+    extraToolGrants: controller,
+    saveName: async () => ({ ok: true as const, value: undefined }),
+    uploadAvatar: async () => ({ ok: true as const, value: undefined }),
+    removeAvatar: async () => ({ ok: true as const, value: undefined }),
   } as unknown as Parameters<typeof TeamSettingsSection>[0]
   return render(<TeamSettingsSection {...props} />)
 }
 
-async function grantsGroup() {
-  const group = within(await screen.findByRole('region', { name: zh.extraToolsTitle }))
-  fireEvent.click(group.getByRole('button', { name: new RegExp(zh.extraToolsTitle) }))
+async function openExtraToolsGroup(): Promise<HTMLElement> {
+  const group = document.querySelector<HTMLElement>('[data-extra-tool-grants]')!
+  const toggle = within(group).getByRole('button', { name: /额外工具许可/ })
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
   return group
 }
 
-afterEach(cleanup)
+describe('ExtraToolGrantsSettings (Host Remote)', () => {
+  it('approves new tools into the per-Member pool by default and supports explicit all-Member sharing', async () => {
+    const host = createRemoteHost({ catalog: ['mcp__gh__list_issues', 'mcp__gh__create_issue'] })
+    renderSection(host.controller)
+    await waitFor(() => expect(host.load).toHaveBeenCalledTimes(1))
+    const group = await openExtraToolsGroup()
 
-describe('Team settings: profile extra tool grants', () => {
-  it('searches exact catalog names, stages multiple choices, cancels them, saves, and clears explicitly', async () => {
-    const host = grantHost({ names: ['Beta'], revision: 3, catalog: ['Alpha', 'beta', 'Beta', 'Gamma'] })
-    renderSection(host)
-    const group = await grantsGroup()
-    expect(group.getByText(zh.extraToolsIntro)).not.toBeNull()
-    expect(group.getByText(zh.extraToolsRegistrationHint)).not.toBeNull()
-    expect(group.getByText(zh.extraToolsSearchHint)).not.toBeNull()
-    const search = group.getByLabelText(zh.extraToolsSearch)
-    await group.findByRole('checkbox', { name: 'Beta' })
-    expect((group.getByRole('checkbox', { name: 'Beta' }) as HTMLInputElement).checked).toBe(true)
-    expect((group.getByRole('checkbox', { name: 'beta' }) as HTMLInputElement).checked).toBe(false)
+    const catalogList = within(group).getByRole('list', { name: zh.extraToolsCatalogLabel })
+    const rows = within(catalogList).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
 
-    fireEvent.change(search, { target: { value: 'alpha' } })
-    expect(group.queryByRole('checkbox', { name: 'Beta' })).toBeNull()
-    fireEvent.click(group.getByRole('checkbox', { name: 'Alpha' }))
-    expect(group.getByText('已选 2 个工具')).not.toBeNull()
-    fireEvent.click(group.getByRole('button', { name: zh.cancel }))
-    expect((group.getByRole('checkbox', { name: 'Alpha' }) as HTMLInputElement).checked).toBe(false)
+    // Default approve sends scope: 'member'
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: zh.extraToolsApprove }))
+    await waitFor(() => expect(host.mutate).toHaveBeenCalledWith({
+      expectedFence: 'host:1',
+      action: { kind: 'approve', name: 'mcp__gh__list_issues', scope: 'member' },
+    }))
+    expect(await within(group).findByText('按成员 · 已分给 0 人')).toBeTruthy()
 
-    fireEvent.click(group.getByRole('checkbox', { name: 'Alpha' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await waitFor(() => expect(host.mutate).toHaveBeenCalledWith(
-      HUMAN_PROFILE_SETTINGS_NAMESPACE,
-      [{ op: 'set', path: ['extraToolGrants'], value: ['Alpha', 'Beta'] }],
-      3,
-    ))
-    await group.findByText(zh.extraToolsSaved)
-
-    fireEvent.click(group.getByRole('button', { name: zh.extraToolsClear }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await waitFor(() => expect(host.mutate).toHaveBeenLastCalledWith(
-      HUMAN_PROFILE_SETTINGS_NAMESPACE,
-      [{ op: 'set', path: ['extraToolGrants'], value: [] }],
-      4,
-    ))
+    // Explicit share sends scope: 'shared'
+    const secondRow = within(within(group).getByRole('list', { name: zh.extraToolsCatalogLabel })).getByRole('listitem')
+    fireEvent.click(within(secondRow).getByRole('button', { name: zh.extraToolsApproveShared }))
+    await waitFor(() => expect(host.mutate).toHaveBeenLastCalledWith({
+      expectedFence: 'host:2',
+      action: { kind: 'approve', name: 'mcp__gh__create_issue', scope: 'shared' },
+    }))
   })
 
-  it('omits idle controls for an empty catalog but still saves removal of the last unavailable grant', async () => {
-    renderSection(grantHost())
-    const empty = within(await screen.findByRole('region', { name: zh.extraToolsTitle }))
-    await empty.findByText(zh.extraToolsCatalogEmpty)
-    expect(empty.queryByRole('button')).toBeNull()
-    expect(empty.queryByRole('searchbox')).toBeNull()
-
-    cleanup()
-    const host = grantHost({ names: ['removed'] })
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'removed' }))
-    expect(group.queryByRole('searchbox')).toBeNull()
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await group.findByText(zh.extraToolsSaved)
-    expect(group.queryByRole('button')).toBeNull()
-    expect(host.names).toEqual([])
+  it('distinguishes identical handles in different Workspaces when retaining access', async () => {
+    const host = createRemoteHost({
+      grants: [{ name: 'shared', source: 'legacy-shared', registered: true, isBaseline: false, assignedMemberIds: [] }],
+      members: [
+        { ...SAMPLE_MEMBERS[0]!, workspaceIds: [WS_ALPHA] },
+        { ...SAMPLE_MEMBERS[1]!, handle: 'alice', workspaceId: WS_BETA, workspaceIds: [WS_BETA] },
+      ],
+    })
+    renderSection(host.controller)
+    const group = await openExtraToolsGroup()
+    fireEvent.click(await within(group).findByRole('button', { name: zh.extraToolsConvertToMember }))
+    fireEvent.click(within(group).getByRole('checkbox', { name: /@alice.*workspace:beta/ }))
+    fireEvent.click(within(group).getByRole('button', { name: zh.extraToolsConvertConfirm }))
+    await waitFor(() => expect(host.mutate).toHaveBeenCalledWith({
+      expectedFence: 'host:1',
+      action: { kind: 'convert-to-member', name: 'shared', retainMemberIds: [BOB_ID] },
+    }))
   })
 
-  it('keeps a large loaded list editable without imposing a separate UI quota', async () => {
-    const names = Array.from({ length: 200 }, (_, index) => `tool_${index}`)
-    const host = grantHost({ names, catalog: ['another_tool'] })
-    renderSection(host)
-    const group = await grantsGroup()
-    const choice = await group.findByRole('checkbox', { name: 'another_tool' })
-    expect((choice as HTMLInputElement).disabled).toBe(false)
-    fireEvent.click(choice)
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await group.findByText(zh.extraToolsSaved)
-    expect(host.names).toEqual([...names, 'another_tool'].sort())
+  it('previews shared-to-member conversion with opt-in retained members and blocks converting legacy baseline tools', async () => {
+    const host = createRemoteHost({
+      catalog: ['legacy_ext'],
+      grants: [
+        { name: 'legacy_ext', source: 'legacy-shared', registered: true, isBaseline: false, assignedMemberIds: [] },
+        { name: 'bash', source: 'legacy-shared', registered: false, isBaseline: true, assignedMemberIds: [] },
+      ],
+    })
+    renderSection(host.controller)
+    await waitFor(() => expect(host.load).toHaveBeenCalledTimes(1))
+    const group = await openExtraToolsGroup()
+
+    // Legacy baseline tool shows hint and has NO convert-to-member button
+    const bashRow = group.querySelector<HTMLElement>('[data-extra-tool-grant="bash"]')!
+    expect(within(bashRow).queryByRole('button', { name: zh.extraToolsConvertToMember })).toBeNull()
+    expect(within(bashRow).getByRole('button', { name: zh.extraToolsRevoke })).toBeTruthy()
+    expect(within(bashRow).getByText(zh.extraToolsOfflineBadge)).toBeTruthy()
+
+    // Non-baseline legacy shared tool opens conversion preview, default retains nobody, user picks alice
+    const legacyRow = group.querySelector<HTMLElement>('[data-extra-tool-grant="legacy_ext"]')!
+    fireEvent.click(within(legacyRow).getByRole('button', { name: zh.extraToolsConvertToMember }))
+    const preview = group.querySelector<HTMLElement>('[data-extra-tool-convert-preview]')!
+    expect(preview).toBeTruthy()
+    expect(preview.querySelector('[data-extra-tool-convert-impact]')?.textContent).toContain('保留 0 人，2 人将失去此工具')
+    expect(preview.textContent).toContain('跨 2 个工作区')
+    const aliceBox = within(preview).getByRole('checkbox', { name: /@alice/ }) as HTMLInputElement
+    expect(aliceBox.checked).toBe(false)
+    fireEvent.click(aliceBox)
+    expect(aliceBox.checked).toBe(true)
+    expect(preview.querySelector('[data-extra-tool-convert-impact]')?.textContent).toContain('保留 1 人，1 人将失去此工具')
+
+    fireEvent.click(within(preview).getByRole('button', { name: zh.extraToolsConvertConfirm }))
+    await waitFor(() => expect(host.mutate).toHaveBeenCalledWith({
+      expectedFence: 'host:1',
+      action: { kind: 'convert-to-member', name: 'legacy_ext', retainMemberIds: [ALICE_ID] },
+    }))
+    await waitFor(() => expect(group.querySelector('[data-extra-tool-convert-preview]')).toBeNull())
   })
 
-  it('keeps and removes a selected name that is absent from the loaded catalog', async () => {
-    const host = grantHost({ names: ['Alpha', 'removed_tool'], catalog: ['Alpha'] })
-    renderSection(host)
-    const group = await grantsGroup()
-    expect(await group.findByText(zh.extraToolsMissingTitle, { selector: '[data-extra-tool-missing] > p' })).not.toBeNull()
-    expect((group.getByRole('checkbox', { name: /removed_tool/ }) as HTMLInputElement).checked).toBe(true)
-    fireEvent.click(group.getByRole('checkbox', { name: /removed_tool/ }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await waitFor(() => expect(host.mutate).toHaveBeenCalledWith(
-      HUMAN_PROFILE_SETTINGS_NAMESPACE,
-      [{ op: 'set', path: ['extraToolGrants'], value: ['Alpha'] }],
-      1,
-    ))
-  })
-
-  it('distinguishes catalog loading, failure, empty, and search with no matches', async () => {
-    let settleCatalog: ((value: RemoteResult<AgentTeamToolCatalogResult>) => void) | undefined
-    const host = grantHost({ names: ['Alpha'] })
-    host.catalog.mockImplementation(() => new Promise(resolve => { settleCatalog = resolve }))
-    renderSection(host)
-    let group = await grantsGroup()
-    expect(await group.findByText(zh.extraToolsCatalogLoading)).not.toBeNull()
-    expect(group.getByText(zh.extraToolsSelectedTitle)).not.toBeNull()
-    expect(group.getByText(zh.extraToolsSelectedHint)).not.toBeNull()
-    expect(group.queryByText(zh.extraToolsMissingTitle)).toBeNull()
-    settleCatalog?.({ ok: true, value: { names: [] } })
-    expect(await group.findByText(zh.extraToolsCatalogEmpty)).not.toBeNull()
-    expect(await group.findByText(zh.extraToolsMissingTitle, { selector: '[data-extra-tool-missing] > p' })).not.toBeNull()
-
-    cleanup()
-    const failed = grantHost({ names: ['Alpha'], catalogFailure: 'catalog offline' })
-    renderSection(failed)
-    group = await grantsGroup()
-    expect(await group.findByText(zh.extraToolsCatalogFailed.replace('{message}', 'catalog offline'))).not.toBeNull()
-    expect(group.getByText(zh.extraToolsSelectedTitle)).not.toBeNull()
-    expect(group.getByText(zh.extraToolsSelectedHint)).not.toBeNull()
-    expect(group.queryByText(zh.extraToolsMissingTitle)).toBeNull()
-
-    cleanup()
-    const searchable = grantHost({ catalog: ['Alpha', 'Beta'] })
-    renderSection(searchable)
-    group = await grantsGroup()
-    await group.findByRole('checkbox', { name: 'Alpha' })
-    fireEvent.change(group.getByLabelText(zh.extraToolsSearch), { target: { value: 'no-such-tool' } })
-    expect(group.getByText(zh.extraToolsNoMatches)).not.toBeNull()
-  })
-
-  it('keeps only the latest catalog response and lists each exact name once', async () => {
-    const older = Promise.withResolvers<RemoteResult<AgentTeamToolCatalogResult>>()
-    const newer = Promise.withResolvers<RemoteResult<AgentTeamToolCatalogResult>>()
-    const host = grantHost({ names: ['Alpha'] })
-    host.catalog.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
-    renderSection(host)
-    const group = await grantsGroup()
-    expect(await group.findByText(zh.extraToolsCatalogLoading)).not.toBeNull()
-    act(() => { host.controller.loadCatalog() })
-    expect(host.catalog).toHaveBeenCalledTimes(2)
-    newer.resolve({ ok: true, value: { names: ['Beta', 'Alpha', 'Alpha'] } })
-    expect(await group.findByRole('checkbox', { name: 'Beta' })).toBeTruthy()
-    expect(group.getAllByRole('checkbox', { name: 'Alpha' })).toHaveLength(1)
-    await act(async () => { older.resolve({ ok: true, value: { names: ['Stale'] } }) })
-    expect(group.queryByRole('checkbox', { name: 'Stale' })).toBeNull()
-    expect(group.getByRole('checkbox', { name: 'Beta' })).toBeTruthy()
-  })
-
-  it('does not state a selected count until the saved list has been read', async () => {
-    const host = grantHost({ names: ['Alpha'] })
-    const pending = Promise.withResolvers<RemoteResult<SettingsDescribeValue>>()
-    host.describe.mockImplementationOnce(() => pending.promise)
-    renderSection(host)
-    const group = await grantsGroup()
-    expect(group.queryByText(/已选 \d+ 个工具/)).toBeNull()
-    pending.resolve(describeValue(['Alpha'], 1))
-    expect(await group.findByText('已选 1 个工具')).not.toBeNull()
-  })
-
-  it('does not treat a failed list read as an empty saved list', async () => {
-    const host = grantHost()
-    host.describe.mockResolvedValue({
-      ok: false,
-      error: { message: 'settings offline' },
-    } as RemoteResult<SettingsDescribeValue>)
-    renderSection(host)
-    const group = await grantsGroup()
-    expect(await group.findByRole('alert')).toBeTruthy()
-    expect(group.getByRole('alert').textContent).toContain('settings offline')
-    expect(group.queryByText(/已选 \d+ 个工具/)).toBeNull()
-    expect((group.getByRole('button', { name: zh.save }) as HTMLButtonElement).disabled).toBe(true)
-    expect(host.mutate).not.toHaveBeenCalled()
-  })
-
-  it('keeps the draft on rejection and transport failure, with distinct messages', async () => {
-    const rejected = grantHost({ catalog: ['Alpha'] })
-    rejected.mutate.mockResolvedValue({
-      ok: false,
-      error: { code: 'settings/rejected', message: 'read-only profile' },
-    } as RemoteResult<SettingsNamespaceView>)
-    renderSection(rejected)
-    let group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Alpha' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    expect(await group.findByText(zh.extraToolsRejected.replace('{message}', 'read-only profile'))).not.toBeNull()
-    expect((group.getByRole('checkbox', { name: 'Alpha' }) as HTMLInputElement).checked).toBe(true)
-    expect((group.getByRole('button', { name: zh.save }) as HTMLButtonElement).disabled).toBe(false)
-
-    cleanup()
-    const dropped = grantHost({ catalog: ['Beta'] })
-    dropped.mutate.mockRejectedValue(new Error('carrier dropped'))
-    renderSection(dropped)
-    group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    expect(await group.findByText(zh.extraToolsWriteFailed.replace('{message}', 'carrier dropped'))).not.toBeNull()
-    expect((group.getByRole('checkbox', { name: 'Beta' }) as HTMLInputElement).checked).toBe(true)
-  })
-
-  it('shows the latest committed list on conflict, keeps the draft, and waits for explicit review', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
+  it('invalidates a stale conversion preview on settings conflict and requires review before another write', async () => {
+    const host = createRemoteHost({
+      catalog: ['shared_tool'],
+      grants: [{ name: 'shared_tool', source: 'pool-shared', grantId: 'g1', approvedRevision: 1, registered: true, isBaseline: false, assignedMemberIds: [] }],
+    })
     host.mutate.mockResolvedValueOnce({
       ok: false,
-      error: { code: 'settings/conflict', message: 'revision 2 won', details: { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE, expected: 1, actual: 2 } },
-    } as RemoteResult<SettingsNamespaceView>)
-    host.describe.mockResolvedValueOnce(describeValue(['Alpha'], 1))
-    host.describe.mockResolvedValueOnce(describeValue([], 2))
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
+      error: { code: 'settings/conflict', message: 'revision moved', details: { ns: 'contexera-agent-team-host', expected: 1, actual: 2 } },
+    } as never)
+    renderSection(host.controller)
+    await waitFor(() => expect(host.load).toHaveBeenCalledTimes(1))
+    const group = await openExtraToolsGroup()
 
-    const conflict = await group.findByText(zh.extraToolsConflictTitle)
-    expect(conflict).not.toBeNull()
-    expect(group.getByText('空名单')).not.toBeNull()
-    expect((group.getByRole('checkbox', { name: 'Alpha' }) as HTMLInputElement).checked).toBe(true)
-    expect((group.getByRole('checkbox', { name: 'Beta' }) as HTMLInputElement).checked).toBe(true)
-    expect((group.getByRole('button', { name: zh.save }) as HTMLButtonElement).disabled).toBe(true)
-    expect(host.mutate).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(group).getByRole('button', { name: zh.extraToolsConvertToMember }))
+    const preview = group.querySelector<HTMLElement>('[data-extra-tool-convert-preview]')!
+    fireEvent.click(within(preview).getByRole('button', { name: zh.extraToolsConvertConfirm }))
 
-    fireEvent.click(group.getByRole('button', { name: zh.extraToolsConflictReviewed }))
-    expect((group.getByRole('button', { name: zh.save }) as HTMLButtonElement).disabled).toBe(false)
-    expect(host.mutate).toHaveBeenCalledTimes(1)
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await waitFor(() => expect(host.mutate).toHaveBeenLastCalledWith(
-      HUMAN_PROFILE_SETTINGS_NAMESPACE,
-      [{ op: 'set', path: ['extraToolGrants'], value: ['Alpha', 'Beta'] }],
-      2,
-    ))
-  })
-
-  it('lands focus on a conflict and then on its review control', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
-    const latest = Promise.withResolvers<RemoteResult<SettingsDescribeValue>>()
-    host.describe
-      .mockResolvedValueOnce(describeValue(['Alpha'], 1))
-      .mockImplementationOnce(() => latest.promise)
-    host.mutate.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'settings/conflict', message: 'newer revision', details: { expected: 1, actual: 2 } },
-    } as RemoteResult<SettingsNamespaceView>)
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    const conflict = await group.findByText(zh.extraToolsConflictTitle)
-    expect(document.activeElement).toBe(conflict.closest('[data-extra-tool-conflict]'))
-    expect((group.getByRole('button', { name: zh.extraToolsConflictReviewed }) as HTMLButtonElement).disabled).toBe(true)
-    latest.resolve(describeValue([], 2))
-    await waitFor(() => expect(
-      (group.getByRole('button', { name: zh.extraToolsConflictReviewed }) as HTMLButtonElement).disabled,
-    ).toBe(false))
-    expect(document.activeElement).toBe(group.getByRole('button', { name: zh.extraToolsConflictReviewed }))
-  })
-
-  it('does not pull focus back when the reader moved on during a conflict reload', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
-    const latest = Promise.withResolvers<RemoteResult<SettingsDescribeValue>>()
-    host.describe
-      .mockResolvedValueOnce(describeValue(['Alpha'], 1))
-      .mockImplementationOnce(() => latest.promise)
-    host.mutate.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'settings/conflict', message: 'newer revision', details: { expected: 1, actual: 2 } },
-    } as RemoteResult<SettingsNamespaceView>)
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    const conflict = await group.findByText(zh.extraToolsConflictTitle)
-    expect(document.activeElement).toBe(conflict.closest('[data-extra-tool-conflict]'))
-    const search = group.getByLabelText(zh.extraToolsSearch)
-    search.focus()
-    latest.resolve(describeValue([], 2))
-    await waitFor(() => expect(
-      (group.getByRole('button', { name: zh.extraToolsConflictReviewed }) as HTMLButtonElement).disabled,
-    ).toBe(false))
-    expect(document.activeElement).toBe(search)
-  })
-
-  it('keeps a conflict awaiting review when the latest list read is retried and succeeds', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
-    host.mutate.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'settings/conflict', message: 'newer revision', details: { ns: HUMAN_PROFILE_SETTINGS_NAMESPACE, expected: 1, actual: 2 } },
-    } as RemoteResult<SettingsNamespaceView>)
-    host.describe
-      .mockResolvedValueOnce(describeValue(['Alpha'], 1))
-      .mockRejectedValueOnce(new Error('settings carrier lost'))
-      .mockResolvedValueOnce(describeValue([], 2))
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    expect(await group.findByText(zh.extraToolsConflictReloadFailed.replace('{message}', 'settings carrier lost'))).not.toBeNull()
-    expect(group.getByText(zh.extraToolsCommittedUnavailable)).not.toBeNull()
-    expect(group.queryByText(zh.extraToolsEmpty)).toBeNull()
-    expect((group.getByRole('button', { name: zh.extraToolsConflictReviewed }) as HTMLButtonElement).disabled).toBe(true)
-
-    fireEvent.click(group.getByRole('button', { name: zh.retry }))
-    await waitFor(() => expect((group.getByRole('button', { name: zh.extraToolsConflictReviewed }) as HTMLButtonElement).disabled).toBe(false))
-    expect(group.getByText(zh.extraToolsConflictTitle)).not.toBeNull()
-    expect((group.getByRole('checkbox', { name: 'Alpha' }) as HTMLInputElement).checked).toBe(true)
-    expect((group.getByRole('checkbox', { name: 'Beta' }) as HTMLInputElement).checked).toBe(true)
-    expect((group.getByRole('button', { name: zh.save }) as HTMLButtonElement).disabled).toBe(true)
-    expect(host.mutate).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not make revoked grants saveable when cancelled during a conflict reload', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
-    const latest = Promise.withResolvers<RemoteResult<SettingsDescribeValue>>()
-    host.describe
-      .mockResolvedValueOnce(describeValue(['Alpha'], 1))
-      .mockImplementationOnce(() => latest.promise)
-    host.mutate.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'settings/conflict', message: 'newer revision', details: { expected: 1, actual: 2 } },
-    } as RemoteResult<SettingsNamespaceView>)
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await group.findByText(zh.extraToolsCommittedLoading)
-    expect((group.getByRole('button', { name: zh.cancel }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(group.getByRole('button', { name: zh.cancel }))
-    act(() => {
-      host.controller.discard()
-      host.controller.acknowledgeConflict()
+    // Conflict banner appears, stale preview is gone, Host state was reloaded
+    const conflict = await waitFor(() => {
+      const node = group.querySelector<HTMLElement>('[data-extra-tool-conflict]')
+      expect(node).toBeTruthy()
+      return node!
     })
-    latest.resolve(describeValue([], 2))
-    await waitFor(() => expect(host.controller.getSnapshot().revision).toBe(2))
-    expect(host.controller.getSnapshot()).toMatchObject({
-      draft: ['Alpha', 'Beta'], committed: [], canSave: false, awaitingReview: true,
+    expect(group.querySelector('[data-extra-tool-convert-preview]')).toBeNull()
+    expect(host.load).toHaveBeenCalledTimes(2)
+
+    host.controller.probeMcpServer('github')
+    expect(host.probeMcpServer).not.toHaveBeenCalled()
+    expect(host.controller.getSnapshot().notice?.kind).toBe('conflict')
+    // Actions stay locked until reviewed
+    expect((within(group).getByRole('button', { name: zh.extraToolsRevoke }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(conflict).getByRole('button', { name: zh.extraToolsConflictReviewed }))
+    expect(group.querySelector('[data-extra-tool-conflict]')).toBeNull()
+    expect((within(group).getByRole('button', { name: zh.extraToolsRevoke }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('surfaces read failures without masking with an empty list and recovers on retry', async () => {
+    const host = createRemoteHost({ catalog: ['ext_alpha'] })
+    host.load.mockImplementationOnce(() => { throw new Error('remote unavailable') })
+    renderSection(host.controller)
+    const group = await openExtraToolsGroup()
+
+    const alert = await within(group).findByRole('alert')
+    expect(alert.textContent).toContain('remote unavailable')
+    expect(group.textContent).not.toContain('已批准 0 个工具')
+    expect(group.querySelector('[data-extra-tool-catalog]')).toBeNull()
+
+    fireEvent.click(within(group).getByRole('button', { name: zh.retry }))
+    await waitFor(() => expect(host.load).toHaveBeenCalledTimes(2))
+    expect(await within(group).findByText('ext_alpha')).toBeTruthy()
+  })
+
+  it('lists managed MCP servers without auto-probing, supports explicit probe with unloaded/ambiguous/truncated items, and approves unloaded MCP tools with attribution', async () => {
+    let state: AgentTeamExtraToolGrantsResult = {
+      settingsFence: 'host:1',
+      writable: true,
+      profileScopeAvailable: true,
+      profileName: 'web',
+      configId: 'cfg-mcp',
+      catalog: ['mcp__gh__list_issues'],
+      grants: [
+        {
+          name: 'mcp__gh__list_issues',
+          source: 'pool-member',
+          grantId: 'grant:1',
+          approvedRevision: 1,
+          registered: true,
+          isBaseline: false,
+          assignedMemberIds: [ALICE_ID],
+        },
+      ],
+      members: SAMPLE_MEMBERS,
+      mcpManagerAvailable: true,
+      mcpServers: [
+        {
+          serverName: 'gh',
+          configured: true,
+          connectionState: 'ready',
+          observedMode: 'unknown',
+          probed: false,
+          tools: [],
+        },
+      ],
+      mcpServices: [],
+    }
+    const load = vi.fn(async (): Promise<RemoteResult<AgentTeamExtraToolGrantsResult>> => ({ ok: true, value: state }))
+    const probeMcpServer = vi.fn(async ({ serverName }: { serverName: string }) => {
+      const server = {
+        serverName,
+        configured: true,
+        connectionState: 'ready',
+        observedMode: 'on-demand' as const,
+        probed: true,
+        probedAt: '2027-01-01T00:00:00.000Z',
+        probeOk: true,
+        probeTruncated: true,
+        tools: [
+          {
+            rawName: 'list_issues',
+            publicName: 'mcp__gh__list_issues',
+            description: 'List repository issues',
+            registered: true,
+            ambiguous: false,
+            eligible: true,
+          },
+          {
+            rawName: 'admin.reset',
+            publicName: 'mcp__gh__admin_reset_1234567890ab',
+            description: '',
+            registered: false,
+            ambiguous: false,
+            eligible: true,
+          },
+          {
+            rawName: 'b__read',
+            publicName: 'mcp__gh__b__read',
+            description: '',
+            registered: false,
+            ambiguous: true,
+            ambiguousWith: ['gh__b'],
+            eligible: false,
+          },
+        ],
+      }
+      state = { ...state, mcpServers: [server] }
+      return { ok: true as const, value: { server, grants: state } }
     })
-    fireEvent.click(group.getByRole('button', { name: zh.cancel }))
-    expect(host.controller.getSnapshot()).toMatchObject({
-      draft: [], committed: [], canSave: false, awaitingReview: false,
+    const mutate = vi.fn(async (request: AgentTeamMutateExtraToolGrantsRequest): Promise<RemoteResult<AgentTeamMutateExtraToolGrantsResult>> => {
+      if (request.action.kind === 'approve') {
+        state = {
+          ...state,
+          settingsFence: 'host:2',
+          grants: [
+            ...state.grants,
+            {
+              name: request.action.name,
+              source: request.action.scope === 'shared' ? 'pool-shared' : 'pool-member',
+              grantId: 'grant:2',
+              approvedRevision: 2,
+              registered: false,
+              isBaseline: false,
+              assignedMemberIds: [],
+              serviceId: 'mcp-service:gh',
+              serverName: request.action.mcp?.serverName,
+              rawName: request.action.mcp?.rawName,
+            },
+          ],
+        }
+        return { ok: true, value: { ...state, mintedGrantId: 'grant:2', serviceId: 'mcp-service:gh' } }
+      }
+      if (request.action.kind === 'confirm-attribution') {
+        const confirmAction = request.action
+        state = {
+          ...state,
+          settingsFence: 'host:3',
+          grants: state.grants.map(g => g.name === confirmAction.name
+            ? { ...g, serviceId: 'mcp-service:gh', serverName: confirmAction.serverName, rawName: confirmAction.rawName }
+            : g),
+        }
+        return { ok: true, value: { ...state, serviceId: 'mcp-service:gh' } }
+      }
+      return { ok: true, value: state }
     })
-    expect(host.mutate).toHaveBeenCalledTimes(1)
-  })
 
-  it('blocks stale draft actions while reloading the accepted list', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    const latest = Promise.withResolvers<RemoteResult<SettingsDescribeValue>>()
-    host.describe.mockImplementationOnce(() => latest.promise)
-    act(() => { host.controller.load() })
-    expect(host.controller.getSnapshot()).toMatchObject({ listStatus: 'loading', canSave: false, canDiscard: false })
-    act(() => {
-      host.controller.save()
-      host.controller.discard()
+    const controller = new ExtraToolGrantsController({ remote: { load, mutate, probeMcpServer } })
+    renderSection(controller)
+    const group = await openExtraToolsGroup()
+
+    await waitFor(() => {
+      expect(within(group).getByText('gh')).toBeTruthy()
     })
-    expect(host.mutate).not.toHaveBeenCalled()
-    expect(host.controller.getSnapshot().draft).toEqual(['Alpha', 'Beta'])
-    latest.reject(new Error('settings offline'))
-    await waitFor(() => expect(host.controller.getSnapshot().listStatus).toBe('error'))
-    expect(host.controller.getSnapshot()).toMatchObject({ canSave: false, canDiscard: false })
-  })
+    // Never auto-probes on mount.
+    expect(probeMcpServer).not.toHaveBeenCalled()
 
-  it('keeps a pending save locked across a settings remount', async () => {
-    const host = grantHost({ catalog: ['Alpha'] })
-    const saved = Promise.withResolvers<RemoteResult<SettingsNamespaceView>>()
-    host.mutate.mockImplementationOnce(() => saved.promise)
-    renderSection(host)
-    let group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Alpha' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    cleanup()
-    renderSection(host)
-    group = await grantsGroup()
-    expect(host.describe).toHaveBeenCalledTimes(1)
-    expect(host.controller.getSnapshot()).toMatchObject({ saving: true, canSave: false, canDiscard: false })
-    saved.resolve({ ok: true, value: view(['Alpha'], 2) })
-    await group.findByText(zh.extraToolsSaved)
-    expect(host.controller.getSnapshot()).toMatchObject({ committed: ['Alpha'], saving: false })
-  })
-
-  it('does not invent a saved list from an undecodable successful response', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
-    host.mutate.mockResolvedValueOnce({ ok: true, value: { ...view([], 2), value: {} } })
-    renderSection(host)
-    const group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await waitFor(() => expect(host.controller.getSnapshot().listStatus).toBe('error'))
-    expect(host.controller.getSnapshot()).toMatchObject({
-      committed: ['Alpha'], draft: ['Alpha', 'Beta'], canSave: false, revision: undefined,
+    // Click Probe -> renders unloaded tool, truncated badge, ambiguous tool (without approve buttons).
+    fireEvent.click(within(group).getByRole('button', { name: zh.extraToolsMcpProbe }))
+    await waitFor(() => {
+      expect(probeMcpServer).toHaveBeenCalledWith({ serverName: 'gh' })
+      expect(within(group).getByText('admin.reset')).toBeTruthy()
     })
-    expect(group.queryByText(zh.extraToolsSaved)).toBeNull()
-  })
+    expect(within(group).getByText(zh.extraToolsMcpProbeTruncated)).toBeTruthy()
+    const ambiguousRow = group.querySelector('[data-extra-tool-mcp-tool="b__read"]') as HTMLElement
+    expect(within(ambiguousRow).queryByRole('button', { name: zh.extraToolsApprove })).toBeNull()
 
-  it('ignores an older conflict reload after a remount reads a newer revision', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'] })
-    const older = Promise.withResolvers<RemoteResult<SettingsDescribeValue>>()
-    host.describe
-      .mockResolvedValueOnce(describeValue(['Alpha'], 1))
-      .mockImplementationOnce(() => older.promise)
-      .mockResolvedValueOnce(describeValue(['Gamma'], 3))
-    host.mutate.mockResolvedValueOnce({
-      ok: false,
-      error: { code: 'settings/conflict', message: 'newer revision', details: { expected: 1, actual: 2 } },
-    } as RemoteResult<SettingsNamespaceView>)
-    renderSection(host)
-    let group = await grantsGroup()
-    fireEvent.click(await group.findByRole('checkbox', { name: 'Beta' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await group.findByText(zh.extraToolsCommittedLoading)
-    cleanup()
-    renderSection(host)
-    group = await grantsGroup()
-    await waitFor(() => expect(host.controller.getSnapshot().revision).toBe(3))
-    await act(async () => { older.resolve(describeValue([], 2)) })
-    expect(host.controller.getSnapshot()).toMatchObject({
-      committed: ['Gamma'], draft: ['Alpha', 'Beta'], revision: 3, canSave: false, awaitingReview: true,
+    // Approve unloaded special-char tool with verified MCP attribution.
+    const unloadedRow = group.querySelector('[data-extra-tool-mcp-tool="admin.reset"]') as HTMLElement
+    fireEvent.click(within(unloadedRow).getByRole('button', { name: zh.extraToolsApprove }))
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledWith({
+        expectedFence: 'host:1',
+        action: {
+          kind: 'approve',
+          name: 'mcp__gh__admin_reset_1234567890ab',
+          scope: 'member',
+          mcp: { serverName: 'gh', rawName: 'admin.reset' },
+        },
+      })
     })
-    expect(group.getByText(zh.extraToolsConflictTitle)).not.toBeNull()
+
+    // Confirm attribution on existing unattributed pool grant.
+    const existingRow = group.querySelector('[data-extra-tool-grant="mcp__gh__list_issues"]') as HTMLElement
+    fireEvent.click(within(existingRow).getByRole('button', { name: zh.extraToolsMcpConfirmAttribution }))
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledWith({
+        expectedFence: 'host:2',
+        action: {
+          kind: 'confirm-attribution',
+          name: 'mcp__gh__list_issues',
+          serverName: 'gh',
+          rawName: 'list_issues',
+        },
+      })
+    })
   })
 
-  it('still removes a loaded grant when Human identity and the catalog both fail', async () => {
-    const host = grantHost({ names: ['Alpha'], catalogFailure: 'catalog offline' })
-    renderSection(host, identityWith('identity offline'))
-    const group = await grantsGroup()
-    expect(await group.findByText(zh.extraToolsSelectedTitle)).not.toBeNull()
-    expect(screen.getByText(zh.humanSettingsUnavailable.replace('{message}', 'identity offline'))).not.toBeNull()
-    fireEvent.click(group.getByRole('checkbox', { name: 'Alpha' }))
-    fireEvent.click(group.getByRole('button', { name: zh.save }))
-    await waitFor(() => expect(host.mutate).toHaveBeenCalledWith(
-      HUMAN_PROFILE_SETTINGS_NAMESPACE,
-      [{ op: 'set', path: ['extraToolGrants'], value: [] }],
-      1,
-    ))
-  })
+  it('previews first-approval subscriber impact, flags re-approvals, and exposes explicit retire-service', async () => {
+    const state: AgentTeamExtraToolGrantsResult = {
+      settingsFence: 'host:10',
+      writable: true,
+      profileScopeAvailable: true,
+      profileName: 'web',
+      configId: 'cfg-1',
+      poolRevision: 5,
+      catalog: [],
+      grants: [],
+      members: SAMPLE_MEMBERS,
+      mcpManagerAvailable: true,
+      mcpServers: [{
+        serverName: 'gh',
+        configured: true,
+        connectionState: 'ready',
+        observedMode: 'on-demand',
+        serviceId: 'mcp-service:gh',
+        probed: true,
+        probedAt: '2027-01-01T00:00:00.000Z',
+        probeOk: true,
+        probeTruncated: false,
+        tools: [
+          {
+            rawName: 'create_issue',
+            publicName: 'mcp__gh__create_issue',
+            description: 'Create issue',
+            registered: true,
+            ambiguous: false,
+            eligible: true,
+            subscriberMemberIds: [ALICE_ID],
+          },
+          {
+            rawName: 'revoked_tool',
+            publicName: 'mcp__gh__revoked_tool',
+            description: '',
+            registered: false,
+            ambiguous: false,
+            eligible: true,
+            previouslyRevokedOrApproved: true,
+          },
+        ],
+      }],
+      mcpServices: [{ serviceId: 'mcp-service:gh', serverName: 'gh', createdRevision: 1, active: true, managed: true }],
+    }
+    const load = vi.fn(async (): Promise<RemoteResult<AgentTeamExtraToolGrantsResult>> => ({ ok: true, value: state }))
+    const mutate = vi.fn(async (): Promise<RemoteResult<AgentTeamMutateExtraToolGrantsResult>> => ({ ok: true, value: { ...state, settingsFence: 'host:11' } }))
+    const controller = new ExtraToolGrantsController({ remote: { load, mutate } })
+    renderSection(controller)
+    const group = await openExtraToolsGroup()
 
-  it('honours read-only settings and exposes keyboard-operable controls', async () => {
-    const host = grantHost({ names: ['Alpha'], catalog: ['Alpha', 'Beta'], writable: false })
-    renderSection(host)
-    const group = await grantsGroup()
-    expect(await group.findByText(zh.readOnly)).not.toBeNull()
-    expect((group.getByRole('checkbox', { name: 'Alpha' }) as HTMLInputElement).disabled).toBe(true)
-    expect((group.getByRole('button', { name: zh.save }) as HTMLButtonElement).disabled).toBe(true)
-    const search = group.getByLabelText(zh.extraToolsSearch)
-    search.focus()
-    expect(document.activeElement).toBe(search)
+    await waitFor(() => {
+      expect(group.querySelector('[data-extra-tool-subscriber-impact="create_issue"]')).toBeTruthy()
+    })
+    expect(group.querySelector('[data-extra-tool-subscriber-impact="create_issue"]')?.textContent).toContain('@alice')
+    expect(group.querySelector('[data-extra-tool-reapproval-notice="revoked_tool"]')?.textContent).toContain(zh.extraToolsMcpReapprovalHint)
+
+    const retireButton = group.querySelector('[data-extra-tool-retire-service="mcp-service:gh"]') as HTMLButtonElement
+    expect(retireButton).toBeTruthy()
+    fireEvent.click(retireButton)
+    expect(mutate).not.toHaveBeenCalled()
+    const confirm = () => within(group).getByRole('group', { name: zh.extraToolsMcpRetireConfirm })
+    fireEvent.click(within(confirm()).getByRole('button', { name: zh.cancel }))
+    expect(mutate).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(retireButton)
+    fireEvent.click(retireButton)
+    fireEvent.click(within(confirm()).getByRole('button', { name: zh.extraToolsMcpRetireConfirm }))
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledWith({
+        expectedFence: 'host:10',
+        action: { kind: 'retire-service', serviceId: 'mcp-service:gh' },
+      })
+    })
   })
 })

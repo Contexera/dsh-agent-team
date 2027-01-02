@@ -36,6 +36,9 @@ agent-team       → neither tool nor Client implementation
 | `member-runtime.ts` | Member 的 Turn 等待、skill 挂载与已移除 Member 的清理。 |
 | `private-assets.ts` | Manager 与 Member 私有目录的准备，以及 Member 路径规范化、迁移和删除。 |
 | `member-tool-policy.ts` | Member 的工具限制、Turn 授权与能力警告。 |
+| `member-tool-grants.ts`、`manager-extra-tools.ts` | Profile 许可及 Manager 的有界查询、预览和写入校验。 |
+| `mcp-discovery.ts`、`member-mcp-loader.ts` | 显式探测与来源核验、成员目录与激活定义的生命周期。 |
+| `native-mcp-loader.ts` | 构建时由 `scripts/build-native-mcp-loader.mjs` 将同版本 DSH 的原生加载器与公开名函数打入 Host JS。运行时无需导入上游 TypeScript。 |
 | `manager-session.ts` | manager 的代际生命周期与运行时资源。 |
 | `manager-session-store.ts` | 持久的 manager pointer 与保留的 Session lineage。 |
 | `private-memory.ts` | 共同的私有记忆索引读取与注入决策。 |

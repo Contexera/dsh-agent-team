@@ -108,7 +108,9 @@ Thread 页面或讨论侧栏的每次打开都有独立读取范围。切换时�
 
 侧栏 Projects/Agents 顺序保存在 Team Host row 的 `sidebarOrder`，与 Remote 默认值合并并按浏览器缓存。按拖动顺序保存，写入期间只保留最新待写顺序；缓存丢失后从 Host 读回。
 
-设置许可编辑器通过 `toolCatalog` 发现 Host 全局与 live Member scope 的名称，不读取普通 Agent scope；通过 `remote.settings` 读取已保存名单。它只写 `extraToolGrants`，携带开始编辑时的 revision。
+设置许可编辑器经 Host Remote `extraToolGrants` / `mutateExtraToolGrants`（`settingsFence` 覆盖许可、订阅与确认范围）读写，区分冲突、拒绝与传输失败并在冲突时失效旧预览。
+
+已探测 MCP 工具在首次批准前预览受影响订阅者、标注旧订阅跳过的重批项，并提供显式 `retire-service`。成员经 `addMember` / `updateMember` 原子读写个人分配与服务订阅，共享项只读，复制不带个人授权与订阅。
 
 编辑器不使用共享表单将失败压成 boolean 的适配器，因为必须区分 `settings/conflict`、`settings/rejected` 和传输失败。
 

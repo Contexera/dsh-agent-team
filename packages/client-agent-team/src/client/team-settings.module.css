@@ -599,6 +599,88 @@ button.groupRow {
   margin: 0;
 }
 
+.grantList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.grantRow {
+  align-items: center;
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: var(--dsw-radius-md);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 8px 10px;
+}
+
+.grantMeta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.grantBadge {
+  overflow-wrap: anywhere;
+  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  padding: 1px 6px;
+}
+
+.grantOfflineBadge {
+  background: var(--dsw-alias-bg-layer-3);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-label-secondary));
+  font-size: 11px;
+  line-height: 16px;
+  padding: 1px 6px;
+}
+
+.grantRowActions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.convertPreview {
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.mcpServerCard {
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.mcpServerHeader {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+
 @container (min-width: 480px) {
   .toolList {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -633,5 +715,40 @@ button.groupRow {
 
   .extraActions {
     gap: 4px;
+  }
+}
+
+.toolIdentifier {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.toolIdentifier summary {
+  cursor: pointer;
+}
+
+.grantImpact {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-inline-start: 2px solid var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-primary);
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+}
+
+.mcpServerCard .grantRow {
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 0;
+  padding: 10px 0 4px;
+}
+
+@container (max-width: 500px) {
+  .grantRowActions button {
+    min-height: 34px;
   }
 }

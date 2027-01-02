@@ -54,11 +54,23 @@ const END = '</team-manager-private-memory>'
 const WORKSPACE_BEGIN = '<team-manager-workspace>'
 const WORKSPACE_END = '</team-manager-workspace>'
 
+/** Compact counts-only summary of profile extra tools for resident manager context (no tool list, schemas, or secrets). */
+export interface ManagerExtraToolsContextSummary {
+  readonly profileScopeAvailable: boolean
+  readonly assignableCount: number
+  readonly sharedCount: number
+  readonly unavailableCount: number
+  readonly unapprovedCatalogCount: number
+  /** Reserved for 04 (service subscriptions); 0 in 02. */
+  readonly pendingReapprovalCount: number
+}
+
 /** The Workspace that owns this live Team manager Session. */
 export interface ManagerWorkspaceContext {
   readonly workspaceId: WorkspaceId
   readonly title: string | undefined
   readonly path: string | undefined
+  readonly extraToolsSummary?: ManagerExtraToolsContextSummary | undefined
 }
 
 /** The manager's per-Workspace memory root, shared private skills root, Session cwd, and owning Workspace. */
@@ -142,11 +154,21 @@ export function renderManagerWorkspace(workspace: ManagerWorkspaceContext): stri
   const title = workspace.title?.trim()
   const label = title ? `${workspace.workspaceId} (${title})` : workspace.workspaceId
   const checkout = workspace.path === undefined ? 'unavailable' : workspace.path
+  const extraToolsLines: string[] = []
+  if (workspace.extraToolsSummary !== undefined) {
+    const s = workspace.extraToolsSummary
+    const scopeNote = s.profileScopeAvailable ? '' : ' (profile scope unconfirmed — per-Member assignment unavailable)'
+    extraToolsLines.push(
+      `Extra tools: ${s.assignableCount} assignable, ${s.sharedCount} shared with all, ${s.unavailableCount} currently unavailable, ${s.unapprovedCatalogCount} unapproved in catalog${s.pendingReapprovalCount > 0 ? `, ${s.pendingReapprovalCount} pending re-approval` : ''}${scopeNote}.`,
+      'Query approved extra tools, diagnostics, and shared-narrowing previews on demand via `team_overview` (`extraTools`), and assign by preview ref (`grantRefs` / `previewRef` + `previewVersion`) in `member_create` or `member_update`. Never assume full lists or invent approvals; new approvals, revocations, and shared-scope changes belong in Web Team settings.',
+    )
+  }
   return [
     WORKSPACE_BEGIN,
     'Active management Workspace — this replaces any earlier active-Workspace block.',
     `Workspace: ${label}`,
     `Checkout path: ${checkout}`,
+    ...(extraToolsLines.length === 0 ? [] : ['', ...extraToolsLines]),
     '',
     'This management Session belongs to this Workspace and runs in its checkout directory. Default `team_overview`, `member_create`, `project_create`, `project_owner`, and Workspace rules curation to this Workspace unless the Human explicitly asks about another Workspace or cross-Workspace Member reuse (such as bringing an existing Member in with `member_workspace join`, or checking another Workspace before creating an independent Member here).',
     WORKSPACE_END,

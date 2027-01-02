@@ -14,9 +14,10 @@ This page owns tool rosters, preset composition, and model-guidance placement. [
 ### Execution baseline and extra grants
 
 - Every Member starts restricted (`member-tool-policy.ts`) to its preset baseline including `team_switch_workspace`; `capabilities.tools.allow` only narrows that baseline.
-- Profile-wide `extraToolGrants` (`member-tool-grants.ts`) grants exact registered Host tool names across all Members without mounting plugins or enabling built-in capabilities. Team tools, `working_directory`, `team_worker`, and DSH's four tree-local shared-task tools are reserved/excluded.
-- Host reads grants synchronously at `turn/start` (frozen for that turn) and refreshes step declarations inside `agent/pre-step`. Inherited tools are hidden via `tools.restrict()`; ungranted Agent-scope registrations remain schema-visible, are named as denied in `team:tool-availability`, and are blocked by the authoritative execution guard.
-- Failed grant-policy installation tightens to the no-grant baseline (never restores stale grants); if that baseline fails too, `agent/pre-step` refuses the turn before any model call.
+- Legacy `extraToolGrants` (`member-tool-grants.ts`) keeps `#82` shared grants; `extraToolGrantPool` adds per-Member, `shared` grants, and verified MCP service subscriptions (excluding reserved controls/baselines).
+- Host freezes grants at `turn/start`, refreshes declarations in `agent/pre-step`, hides inherited tools via `tools.restrict()`, and enforces execution guards; failed installs tighten to baseline or refuse the turn.
+- On-demand MCP (`mcp-discovery.ts`, `member-mcp-loader.ts`): `probeMcpServer` verifies `publicToolName`/`serviceId`; native and eager load per-Member via `McpToolLoader` under LRU budgets with atomic post-execute verification and `serviceId`/`grantId` cache invalidation.
+- Raw MCP loader names never create an entry without assigned sub-tools; when a Member's catalog truncates, reserved read-only `team_mcp_catalog` exposes bounded search over remaining assigned `rawName`s while loading stays on `load_tools`.
 
 ### Limits of public extension points
 

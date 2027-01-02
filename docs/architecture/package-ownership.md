@@ -36,6 +36,9 @@ Under `packages/agent-team/src/`, the main responsibilities are:
 | `member-runtime.ts` | Member turn waits, skill mounts, and removed-Member cleanup. |
 | `private-assets.ts` | Manager and Member private directory provisioning, plus Member path normalization, migration, and deletion. |
 | `member-tool-policy.ts` | Member tool restrictions, turn grants, and capability warnings. |
+| `member-tool-grants.ts`, `manager-extra-tools.ts` | Profile approvals and bounded Manager queries, previews and write validation. |
+| `mcp-discovery.ts`, `member-mcp-loader.ts` | Explicit probing, attribution checks and the lifecycle of Member catalogs and active definitions. |
+| `native-mcp-loader.ts` | At build time, `scripts/build-native-mcp-loader.mjs` bundles the native loader and public name function from matching DSH packages into Host JS. Runtime loading needs no upstream TypeScript. |
 | `manager-session.ts` | Manager generation lifecycle and live resources. |
 | `manager-session-store.ts` | Durable manager pointer and retained Session lineage. |
 | `private-memory.ts` | Shared private-memory index reading and injection decisions. |

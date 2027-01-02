@@ -144,4 +144,17 @@ describe('rules version markers', () => {
     const table = await openTable(pool)
     expect(() => new AgentTeamLedger(table, { rulesVersion: 3 })).toThrow(failure)
   })
+
+  it('rejects rules version 13 marker when opened at rules version 12 (0.4.0)', async () => {
+    const pool = new MemoryMediaPool()
+    const v13 = new AgentTeamLedger(await openTable(pool))
+    await v13.initialize()
+    expect(AGENT_TEAM_RULES_VERSION).toBeGreaterThanOrEqual(13)
+    await closeAll()
+
+    const table = await openTable(pool)
+    expect(() => new AgentTeamLedger(table, { rulesVersion: 12 })).toThrow(
+      new RegExp(`adopted rules version ${AGENT_TEAM_RULES_VERSION}, but this build implements up to 12; open it with a newer release`),
+    )
+  })
 })

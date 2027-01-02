@@ -78,6 +78,24 @@ export interface AgentTeamMemberCapabilities {
   readonly skills?: { readonly allow?: readonly string[] } | undefined
 }
 
+/** One verified MCP service subscription for a Member in one profile scope. */
+export interface AgentTeamMemberServiceSubscription {
+  /** Verified stable MCP service identifier (`mcp-service:<uuid>`) in this profile's grant pool. */
+  readonly serviceId: string
+  /** Monotonic `extraToolGrantPool.nextRevision` confirmed by the Human (directly or via Manager). */
+  readonly confirmedRevision: number
+}
+
+/** One profile's per-Member extra tool grant assignments and service subscriptions, isolated by profileName + configId. */
+export interface AgentTeamMemberExtraToolGrantScope {
+  readonly profileName: string
+  readonly configId: string
+  /** Sorted, deduplicated approval IDs (`grantId`) assigned to this Member in this profile scope. */
+  readonly grantIds: readonly string[]
+  /** Sorted, deduplicated verified MCP service subscriptions in this profile scope; omitted when empty. */
+  readonly serviceSubscriptions?: readonly AgentTeamMemberServiceSubscription[] | undefined
+}
+
 /** Durable identity and lifecycle intent of one team-managed Agent. */
 export interface AgentTeamAgentMember {
   readonly memberId: AgentTeamMemberId
@@ -90,6 +108,8 @@ export interface AgentTeamAgentMember {
   readonly model?: AgentTeamModelSelection | undefined
   /** Durable capability intent; see AgentTeamMemberCapabilities. */
   readonly capabilities?: AgentTeamMemberCapabilities | undefined
+  /** Per-profile extra tool grant assignments, keyed by (profileName, configId). Independent of `capabilities`. Omitted when empty. */
+  readonly extraToolGrants?: readonly AgentTeamMemberExtraToolGrantScope[] | undefined
   /** Host-internal namespace; never exposed through Client projections. */
   readonly privateMemoryPath: string
   /** Durable lifecycle state. `enabled`/`suspended` are the reversible working pair; `archived` hides the Member everywhere while keeping its Session log and private memory recoverable (no restore entry point yet); `inactive` is irreversible removal with data cleanup. */

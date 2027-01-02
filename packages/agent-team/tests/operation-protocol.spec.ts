@@ -201,6 +201,18 @@ const memberSessionRestarted: Op<'team/member-session-restarted'> = {
   data: { member: fixtureMember },
 }
 
+const memberExtraToolGrantsStaged: Op<'team/member-extra-tool-grants-staged'> = {
+  ...opBase('operation:protocol-57', 'request:protocol-member-extra-tool-grants-staged', 57),
+  previousOperationId,
+  kind: 'team/member-extra-tool-grants-staged',
+  data: {
+    profileName: 'web',
+    configId: 'cfg-protocol',
+    grantId: 'grant:protocol-1',
+    memberIds: [memberId],
+  },
+}
+
 const memberContextCleared: Op<'team/member-context-cleared'> = {
   ...opBase('operation:protocol-08', 'request:protocol-member-context-cleared', 8),
   previousOperationId,
@@ -1191,6 +1203,29 @@ const protocol: Record<AgentTeamOperation['kind'], ProtocolRow> = {
         memberId,
         handle: 'protocol-agent-two',
         description: memberUpdated.data.member.description,
+      }),
+    },
+    legacy: { normalize: 'none', repair: 'none' },
+    intent: { scopes: 'derived', inbox: 'none' },
+  },
+  'team/member-extra-tool-grants-staged': {
+    stored: memberExtraToolGrantsStaged,
+    legacyShapes: [],
+    retry: {
+      same: async () => {
+        const out = await ledger.stageMemberExtraToolGrants({
+          requestId: memberExtraToolGrantsStaged.requestId,
+          actor: human,
+          ...memberExtraToolGrantsStaged.data,
+        })
+        expect(out.value.memberIds, 'the staging mapper answers with the stored Member ids').toEqual([memberId])
+        return out
+      },
+      changed: () => ledger.stageMemberExtraToolGrants({
+        requestId: memberExtraToolGrantsStaged.requestId,
+        actor: human,
+        ...memberExtraToolGrantsStaged.data,
+        grantId: 'grant:protocol-different',
       }),
     },
     legacy: { normalize: 'none', repair: 'none' },

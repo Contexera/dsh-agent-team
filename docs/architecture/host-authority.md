@@ -12,8 +12,9 @@ Team is one collaboration domain per DSH home. Its append-only SQLite ledger (`l
 
 - Mutations commit one durable operation through Host authority; projections, Inbox, tools, Remote responses, and UI derive strictly from committed operations (never parallel authority).
 - Explicit reads alone commit read-state changes. Current Session visibility can satisfy [mutation fences](../team-collaboration/boundaries.md#mutation-fences) and guide [context-aware presentation](../team-collaboration/tools.md#team_thread) (`selectedThroughSequence`), but replay never depends on a Session.
-- Replay re-derives every record's expected Inbox delta exactly. Validation rules evolve via ascending `team/rules-version-adopted` markers (currently version 12 in `ledger.ts`/`spec.ts`). Each segment validates under its preceding marker without rewriting old records. Builds refuse ledgers adopted above their version.
+- Replay re-derives every record's expected Inbox delta exactly. Validation rules evolve via ascending `team/rules-version-adopted` markers (currently version 13 in `ledger.ts`/`spec.ts`). Each segment validates under its preceding marker without rewriting old records. Builds refuse ledgers adopted above their version.
 
+- Version 13 scopes Member tool assignments by profile and grant configuration ID. When converting a shared tool to individual assignments, the Host first records the retained Members and a fresh approval ID in the ledger. Assignments take effect only when the profile settings accept that ID.
 - Version 12 preserves the status derived from remaining Claims when a departing Member also returns responsibility. At adoption, the Host recomputes open `in_progress` Tasks from their Claims once, so an earlier departure cannot hide work awaiting organization or review.
 - Replay checks that every Task source predates the Task, belongs to its Project and has the required kind. The Host rebuilds the reverse index from Task starts. Updates invalidate the affected views without appending facts or advancing revisions on source Threads.
 
@@ -99,7 +100,7 @@ The `maxEvents` size ceiling outranks cache warmth (recycling regardless of idle
 ### Durable intent and turn-boundary effects
 
 - Member `capabilities` (`tools.allow`, `skills.allow`) are stored verbatim for forward replay compatibility; divergence surfaces as non-persisted `capabilityWarnings` and `capabilityState` (`applied` | `pending`). Edits are partial (`null` clears; omitted preserves).
-- Activation enforces `mount → restrict → validate` (`member-tool-policy.ts`). `tools.allow` only narrows the preset baseline (keeping Team tools). Profile-wide `extraToolGrants` (`member-tool-grants.ts`) are frozen synchronously at `turn/start` and cannot reopen Team tools, `working_directory`, or `team_worker`.
+- Activation enforces `mount → restrict → validate` (`member-tool-policy.ts`) plus a member-scoped `NativeToolRegistry` view filtering own-scope registrations (with a `shouldDeclareTool` seam). Legacy `extraToolGrants` and scoped `extraToolGrantPool` freeze at `turn/start`; scoped grants cannot reopen narrowed baselines or reserved controls.
 - Host-side tool guards enforce capability boundaries directly: `team_subscription` writes require `bash`/`pwsh`; `team_message` Agent `attachments` require a file-read/shell capability and lexical + `realpath` confinement to the Agent's cwd.
 - Live edits swap at turn boundaries inside per-Member lifecycle queues (`wait-turn` / `wait-external` logs); shutdown releases waits without mutating retired contexts. Failed live applies never widen permissions (failed grant policies tighten to the no-grant baseline, or refuse pre-step).
 - Remote `updateMember` reports `effect` (`applied`, `already-applied`, `deferred:*`) and rejects failures with `model-apply`/`capability-apply` diagnostics; manager `member_update` returns `failed:*` effects alongside the committed receipt so models do not duplicate retries. Lifecycle replays converge to the row's current durable state.
@@ -189,8 +190,11 @@ The `maxEvents` size ceiling outranks cache warmth (recycling regardless of idle
 
 ### Settings reads and writes
 
-- Five typed Remotes serve Team settings: `humanProfile` (with revision write token), `putHumanAvatar`/`getHumanAvatar`/`removeHumanAvatar` (images ≤ 10 MB; explicit empty value on removal prevents fallback), and `toolCatalog` (Host-global + live Member scopes only).
-- `extraToolGrants` writes one revision-checked `set` (never `unset`, so `[]` is explicit revocation) using the transform-free schema in `member-tool-grants.ts`; catalog and identity reads fail independently.
+- Eight typed Remotes serve Team settings: `probeMcpServer`, `humanProfile`, `put/get/removeHumanAvatar`, `toolCatalog` (independent discovery over Host-global + live Member scopes), and `extraToolGrants`/`mutateExtraToolGrants` (fenced Host writes + rules-version-13 `team/member-extra-tool-grants-staged` two-phase conversion).
+- Query `team_overview.extraTools` for sources and blockers. Follow the cursor with the same filters. Confirm a fixed selection (`grantRefs` or `previewRef`) or explicitly confirm `previewSubscription` before using `member_create` or `member_update` with the current `previewVersion`. Refresh stale previews. Manager cannot execute the assigned tools.
+- A subscription follows future first approvals, including writes. Reapproved tools require a new direct grant or reconfirmation. To exclude a tool, confirm conversion to a fixed list. Shared grants require a Human scope change in Web settings. Retire a service before reusing its name, then probe and confirm the new service. DSH does not expose a stable instance ID.
+- Legacy `extraToolGrants` is still updated via revision-checked `set` (never `unset`, so `[]` stays explicit revocation); `extraToolGrantPool` mints a profile `configId` only on first pool write and never reuses approval IDs across revocations or retries.
+- Revocation history (including legacy `#82` revocations) ensures only genuine first approvals of a verified active `serviceId` auto-follow onto Member `serviceSubscriptions`; re-approvals, shared conversions, and post-hoc attribution require `confirmedRevision`. Explicit `retire-service` prevents rebuilt same-name MCP servers from inheriting old subscriptions.
 
 ### Installed version and update checks
 

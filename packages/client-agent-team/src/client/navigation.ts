@@ -35,6 +35,8 @@ export interface TeamNavigationSnapshot {
   manager?: boolean
   /** Runtime-only manager Session resolved by the Host for this opening; never persisted. */
   managerSessionId?: SessionId
+  /** Runtime-only prefilled intent for the manager composer; never persisted and never auto-sent. */
+  managerDraftPrompt?: string
   /** Runtime-only Member Session embedded in the conversation seat; never persisted. */
   memberSessionId?: SessionId
   /** Runtime-only ordinary Session to restore when an embedded Member or manager view closes; never persisted. */
@@ -122,7 +124,9 @@ export interface TeamNavigationActions {
   selectInbox: () => void
   selectBoard: () => void
   /** Open the active Workspace's manager destination; the Host resolves its current Session asynchronously. */
-  selectManager: (returnToSessionId?: SessionId, workspaceId?: WorkspaceId) => void
+  selectManager: (returnToSessionId?: SessionId, workspaceId?: WorkspaceId, draftPrompt?: string) => void
+  /** Clear any pending runtime-only manager composer prefill after it has been applied. */
+  consumeManagerDraftPrompt: () => void
   /** Publish only the Host-resolved runtime id for the active manager destination. */
   resolveManagerSession: (sessionId: SessionId, returnToSessionId?: SessionId, workspaceId?: WorkspaceId) => void
   exitManagerSession: () => void
@@ -226,7 +230,8 @@ export class TeamNavigation {
       },
       enterMemberSession: (sessionId, returnToSessionId) => { this.setMemberSession(sessionId, returnToSessionId) },
       exitMemberSession: () => { this.clearSessionOverlay() },
-      selectManager: (returnToSessionId, workspaceId) => { this.setManager(returnToSessionId, workspaceId) },
+      selectManager: (returnToSessionId, workspaceId, draftPrompt) => { this.setManager(returnToSessionId, workspaceId, draftPrompt) },
+      consumeManagerDraftPrompt: () => { this.clearManagerDraftPrompt() },
       resolveManagerSession: (sessionId, returnToSessionId, workspaceId) => { this.resolveManagerSession(sessionId, returnToSessionId, workspaceId) },
       exitManagerSession: () => { this.clearSessionOverlay() },
     }
@@ -245,7 +250,7 @@ export class TeamNavigation {
   private setMemberSession(sessionId: SessionId, returnToSessionId?: SessionId): void {
     if (this.snapshot.manager !== true && isReselectingActiveMember(this.snapshot, sessionId)) return
     const {
-      memberSessionId: _memberSessionId, manager: _manager, managerSessionId: _managerSessionId,
+      memberSessionId: _memberSessionId, manager: _manager, managerSessionId: _managerSessionId, managerDraftPrompt: _managerDraftPrompt,
       ...base
     } = this.snapshot
     this.snapshot = {
@@ -257,20 +262,33 @@ export class TeamNavigation {
     this.commit()
   }
 
-  private setManager(returnToSessionId?: SessionId, workspaceId?: WorkspaceId): void {
+  private setManager(returnToSessionId?: SessionId, workspaceId?: WorkspaceId, draftPrompt?: string): void {
     const targetWorkspace = workspaceId ?? this.snapshot.workspaceId
-    if (this.snapshot.manager === true && this.snapshot.workspaceId === targetWorkspace) return
+    const normalizedPrompt = draftPrompt !== undefined && draftPrompt.trim() !== '' ? draftPrompt : undefined
+    if (this.snapshot.manager === true && this.snapshot.workspaceId === targetWorkspace && normalizedPrompt === undefined) return
     const {
-      memberSessionId: _memberSessionId, managerSessionId: _managerSessionId,
+      memberSessionId: _memberSessionId, managerSessionId: _managerSessionId, managerDraftPrompt: _managerDraftPrompt,
       ...base
     } = this.snapshot
+    const keepSessionId = this.snapshot.manager === true && this.snapshot.workspaceId === targetWorkspace
+      ? this.snapshot.managerSessionId
+      : undefined
     this.snapshot = {
       ...base,
       mode: 'team',
       manager: true,
       ...(targetWorkspace === undefined ? {} : { workspaceId: targetWorkspace }),
+      ...(keepSessionId === undefined ? {} : { managerSessionId: keepSessionId }),
+      ...(normalizedPrompt === undefined ? {} : { managerDraftPrompt: normalizedPrompt }),
       ...(returnToSessionId === undefined ? {} : { returnToSessionId }),
     }
+    this.commit()
+  }
+
+  private clearManagerDraftPrompt(): void {
+    if (this.snapshot.managerDraftPrompt === undefined) return
+    const { managerDraftPrompt: _managerDraftPrompt, ...base } = this.snapshot
+    this.snapshot = base
     this.commit()
   }
 
@@ -279,7 +297,7 @@ export class TeamNavigation {
     const {
       projectRef: _projectRef, taskRef: _taskRef, threadRef: _threadRef, taskNumber: _taskNumber,
       discussionRef: _discussionRef, discussionAnchor: _discussionAnchor, inbox: _inbox, board: _board,
-      memberSessionId: _memberSessionId, managerSessionId: _managerSessionId,
+      memberSessionId: _memberSessionId, managerSessionId: _managerSessionId, managerDraftPrompt: _managerDraftPrompt,
       ...base
     } = this.snapshot
     this.snapshot = {
@@ -309,10 +327,11 @@ export class TeamNavigation {
   /** Any explicit Team navigation or the footer leave closes an embedded Session view. */
   private clearSessionOverlay(): void {
     if (this.snapshot.memberSessionId === undefined && this.snapshot.manager !== true
-      && this.snapshot.managerSessionId === undefined && this.snapshot.returnToSessionId === undefined) return
+      && this.snapshot.managerSessionId === undefined && this.snapshot.managerDraftPrompt === undefined
+      && this.snapshot.returnToSessionId === undefined) return
     const {
       memberSessionId: _memberSessionId, manager: _manager, managerSessionId: _managerSessionId,
-      returnToSessionId: _returnToSessionId, ...base
+      managerDraftPrompt: _managerDraftPrompt, returnToSessionId: _returnToSessionId, ...base
     } = this.snapshot
     this.snapshot = base
     this.commit()

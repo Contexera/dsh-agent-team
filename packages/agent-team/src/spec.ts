@@ -93,6 +93,18 @@ const memberCapabilitiesSchema = z.object({
   ...(skills === undefined ? {} : { skills }),
 }))
 
+const memberServiceSubscriptionSchema = z.object({
+  serviceId: z.string().min(1),
+  confirmedRevision: z.number().int().positive(),
+}).strict()
+
+const memberExtraToolGrantScopeSchema = z.object({
+  profileName: z.string().min(1),
+  configId: z.string().min(1),
+  grantIds: z.array(z.string().min(1)),
+  serviceSubscriptions: z.array(memberServiceSubscriptionSchema).optional(),
+}).strict()
+
 const memberSchema = z.object({
   memberId: memberIdSchema,
   sessionId: sessionIdSchema,
@@ -104,6 +116,8 @@ const memberSchema = z.object({
   model: modelSelectionSchema.optional(),
   // Ledgers written before member capabilities existed omit the field.
   capabilities: memberCapabilitiesSchema.optional(),
+  // Ledgers written before per-member extra tool grants (rules version 13) omit the field.
+  extraToolGrants: z.array(memberExtraToolGrantScopeSchema).optional(),
   privateMemoryPath: z.string().min(1),
   state: z.union([z.literal('enabled'), z.literal('suspended'), z.literal('inactive'), z.literal('archived')]),
 }).strict()
@@ -618,7 +632,11 @@ const storedAgentTeamOperationSchema = z.discriminatedUnion('kind', [
     project: projectSchema,
     memberIds: z.array(memberIdSchema),
   }).strict()),
-  operation('team/member-added', z.object({ member: memberSchema, projectRefs: z.array(projectRefSchema) }).strict()),
+  operation('team/member-added', z.object({
+    member: memberSchema,
+    projectRefs: z.array(projectRefSchema),
+    managerExtraToolsRequestDigest: z.string().min(1).optional(),
+  }).strict()),
   operation('team/member-suspended', z.object({ member: memberSchema }).strict()),
   operation('team/member-resumed', z.object({ member: memberSchema }).strict()),
   operation('team/member-archived', z.object({
@@ -653,7 +671,16 @@ const storedAgentTeamOperationSchema = z.discriminatedUnion('kind', [
     activity: mainActivitySchema, inbox: inboxDeltaSchema,
     transfers: z.array(taskActivitySchema).default([]), tasks: z.array(taskSchema).default([]), threads: z.array(threadSchema).default([]) }).strict()),
   operation('team/project-updated', z.object({ workspaceId: workspaceIdSchema, project: projectSchema }).strict()),
-  operation('team/member-updated', z.object({ member: memberSchema }).strict()),
+  operation('team/member-updated', z.object({
+    member: memberSchema,
+    managerExtraToolsRequestDigest: z.string().min(1).optional(),
+  }).strict()),
+  operation('team/member-extra-tool-grants-staged', z.object({
+    profileName: z.string().min(1),
+    configId: z.string().min(1),
+    grantId: z.string().min(1),
+    memberIds: z.array(memberIdSchema).min(1),
+  }).strict()),
   operation('team/project-member-added', z.object({ workspaceId: workspaceIdSchema, projectRef: projectRefSchema, memberId: memberIdSchema }).strict()),
   operation('team/project-member-removed', z.object({
     workspaceId: workspaceIdSchema,

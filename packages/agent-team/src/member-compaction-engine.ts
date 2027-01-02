@@ -19,6 +19,15 @@ export interface MemberStepRoute extends MemberSummaryRoute {
   readonly step: number
 }
 
+/** Preflight verdict for whether DSH's summary request (which replays `session.requestHeader()`) can fit. */
+export interface MemberSummaryPreflight {
+  readonly status: 'fit' | 'blocked-by-old-header' | 'unknown'
+  readonly oldHeaderToolsTokens: number
+  readonly fixedSummaryInputTokens: number
+  readonly summaryInputBudgetTokens: number | undefined
+  readonly targetRoute: MemberSummaryRoute | undefined
+}
+
 type SummaryInput = {
   readonly tools?: readonly ToolSchema[]
   readonly messages: readonly RequestMessage[]
@@ -249,6 +258,104 @@ export default class MemberCompactionEngine extends BasicCompactionEngine {
     const room = window - (inputTokens + MEMBER_SUMMARY_INSTRUCTION_TOKENS)
     const fitted = Math.min(cap, Math.floor(room - Math.min(SUMMARY_MARGIN_TOKENS, room / SUMMARY_MARGIN_ROOM_SHARE)))
     return fitted >= this.summaryMinTokens(route, cap)
+  }
+
+  /**
+   * Preflight check for whether DSH's summary request — which replays the latest
+   * logged `session.requestHeader()` tools for KV-cache alignment — can fit even
+   * its irreducible fixed prefix (old header tools + system head) in at least
+   * one candidate summary route's context window.
+   */
+  async preflightSummaryFit(
+    agent: Agent,
+    stepRoute: MemberSummaryRoute | undefined,
+    signal?: AbortSignal,
+  ): Promise<MemberSummaryPreflight> {
+    const oldHeader = agent.session.requestHeader()
+    if (oldHeader === undefined) {
+      return { status: 'unknown', oldHeaderToolsTokens: 0, fixedSummaryInputTokens: 0, summaryInputBudgetTokens: undefined, targetRoute: undefined }
+    }
+    const oldHeaderToolsTokens = estimateToolsTokens(oldHeader)
+    if (oldHeaderToolsTokens === 0) {
+      return { status: 'fit', oldHeaderToolsTokens: 0, fixedSummaryInputTokens: 0, summaryInputBudgetTokens: undefined, targetRoute: stepRoute ?? oldHeader.config }
+    }
+    const llm = this.ctx.get('llm')
+    const meter = this.ctx.get('tokenMeter')
+    if (llm === undefined || meter === undefined) {
+      return { status: 'unknown', oldHeaderToolsTokens, fixedSummaryInputTokens: 0, summaryInputBudgetTokens: undefined, targetRoute: stepRoute ?? oldHeader.config }
+    }
+    const measurement = meter.measure(agent.session)
+    const head = measurement.nodes[0]
+    const systemHeadTokens = head !== undefined && agent.session.eventAt(head.seq)?.type === 'system/message'
+      ? head.tokens
+      : 0
+    const fixedTokens = oldHeaderToolsTokens + systemHeadTokens
+    const denom = oldHeaderToolsTokens + measurement.surfaceTokens
+    const inputScale = denom > 0 ? Math.max(1, measurement.totalTokens / denom) : 1
+    const fixedSummaryInputTokens = Math.ceil(inputScale * fixedTokens)
+
+    const candidates = this.candidateSummaryRoutes(agent, stepRoute)
+    if (candidates.length === 0) {
+      return { status: 'unknown', oldHeaderToolsTokens, fixedSummaryInputTokens, summaryInputBudgetTokens: undefined, targetRoute: undefined }
+    }
+
+    let bestBudget: number | undefined
+    for (const candidate of candidates) {
+      let window: number | undefined
+      try {
+        window = (await llm.resolveModelInfo(candidate.provider, candidate.model, signal)).context?.contextWindow
+      } catch {
+        return { status: 'unknown', oldHeaderToolsTokens, fixedSummaryInputTokens, summaryInputBudgetTokens: bestBudget, targetRoute: candidate }
+      }
+      if (window === undefined) {
+        return { status: 'unknown', oldHeaderToolsTokens, fixedSummaryInputTokens, summaryInputBudgetTokens: bestBudget, targetRoute: candidate }
+      }
+      const cap = this.summaryCap(candidate)
+      const minSummary = this.summaryMinTokens(candidate, cap)
+      const requiredRoom = minSummary <= SUMMARY_MARGIN_TOKENS * (SUMMARY_MARGIN_ROOM_SHARE - 1)
+        ? Math.ceil(minSummary * SUMMARY_MARGIN_ROOM_SHARE / (SUMMARY_MARGIN_ROOM_SHARE - 1))
+        : minSummary + SUMMARY_MARGIN_TOKENS
+      const budget = window - requiredRoom - MEMBER_SUMMARY_INSTRUCTION_TOKENS
+      if (fixedSummaryInputTokens <= budget) {
+        return { status: 'fit', oldHeaderToolsTokens, fixedSummaryInputTokens, summaryInputBudgetTokens: budget, targetRoute: candidate }
+      }
+      if (bestBudget === undefined || budget > bestBudget) bestBudget = budget
+    }
+
+    return {
+      status: 'blocked-by-old-header',
+      oldHeaderToolsTokens,
+      fixedSummaryInputTokens,
+      summaryInputBudgetTokens: bestBudget,
+      targetRoute: candidates[0],
+    }
+  }
+
+  /** Ordered candidate summary routes matching `summaryDecision` and its single alternative. */
+  private candidateSummaryRoutes(agent: Agent, stepRoute: MemberSummaryRoute | undefined): MemberSummaryRoute[] {
+    if (this.config.summarizationProvider !== '' && this.config.summarizationModel !== '') {
+      return [{ provider: this.config.summarizationProvider, model: this.config.summarizationModel }]
+    }
+    const committed = agent.session.requestHeader()?.config
+    if (committed !== undefined && this.explicitSummaryTarget(committed)) {
+      const policy = this.policyFor(committed)
+      if (policy?.summarizationProvider && policy.summarizationModel) {
+        return [{ provider: policy.summarizationProvider, model: policy.summarizationModel }]
+      }
+    }
+    const candidates: MemberSummaryRoute[] = []
+    if (stepRoute !== undefined) {
+      const policy = this.policyFor(stepRoute)
+      if (policy?.summarizationProvider && policy.summarizationModel) {
+        candidates.push({ provider: policy.summarizationProvider, model: policy.summarizationModel })
+      } else {
+        candidates.push({ provider: stepRoute.provider, model: stepRoute.model })
+      }
+    }
+    if (committed !== undefined && !candidates.some(route => sameRoute(route, committed))) {
+      candidates.push({ provider: committed.provider, model: committed.model })
+    }
+    return candidates
   }
 
   /** A configured summary target outranks the step's route. */

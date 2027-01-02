@@ -73,7 +73,7 @@ Set `DSH_E2E_SCHEDULING=serial` on a constrained machine to force one serial bat
 ### `team-manager`
 
 - **File and command:** `scripts/e2e/team-manager.e2e.ts` — `npm run test:browser -- team-manager`
-- **Real Web/Harness contract:** Per-Workspace `team-manager` Conversation, Hero Workspace switch, replacement, reload, stale-read guard, cross-Workspace Agent import/copy, team creation from a template, the multi-Workspace Task board, Sidebar/owner projection, and ordinary Session restore.
+- **Real Web/Harness contract:** Per-Workspace `team-manager` Conversation, Hero Workspace switch, replacement, reload, stale-read guard, cross-Workspace Agent import/copy, tool drafts in the active Manager, team templates, the multi-Workspace Task board, Sidebar/owner projection, and ordinary Session restore.
 - **Lower-layer tests:** `packages/agent-team/tests/manager-session.spec.ts`, `manager-writes.spec.ts`, `manager-reads.spec.ts`, and `manager-skills.spec.ts`.
 - **Trigger:** `team-manager` preset, Manager session routing, `cordis.patch.yml` manager rows, or shipped Conversation slot changes.
 - **Required evidence:** `artifacts/browser/team-manager/` (`1440` and `390` viewports), ordinary Session restoration.
@@ -83,8 +83,8 @@ Set `DSH_E2E_SCHEDULING=serial` on a constrained machine to force one serial bat
 ### `team-settings-and-tools`
 
 - **File and command:** `scripts/e2e/team-settings-and-tools.e2e.ts` — `npm run test:browser -- team-settings-and-tools` (alias: `team-settings-nav-icon`)
-- **Real Web/Harness contract:** Settings dialog Team tab identity/avatar conflict handling, narrow-width `[data-environment]` containment, and profile `extraToolGrants` grant/revoke/reconcile in assembled Web.
-- **Lower-layer tests:** `packages/client-agent-team/tests/team-settings.client.spec.tsx` (including `TeamSettingsNavIcon` mark), `environment-check.client.spec.tsx`, `team-extra-tool-grants.client.spec.tsx`.
+- **Real Web/Harness contract:** Settings Team tab identity/avatar conflict, narrow `[data-environment]` containment, and Host Remote `extraToolGrants` per-Member/shared approval, conversion preview, Member create/edit assignment, reload, and conflict reconciliation.
+- **Lower-layer tests:** `packages/client-agent-team/tests/team-settings.client.spec.tsx` (including `TeamSettingsNavIcon` mark), `environment-check.client.spec.tsx`, `team-extra-tool-grants.client.spec.tsx`, `team-member-editor.client.spec.tsx`.
 - **Trigger:** Settings slot, Human profile form, `extraToolGrants`, or `EnvironmentCheck` UI changes.
 - **Required evidence:** `artifacts/browser/ui-09/`, `extra-tools/` (`1440` and `390` viewports).
 - **Not responsible for:** Backend tool-gate enforcement inside `team-member` preset, or SVG path/verdict unit matrices already covered by Client specs.

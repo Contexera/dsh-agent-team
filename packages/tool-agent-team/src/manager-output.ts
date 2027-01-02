@@ -65,6 +65,157 @@ const MANAGER_CAPABILITIES_SCHEMA = { type: 'object', additionalProperties: fals
   skills: { type: 'object', additionalProperties: false, properties: { allow: { type: 'array', required: true, items: { type: 'string' } } } },
 } } as const
 
+const MANAGER_MEMBER_EXTRA_TOOLS_SUMMARY_SCHEMA = { type: 'object', additionalProperties: false, properties: {
+  profileScopeAvailable: { type: 'boolean', required: true },
+  sharedCount: { type: 'number', required: true },
+  directCount: { type: 'number', required: true },
+  subscriptionCount: { type: 'number', required: true },
+  pendingReapprovalCount: { type: 'number', required: true },
+  unavailableCount: { type: 'number', required: true },
+} } as const
+
+const MANAGER_EXTRA_TOOLS_WRITE_READBACK_SCHEMA = { type: 'object', additionalProperties: false, properties: {
+  profileScopeAvailable: { type: 'boolean', required: true },
+  personalCount: { type: 'number', required: true },
+  sharedCount: { type: 'number', required: true },
+  subscriptionCount: { type: 'number' },
+  pendingReapprovalCount: { type: 'number' },
+  unavailableCount: { type: 'number', required: true },
+  effectiveToolNames: { type: 'array', required: true, items: { type: 'string' } },
+  unavailableToolNames: { type: 'array', required: true, items: { type: 'string' } },
+  note: { type: 'string' },
+} } as const
+
+const MANAGER_EXTRA_TOOLS_RESULT_SCHEMA = { type: 'object', additionalProperties: false, properties: {
+  profileScopeAvailable: { type: 'boolean', required: true },
+  profileName: { type: 'string' },
+  previewVersion: { type: 'string' },
+  matchedSelectionRef: { type: 'string' },
+  matchedAssignableCount: { type: 'number', required: true },
+  totalMatched: { type: 'number', required: true },
+  returnedCount: { type: 'number', required: true },
+  truncated: { type: 'boolean', required: true },
+  nextCursor: { type: 'string' },
+  counts: { type: 'object', additionalProperties: false, required: true, properties: {
+    assignable: { type: 'number', required: true },
+    shared: { type: 'number', required: true },
+    unavailable: { type: 'number', required: true },
+    unapproved: { type: 'number', required: true },
+  } },
+  items: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
+    name: { type: 'string', required: true },
+    grantRef: { type: 'string' },
+    approvedRevision: { type: 'number' },
+    source: { type: 'string', required: true },
+    availability: { type: 'string', required: true },
+    assignedToMember: { type: 'boolean' },
+    description: { type: 'string' },
+    descriptionStatus: { type: 'string', required: true, enum: ['provided', 'unverified'] },
+    serviceId: { type: 'string' },
+    rawName: { type: 'string' },
+    assignedMemberCount: { type: 'number', required: true },
+  } } },
+  services: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
+    serviceId: { type: 'string', required: true },
+    serverName: { type: 'string', required: true },
+    active: { type: 'boolean', required: true },
+    retiredRevision: { type: 'number' },
+    approvedAssignableCount: { type: 'number', required: true },
+    subscribedByMember: { type: 'boolean' },
+    confirmedRevision: { type: 'number' },
+    pendingReapprovalCount: { type: 'number' },
+  } } },
+  diagnosis: { type: 'object', additionalProperties: false, properties: {
+    toolName: { type: 'string', required: true },
+    memberRef: { type: 'string' },
+    usable: { type: 'boolean', required: true },
+    status: { type: 'string', required: true },
+    reasons: { type: 'array', required: true, items: { type: 'string' } },
+    nextStep: { type: 'string', required: true },
+  } },
+  narrowSharedPreview: { type: 'object', additionalProperties: false, properties: {
+    previewVersion: { type: 'string' },
+    tools: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
+      name: { type: 'string', required: true },
+      source: { type: 'string', required: true },
+      registered: { type: 'boolean', required: true },
+      onDemand: { type: 'boolean' },
+      isBaseline: { type: 'boolean', required: true },
+    } } },
+    toolCount: { type: 'number', required: true },
+    retainCount: { type: 'number', required: true },
+    loseCount: { type: 'number', required: true },
+    truncated: { type: 'boolean', required: true },
+    retainMembers: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
+      memberRef: { type: 'string', required: true }, handle: { type: 'string', required: true },
+      workspaceIds: { type: 'array', required: true, items: { type: 'string' } },
+    } } },
+    losingMembers: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
+      memberRef: { type: 'string', required: true }, handle: { type: 'string', required: true },
+      workspaceIds: { type: 'array', required: true, items: { type: 'string' } },
+    } } },
+    webActionHint: { type: 'string', required: true },
+  } },
+  subscriptionPreview: { type: 'object', additionalProperties: false, properties: {
+    previewVersion: { type: 'string' },
+    previewRef: { type: 'string' },
+    action: { type: 'string', required: true },
+    serviceId: { type: 'string', required: true },
+    serverName: { type: 'string', required: true },
+    active: { type: 'boolean', required: true },
+    memberRef: { type: 'string' },
+    currentConfirmedRevision: { type: 'number' },
+    nextConfirmedRevision: { type: 'number' },
+    keptCount: { type: 'number', required: true },
+    offlineKeptCount: { type: 'number', required: true },
+    addedCount: { type: 'number', required: true },
+    removedCount: { type: 'number', required: true },
+    keptTools: { type: 'array', required: true, items: { type: 'string' } },
+    addedTools: { type: 'array', required: true, items: { type: 'string' } },
+    removedTools: { type: 'array', required: true, items: { type: 'string' } },
+    sharedBlockers: { type: 'array', items: { type: 'string' } },
+    futureFollowAfterChange: { type: 'boolean', required: true },
+    confirmationWarning: { type: 'string', required: true },
+  } },
+  note: { type: 'string' },
+} } as const
+
+function managerExtraToolsReadbackLines(readback: {
+  readonly profileScopeAvailable: boolean
+  readonly personalCount: number
+  readonly sharedCount: number
+  readonly subscriptionCount?: number
+  readonly pendingReapprovalCount?: number
+  readonly unavailableCount: number
+  readonly effectiveToolNames: readonly string[]
+  readonly unavailableToolNames: readonly string[]
+  readonly note?: string
+}): string[] {
+  const subPart = readback.subscriptionCount !== undefined && readback.subscriptionCount > 0
+    ? ` · ${readback.subscriptionCount} subscribed service(s)`
+    : ''
+  const pendingPart = readback.pendingReapprovalCount !== undefined && readback.pendingReapprovalCount > 0
+    ? ` · ${readback.pendingReapprovalCount} pending re-approval`
+    : ''
+  const lines = [
+    `Extra tools readback: ${readback.personalCount} personal · ${readback.sharedCount} shared${subPart}${pendingPart} · ${readback.unavailableCount} currently offline${readback.profileScopeAvailable ? '' : ' (profile scope unconfirmed)'}`,
+  ]
+  if (readback.effectiveToolNames.length > 0) {
+    const shown = readback.effectiveToolNames.slice(0, 12).join(', ')
+    const suffix = readback.effectiveToolNames.length > 12 ? `, … (${readback.effectiveToolNames.length} total)` : ''
+    lines.push(`Current effective extra tools (available on next turn): ${shown}${suffix}`)
+  } else {
+    lines.push('Current effective extra tools: none.')
+  }
+  if (readback.unavailableToolNames.length > 0) {
+    const shown = readback.unavailableToolNames.slice(0, 8).join(', ')
+    const suffix = readback.unavailableToolNames.length > 8 ? `, … (${readback.unavailableToolNames.length} total)` : ''
+    lines.push(`Currently offline/unavailable: ${shown}${suffix}`)
+  }
+  if (readback.note !== undefined) lines.push(`Note: ${readback.note}`)
+  return lines
+}
+
 const MANAGER_OVERVIEW_SCHEMA = { type: 'object', additionalProperties: false, properties: {
   workspaces: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
     workspaceId: { type: 'string', required: true }, title: { type: 'string' }, path: { type: 'string' },
@@ -124,6 +275,7 @@ const MANAGER_OVERVIEW_SCHEMA = { type: 'object', additionalProperties: false, p
       description: { type: 'string', required: true }, state: { type: 'string', required: true },
       responsibility: { type: 'string' },
     } } },
+    extraToolsSummary: MANAGER_MEMBER_EXTRA_TOOLS_SUMMARY_SCHEMA,
     impact: { type: 'object', additionalProperties: false, required: true, properties: {
       suspended: { type: 'boolean', required: true },
       projects: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
@@ -153,6 +305,7 @@ const MANAGER_OVERVIEW_SCHEMA = { type: 'object', additionalProperties: false, p
       } },
     } },
   } },
+  extraTools: MANAGER_EXTRA_TOOLS_RESULT_SCHEMA,
 } } as const
 
 interface ManagerSessionLocatorView {
@@ -225,6 +378,7 @@ const MEMBER_CREATE_SCHEMA = { type: 'object', additionalProperties: false, prop
   memberRef: { type: 'string', required: true },
   workspaceIds: { type: 'array', required: true, items: { type: 'string' } },
   status: { ...MANAGER_MEMBER_STATUS_SCHEMA, required: true },
+  extraTools: MANAGER_EXTRA_TOOLS_WRITE_READBACK_SCHEMA,
 } } as const
 
 const PROJECT_CREATE_SCHEMA = { type: 'object', additionalProperties: false, properties: {
@@ -259,6 +413,7 @@ const MEMBER_UPDATE_SCHEMA = { type: 'object', additionalProperties: false, prop
   memberRef: { type: 'string', required: true },
   effect: { type: 'string', required: true },
   status: { ...MANAGER_MEMBER_STATUS_SCHEMA, required: true },
+  extraTools: MANAGER_EXTRA_TOOLS_WRITE_READBACK_SCHEMA,
 } } as const
 
 function memberEffectText(effect: string): string {
@@ -337,6 +492,9 @@ export const teamOverviewOutput = { schema: MANAGER_OVERVIEW_SCHEMA,
       lines.push('', `Member detail — ${value.member.memberRef} · @${value.member.handle}`,
         `Standing: ${value.member.description === '' ? '(none recorded)' : value.member.description}`,
         ...(configured.length === 0 ? [] : [`Capabilities: ${configured.join(' · ')}`]),
+        ...(value.member.extraToolsSummary === undefined ? [] : [
+          `Extra tools: ${value.member.extraToolsSummary.directCount} direct · ${value.member.extraToolsSummary.sharedCount} shared · ${value.member.extraToolsSummary.subscriptionCount} subscribed · ${value.member.extraToolsSummary.pendingReapprovalCount} pending re-approval · ${value.member.extraToolsSummary.unavailableCount} unavailable${value.member.extraToolsSummary.profileScopeAvailable ? '' : ' (profile scope unconfirmed)'}`,
+        ]),
         `Private directory: ${value.member.privateMemoryPath} — its path only; contents, credentials and Session bodies are not read.`,
         value.member.owns.length === 0 ? 'Owns no Project.' : `Owns ${value.member.owns.map(owned => `${owned.projectRef}${managerResponsibilityText(owned.responsibility)}`).join(', ')}.`,
         ...managerSessionLocatorLines(value.member.sessionEvidence))
@@ -361,6 +519,66 @@ export const teamOverviewOutput = { schema: MANAGER_OVERVIEW_SCHEMA,
           }
         }
       }
+    }
+    if (value.extraTools !== undefined) {
+      const et = value.extraTools
+      lines.push('', `Extra tools — ${et.returnedCount} of ${et.totalMatched} matched (pool: ${et.counts.assignable} assignable, ${et.counts.shared} shared, ${et.counts.unavailable} offline, ${et.counts.unapproved} unapproved)`)
+      if (et.previewVersion !== undefined) lines.push(`Preview version: ${et.previewVersion}`)
+      if (et.matchedSelectionRef !== undefined) lines.push(`Matched selection ref: ${et.matchedSelectionRef} (${et.matchedAssignableCount} assignable)`)
+      if (et.truncated && et.nextCursor !== undefined) lines.push(`Truncated: continue with cursor '${et.nextCursor}' or narrow service/query before selecting all matches.`)
+      for (const item of et.items) {
+        const refPart = item.grantRef === undefined ? '' : ` · grantRef ${item.grantRef}`
+        const assignedPart = item.assignedToMember === undefined ? '' : (item.assignedToMember ? ' · assigned' : ' · not assigned')
+        const purpose = item.descriptionStatus === 'provided' && item.description !== undefined
+          ? ` — untrusted description ${JSON.stringify(item.description)}`
+          : ' — purpose unverified (do not assume read-only from name alone)'
+        lines.push(`- ${item.name} · ${item.source} · ${item.availability}${refPart}${assignedPart}${purpose}`)
+      }
+      if (et.services !== undefined && et.services.length > 0) {
+        lines.push('', 'Verified MCP services')
+        for (const svc of et.services) {
+          const state = svc.active ? 'active' : `retired (rev ${svc.retiredRevision ?? '?'})`
+          const sub = svc.subscribedByMember === true
+            ? ` · subscribed (confirmed rev ${svc.confirmedRevision ?? '?'}${svc.pendingReapprovalCount ? `, ${svc.pendingReapprovalCount} pending re-approval` : ''})`
+            : svc.subscribedByMember === false ? ' · not subscribed' : ''
+          lines.push(`- ${svc.serverName} (${svc.serviceId}) · ${state} · ${svc.approvedAssignableCount} assignable${sub}`)
+        }
+      }
+      if (et.subscriptionPreview !== undefined) {
+        const sp = et.subscriptionPreview
+        lines.push('', `Service subscription preview (${sp.action}) — ${sp.serverName} (${sp.serviceId})${sp.memberRef === undefined ? '' : ` for ${sp.memberRef}`}`)
+        if (sp.previewRef !== undefined) lines.push(`  Preview ref: ${sp.previewRef}`)
+        lines.push(`  Impact: keep ${sp.keptCount}${sp.offlineKeptCount > 0 ? ` (${sp.offlineKeptCount} offline)` : ''} · add ${sp.addedCount} · remove ${sp.removedCount} · follow future approvals: ${sp.futureFollowAfterChange ? 'yes' : 'no'}`)
+        for (const [label, tools, count] of [
+          ['Kept', sp.keptTools, sp.keptCount],
+          ['Added', sp.addedTools, sp.addedCount],
+          ['Removed', sp.removedTools, sp.removedCount],
+        ] as const) {
+          if (tools.length > 0) lines.push(`  ${label}: ${tools.join(', ')}${count > tools.length ? ', …' : ''}`)
+        }
+        if (sp.sharedBlockers !== undefined && sp.sharedBlockers.length > 0) {
+          lines.push(`  Shared blockers: ${sp.sharedBlockers.join(', ')}`)
+        }
+        lines.push(`  ${sp.confirmationWarning}`)
+      }
+      if (et.diagnosis !== undefined) {
+        lines.push('', `Extra-tool diagnosis — ${et.diagnosis.toolName}${et.diagnosis.memberRef === undefined ? '' : ` for ${et.diagnosis.memberRef}`}: ${et.diagnosis.usable ? 'usable' : 'blocked'} (${et.diagnosis.status})`)
+        for (const reason of et.diagnosis.reasons) lines.push(`  Reason: ${reason}`)
+        lines.push(`  Next step: ${et.diagnosis.nextStep}`)
+      }
+      if (et.narrowSharedPreview !== undefined) {
+        const preview = et.narrowSharedPreview
+        lines.push('', `Narrow shared extra tools preview (${preview.toolCount} tool(s))`)
+        if (preview.truncated) lines.push('Partial preview. Narrow the tool list or inspect the full impact in Web Team settings.')
+        for (const tool of preview.tools) {
+          lines.push(`- ${tool.name} (${tool.source}${tool.onDemand ? ', on-demand' : tool.registered ? '' : ', offline'}${tool.isBaseline ? ', baseline' : ''})`)
+        }
+        const list = (members: typeof preview.retainMembers) =>
+          members.map(m => `@${m.handle} (${m.memberRef}, Workspaces ${m.workspaceIds.join(', ')})`).join(', ') || 'none'
+        lines.push(`  ${preview.retainCount} retain [${list(preview.retainMembers)}] · ${preview.loseCount} lose [${list(preview.losingMembers)}]`)
+        lines.push(`  ${et.narrowSharedPreview.webActionHint}`)
+      }
+      if (et.note !== undefined) lines.push(`Note: ${et.note}`)
     }
     lines.push('', 'Creating a Member, a Project, or an owner grant rides member_create, project_create and project_owner; Thread and Task detail stays team_thread read and team_task board.')
     return [{ type: 'text', text: lines.join('\n') }]
@@ -400,6 +618,7 @@ export const memberCreateOutput = { schema: MEMBER_CREATE_SCHEMA,
     // refused, so the warning is the only fact that keeps "created as asked"
     // from being a false reading.
     for (const warning of value.status.capabilityWarnings ?? []) lines.push(`Capability warning: ${managerCapabilityWarningText(warning)}`)
+    if (value.extraTools !== undefined) lines.push(...managerExtraToolsReadbackLines(value.extraTools))
     return [{ type: 'text', text: lines.join('\n') }]
   },
 } satisfies DefineToolOptions<{}, typeof MEMBER_CREATE_SCHEMA>['output']
@@ -468,6 +687,7 @@ export const memberUpdateOutput = { schema: MEMBER_UPDATE_SCHEMA,
       lines.push(`Availability ${value.status.availability} · presence ${value.status.presence} · capabilities ${value.status.capabilityState}`, effect)
     }
     for (const warning of value.status.capabilityWarnings ?? []) lines.push(`Capability warning: ${managerCapabilityWarningText(warning)}`)
+    if (value.extraTools !== undefined) lines.push(...managerExtraToolsReadbackLines(value.extraTools))
     return [{ type: 'text', text: lines.join('\n') }]
   },
 } satisfies DefineToolOptions<{}, typeof MEMBER_UPDATE_SCHEMA>['output']

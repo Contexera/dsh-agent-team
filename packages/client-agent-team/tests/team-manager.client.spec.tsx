@@ -309,4 +309,38 @@ describe('Team manager Session entry', () => {
     expect(b.openSession).not.toHaveBeenCalledWith('manager-session')
     await b.runtime.dispose()
   })
+
+  it('opens Manager from Member editor "让 Manager 调整" with a prefilled intent and never auto-sends', async () => {
+    const b = await runtimeWithTeam({ mode: 'team', workspaceId: 'w1' })
+    const requestDraftInitialization = vi.fn().mockReturnValue('applied')
+    const inputObj = (b.runtime.ctx.conversation as unknown as { input?: Record<string, unknown> }).input ?? {}
+    inputObj.requestDraftInitialization = requestDraftInitialization
+    ;(b.runtime.ctx.conversation as unknown as { input: Record<string, unknown> }).input = inputObj
+    const sessionsObj = b.runtime.sessions as unknown as { binding?: (id: string) => unknown }
+    if (typeof sessionsObj.binding !== 'function') {
+      sessionsObj.binding = (id: string) => ({ sessionId: id, ctx: b.runtime.ctx })
+    }
+    const sendSpy = vi.spyOn(b.runtime.ctx.conversation, 'send')
+
+    // Open member row menu -> 编辑 Agent
+    const menuButton = await b.view.findByRole('button', { name: 'builder 的操作' })
+    fireEvent.click(menuButton)
+    fireEvent.click(await b.view.findByRole('menuitem', { name: '编辑 Agent' }))
+
+    // Click "让 Manager 调整" in extra tools section
+    const askManager = await b.view.findByRole('button', { name: '让 Manager 调整' })
+    fireEvent.click(askManager)
+
+    await waitFor(() => { expect(b.openSession).toHaveBeenCalledWith('manager-session') })
+    await waitFor(() => { expect(requestDraftInitialization).toHaveBeenCalled() })
+    const [, options] = requestDraftInitialization.mock.calls[0]! as [unknown, { prompt: string; whenDraftExists: string }]
+    expect(options.prompt).toContain('@')
+    expect(options.prompt).toContain('member:')
+    expect(options.whenDraftExists).toBe('append')
+    // Strictly prefill-only: never auto-sends and never persists draft prompt to localStorage
+    expect(sendSpy).not.toHaveBeenCalled()
+    expect(b.runtime.ctx.teamNavigation.getSnapshot().managerDraftPrompt).toBeUndefined()
+    expect(localStorage.getItem('dsh.agent-team.navigation')).not.toContain('managerDraftPrompt')
+    await b.runtime.dispose()
+  })
 })

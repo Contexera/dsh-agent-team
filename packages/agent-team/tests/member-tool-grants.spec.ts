@@ -1,6 +1,13 @@
 import z from '@deepseek-ai/schemastery'
 import { describe, expect, it } from 'vitest'
-import { extraToolGrantsFrom, sanitizeExtraToolGrants } from '../src/member-tool-grants.ts'
+import {
+  DEFAULT_EXTRA_TOOL_GRANT_POOL,
+  EXTRA_TOOL_GRANT_POOL_FIELD,
+  extraToolGrantPoolFrom,
+  extraToolGrantsFrom,
+  sanitizeExtraToolGrantPool,
+  sanitizeExtraToolGrants,
+} from '../src/member-tool-grants.ts'
 import { toolAvailabilityGuidance } from '../src/tool-availability-guidance.ts'
 import {
   HOST_ROW_FIELDS, TEAM_HOST_ROW_SETTINGS_SCHEMA, planHostRowWrite, type Config,
@@ -88,10 +95,103 @@ describe('profile extra tool-name grants', () => {
 
   it('carries only a valid legacy list into a current row gap', () => {
     expect(HOST_ROW_FIELDS).toContain('extraToolGrants')
+    expect(HOST_ROW_FIELDS).toContain(EXTRA_TOOL_GRANT_POOL_FIELD)
     expect(planHostRowWrite({}, { extraToolGrants: ['Beta', 'Beta'] }))
       .toEqual({ extraToolGrants: ['Beta'] })
     expect(planHostRowWrite({}, { extraToolGrants: [] })).toEqual({ extraToolGrants: [] })
     expect(planHostRowWrite({ extraToolGrants: [] }, { extraToolGrants: ['Beta'] })).toBeUndefined()
     expect(planHostRowWrite({}, { extraToolGrants: [''] })).toBeUndefined()
+  })
+
+  it('resolves an absent grant pool to an empty volatile config without minting a configId', () => {
+    expect(row({}).extraToolGrantPool.get()).toEqual(DEFAULT_EXTRA_TOOL_GRANT_POOL)
+    expect(row({}).extraToolGrantPool.get().configId).toBe('')
+    expect(serializedRow({}).extraToolGrantPool.get()).toEqual(DEFAULT_EXTRA_TOOL_GRANT_POOL)
+    expect(TEAM_HOST_ROW_SETTINGS_SCHEMA.dict?.[EXTRA_TOOL_GRANT_POOL_FIELD]?.meta.volatile).toBe(true)
+  })
+
+  it('round-trips a populated grant pool through serialized Schemastery and rejects malformed pools', () => {
+    const pool = {
+      version: 1,
+      configId: 'cfg-1',
+      nextRevision: 3,
+      grants: [
+        { grantId: 'grant:1', name: 'mcp__gh__list_issues', scope: 'member' as const, approvedRevision: 1 },
+        { grantId: 'grant:2', name: 'mcp__gh__get_pr', scope: 'shared' as const, approvedRevision: 2, serviceId: 'svc:gh', rawName: 'get_pr' },
+      ],
+      history: {
+        mcp__gh__list_issues: { lastApprovedRevision: 1, lastGrantId: 'grant:1' },
+        mcp__gh__old: { lastApprovedRevision: 1, lastRevokedRevision: 3, lastGrantId: 'grant:0' },
+      },
+      services: [],
+    }
+    expect(sanitizeExtraToolGrantPool(pool)).toEqual(pool)
+    expect(extraToolGrantPoolFrom(pool)).toEqual(pool)
+    expect(row({ extraToolGrantPool: pool }).extraToolGrantPool.get()).toEqual(pool)
+    expect(serializedRow({ extraToolGrantPool: pool }).extraToolGrantPool.get()).toEqual(pool)
+
+    // Reject duplicate grantIds or duplicate tool names
+    expect(extraToolGrantPoolFrom({
+      ...pool,
+      grants: [
+        { grantId: 'grant:1', name: 'a', scope: 'member', approvedRevision: 1 },
+        { grantId: 'grant:1', name: 'b', scope: 'member', approvedRevision: 2 },
+      ],
+    })).toBeUndefined()
+    expect(extraToolGrantPoolFrom({
+      ...pool,
+      grants: [
+        { grantId: 'grant:1', name: 'same', scope: 'member', approvedRevision: 1 },
+        { grantId: 'grant:2', name: 'same', scope: 'shared', approvedRevision: 2 },
+      ],
+    })).toBeUndefined()
+    expect(extraToolGrantPoolFrom({ ...pool, version: 2 })).toBeUndefined()
+  })
+
+  it('round-trips verified MCP service records and rejects duplicate serviceIds or active serverNames', () => {
+    const pool = {
+      version: 1,
+      configId: 'cfg-mcp',
+      nextRevision: 4,
+      grants: [
+        { grantId: 'grant:1', name: 'mcp__gh__list_issues', scope: 'member' as const, approvedRevision: 1, serviceId: 'mcp-service:1', rawName: 'list_issues' },
+      ],
+      history: {
+        mcp__gh__list_issues: { lastApprovedRevision: 1, lastGrantId: 'grant:1' },
+      },
+      services: [
+        { serviceId: 'mcp-service:0', serverName: 'gh', createdRevision: 1, retiredRevision: 2 },
+        { serviceId: 'mcp-service:1', serverName: 'gh', createdRevision: 3 },
+      ],
+    }
+    expect(sanitizeExtraToolGrantPool(pool)).toEqual(pool)
+    expect(row({ extraToolGrantPool: pool }).extraToolGrantPool.get()).toEqual(pool)
+    expect(serializedRow({ extraToolGrantPool: pool }).extraToolGrantPool.get()).toEqual(pool)
+
+    // Reject duplicate serviceId
+    expect(extraToolGrantPoolFrom({
+      ...pool,
+      services: [
+        { serviceId: 'mcp-service:1', serverName: 'gh', createdRevision: 1 },
+        { serviceId: 'mcp-service:1', serverName: 'linear', createdRevision: 2 },
+      ],
+    })).toBeUndefined()
+
+    // Reject two active services for the same serverName
+    expect(extraToolGrantPoolFrom({
+      ...pool,
+      services: [
+        { serviceId: 'mcp-service:1', serverName: 'gh', createdRevision: 1 },
+        { serviceId: 'mcp-service:2', serverName: 'gh', createdRevision: 2 },
+      ],
+    })).toBeUndefined()
+
+    // Reject retiredRevision < createdRevision
+    expect(extraToolGrantPoolFrom({
+      ...pool,
+      services: [
+        { serviceId: 'mcp-service:1', serverName: 'gh', createdRevision: 3, retiredRevision: 2 },
+      ],
+    })).toBeUndefined()
   })
 })

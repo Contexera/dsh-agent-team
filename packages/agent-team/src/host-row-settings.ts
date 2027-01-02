@@ -14,7 +14,14 @@ import { DEFAULT_WAKE_RECYCLE, type WakeRecycleConfig } from './wake-recycle.ts'
 import { HUMAN_PROFILE_DEFAULT_NAME, HUMAN_PROFILE_SETTINGS_SCHEMA, readAvatarRef, readHumanName } from './human-profile.ts'
 import { SIDEBAR_ORDER_SETTINGS_SCHEMA, SIDEBAR_ORDER_VALUE_SCHEMA, type SidebarOrderConfig } from './sidebar-order.ts'
 import {
-  EXTRA_TOOL_GRANTS_FIELD, EXTRA_TOOL_GRANTS_VALUE_SCHEMA, sanitizeExtraToolGrants,
+  EXTRA_TOOL_GRANT_POOL_FIELD,
+  EXTRA_TOOL_GRANT_POOL_SETTINGS_SCHEMA,
+  EXTRA_TOOL_GRANT_POOL_VALUE_SCHEMA,
+  EXTRA_TOOL_GRANTS_FIELD,
+  EXTRA_TOOL_GRANTS_VALUE_SCHEMA,
+  sanitizeExtraToolGrantPool,
+  sanitizeExtraToolGrants,
+  type ExtraToolGrantPoolConfig,
 } from './member-tool-grants.ts'
 
 /**
@@ -43,6 +50,7 @@ export interface Config {
   webhook: Volatile<WebhookConfig>
   sidebarOrder: Volatile<SidebarOrderConfig>
   extraToolGrants: Volatile<string[]>
+  extraToolGrantPool: Volatile<ExtraToolGrantPoolConfig>
 }
 
 /**
@@ -119,10 +127,11 @@ export const TEAM_HOST_ROW_SETTINGS_SCHEMA = z.object({
   webhook: WEBHOOK_SETTINGS_SCHEMA,
   sidebarOrder: SIDEBAR_ORDER_SETTINGS_SCHEMA,
   [EXTRA_TOOL_GRANTS_FIELD]: EXTRA_TOOL_GRANTS_SETTINGS_SCHEMA,
+  [EXTRA_TOOL_GRANT_POOL_FIELD]: EXTRA_TOOL_GRANT_POOL_SETTINGS_SCHEMA,
 })
 
 /** Every field the row stores, in the order a migration writes them. */
-export const HOST_ROW_FIELDS = ['name', 'avatarRef', 'wakeRecycle', 'memberCompaction', 'worker', 'webhook', 'sidebarOrder', EXTRA_TOOL_GRANTS_FIELD] as const
+export const HOST_ROW_FIELDS = ['name', 'avatarRef', 'wakeRecycle', 'memberCompaction', 'worker', 'webhook', 'sidebarOrder', EXTRA_TOOL_GRANTS_FIELD, EXTRA_TOOL_GRANT_POOL_FIELD] as const
 
 export type HostRowField = typeof HOST_ROW_FIELDS[number]
 
@@ -136,6 +145,7 @@ interface HostRowValues {
   readonly webhook: WebhookConfig
   readonly sidebarOrder: SidebarOrderConfig
   readonly [EXTRA_TOOL_GRANTS_FIELD]: string[]
+  readonly [EXTRA_TOOL_GRANT_POOL_FIELD]: ExtraToolGrantPoolConfig
 }
 
 /** The values one migration writes into the current namespace; a field is present only when it must be written. */
@@ -188,6 +198,16 @@ const CARRY: { readonly [K in HostRowField]: Carry<HostRowValues[K]> } = {
     if (!Array.isArray(raw)) return undefined
     const grants = carriedGroup(EXTRA_TOOL_GRANTS_VALUE_SCHEMA)(raw)
     return grants === undefined ? undefined : [...sanitizeExtraToolGrants(grants)]
+  },
+  [EXTRA_TOOL_GRANT_POOL_FIELD]: raw => {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+    const parsed = carriedGroup(EXTRA_TOOL_GRANT_POOL_VALUE_SCHEMA)(raw)
+    if (parsed === undefined) return undefined
+    try {
+      return sanitizeExtraToolGrantPool(parsed)
+    } catch {
+      return undefined
+    }
   },
 }
 

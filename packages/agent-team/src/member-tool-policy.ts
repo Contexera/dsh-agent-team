@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { scopeOf, scopeParentOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { ToolDefinition, ToolStep } from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import type {
   AgentTeamAgentMember,
   AgentTeamCapabilityWarning,
@@ -12,6 +13,7 @@ import type {
 } from './types.ts'
 import { sanitizeExtraToolGrants } from './member-tool-grants.ts'
 import { MANAGER_TOOL_NAMES } from './manager-tool-policy.ts'
+import { isMcpLoaderNameOrDefinition, MCP_CATALOG_QUERY_TOOL_NAME } from './member-mcp-loader.ts'
 
 /** The one Team tool a Host switch can withdraw from a Member's declared surface. */
 import { failureMessage } from './recovery.ts'
@@ -38,18 +40,62 @@ export const SHELL_TOOL_NAMES = Object.freeze(['bash', 'pwsh'] as const)
 /** The DSH tool names that hand a Member arbitrary file reads on the Host: the file readers, plus the shells that can read anything. */
 export const FILE_READ_TOOL_NAMES = Object.freeze(['read', 'read_image', ...SHELL_TOOL_NAMES] as const)
 
+/** Standard tool names supplied by the shipped team-member preset, excluded from discovery and new pool grants even with zero active Members. */
+export const KNOWN_MEMBER_BASELINE_TOOL_NAMES = Object.freeze([
+  'bash',
+  'pwsh',
+  'read',
+  'read_image',
+  'write',
+  'edit',
+  'apply_patch',
+  'glob',
+  'grep',
+  'job_output',
+  'job_list',
+  'job_kill',
+  'skill',
+  'web_search',
+  'web_fetch',
+] as const)
+
+const KNOWN_MEMBER_BASELINE_SET: ReadonlySet<string> = new Set(KNOWN_MEMBER_BASELINE_TOOL_NAMES)
+
+/** Structured extra tool grants separating legacy #82 shared names from #163 scoped grants. */
+export interface MemberExtraToolGrantsInput {
+  /** Legacy #82 profile-wide shared names: may reopen a baseline tool narrowed by `capabilities.tools.allow`. */
+  readonly legacyShared: readonly string[]
+  /** New #163 scoped names (pool-shared + per-member): never reopen any baseline tool narrowed by `capabilities.tools.allow`. */
+  readonly scoped: readonly string[]
+}
+
+export type MemberExtraToolGrantsArg = readonly string[] | MemberExtraToolGrantsInput
+
+function normalizeGrantsInput(grants: MemberExtraToolGrantsArg): MemberExtraToolGrantsInput {
+  if (Array.isArray(grants)) {
+    return Object.freeze({ legacyShared: grants, scoped: Object.freeze([]) })
+  }
+  return grants as MemberExtraToolGrantsInput
+}
+
 /** One Member's durable policy intent at the instant its next turn opens. */
 interface MemberToolPolicySnapshot {
   readonly member: AgentTeamAgentMember
   readonly workerEnabled: boolean
-  readonly grants: readonly string[]
+  readonly grants: MemberExtraToolGrantsArg
 }
 
 /** Read the current intent synchronously: this runs from `session/event`, which cannot await. */
 type MemberToolPolicyReader = () => MemberToolPolicySnapshot
 
 /** Team-owned tools and the shared directory control are never extra grants. */
-const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set([...AGENT_TEAM_TOOL_NAMES, ...MANAGER_TOOL_NAMES, 'working_directory', 'run_code'])
+const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...AGENT_TEAM_TOOL_NAMES,
+  ...MANAGER_TOOL_NAMES,
+  MCP_CATALOG_QUERY_TOOL_NAME,
+  'working_directory',
+  'run_code',
+])
 
 /** DSH's tree-local task board overlaps Team's ledger-owned Tasks and is not a Member grant surface. */
 const DSH_TASK_BOARD_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -61,20 +107,38 @@ function isReservedToolName(name: string): boolean {
   return RESERVED_TOOL_NAMES.has(name)
 }
 
+/** Whether one tool name is part of the known shipped team-member preset baseline. */
+export function isKnownBaselineToolName(name: string): boolean {
+  return KNOWN_MEMBER_BASELINE_SET.has(name)
+}
+
 /** Whether the settings catalog may offer this registered name as an extra grant. */
 export function isExtraToolGrantCandidate(name: string): boolean {
   return !isReservedToolName(name) && !DSH_TASK_BOARD_TOOL_NAMES.has(name)
 }
 
+/** Whether a new #163 pool approval, pool-shared grant, or shared-to-member conversion may target this exact name. */
+export function isScopedExtraToolGrantCandidate(name: string, dynamicBaseline?: ReadonlySet<string>): boolean {
+  return isExtraToolGrantCandidate(name)
+    && !KNOWN_MEMBER_BASELINE_SET.has(name)
+    && !(dynamicBaseline?.has(name) ?? false)
+}
+
 interface MemberToolState {
   bindings?: ReadonlyMap<string, ToolDefinition>
+  disposeRoot?: () => void
   disposeRestriction?: () => void
   enforcedAllow?: ReadonlySet<string>
   turnGrants?: ReadonlySet<string>
+  turnLegacyGrants?: ReadonlySet<string>
+  turnScopedGrants?: ReadonlySet<string>
   turnFailure?: string
   lastIntent?: Pick<MemberToolPolicySnapshot, 'member' | 'workerEnabled'>
   // An applied empty overlay is not an unknown live surface.
-  applied?: { readonly capabilities: AgentTeamMemberCapabilities | undefined }
+  applied?: {
+    readonly capabilities: AgentTeamMemberCapabilities | undefined
+    readonly extraGrants?: MemberExtraToolGrantsInput | undefined
+  }
   warnings?: readonly AgentTeamCapabilityWarning[]
 }
 
@@ -84,6 +148,20 @@ export class MemberToolPolicy {
   constructor(private readonly deps: {
     readonly ctx: Context
     readonly liveMemberContext: (memberId: AgentTeamMemberId) => Context
+    /** Single declaration seam for on-demand loaders (e.g. MCP): called only for already-authorized extra tools. */
+    readonly shouldDeclareTool?: (memberId: AgentTeamMemberId, definition: ToolDefinition) => boolean
+    /** Synchronize per-Member on-demand loaders for the resolved turn grants; returns derived loader tool names. */
+    readonly syncMemberTurn?: (
+      memberId: AgentTeamMemberId,
+      agentCtx: Context,
+      resolved: { readonly legacyNames: readonly string[]; readonly scopedNames: readonly string[]; readonly refresh: boolean },
+    ) => readonly string[]
+    /** Called when a Member's grants are released or tightened to the no-grant baseline. */
+    readonly onMemberReleased?: (memberId: AgentTeamMemberId) => void
+    /** Called when a Member's live policy state is disposed/forgotten. */
+    readonly onMemberForgotten?: (memberId: AgentTeamMemberId) => void
+    /** Live-state check so suspended/archived Members cannot invoke tools through stale sessions. */
+    readonly isMemberEnabled?: (memberId: AgentTeamMemberId) => boolean
   }) {}
 
   private stateFor(memberId: AgentTeamMemberId): MemberToolState {
@@ -95,9 +173,9 @@ export class MemberToolPolicy {
     return state
   }
 
-  /** Tool names supplied by activated Member presets, rather than discovered foreign registrations. */
+  /** Tool names supplied by the known shipped preset and any activated Member presets, rather than discovered foreign registrations. */
   baselineToolNames(): ReadonlySet<string> {
-    const names = new Set<string>()
+    const names = new Set<string>(KNOWN_MEMBER_BASELINE_TOOL_NAMES)
     for (const { bindings } of this.members.values()) {
       if (bindings !== undefined) for (const name of bindings.keys()) names.add(name)
     }
@@ -126,7 +204,7 @@ export class MemberToolPolicy {
     return this.deps.ctx.tools.getAll(scope)
       .map(tool => tool.name)
       .filter(name => {
-        if (grants?.has(name) && !isReservedToolName(name)) return false
+        if (grants?.has(name) && (!isReservedToolName(name) || name === MCP_CATALOG_QUERY_TOOL_NAME)) return false
         return bindings === undefined || this.baselineToolDenial(memberId, scope, name, bindings) !== undefined
       })
       .sort((left, right) => left < right ? -1 : left > right ? 1 : 0)
@@ -148,7 +226,7 @@ export class MemberToolPolicy {
     agentCtx: Context,
     member: AgentTeamAgentMember,
     workerEnabled: boolean,
-    grants: readonly string[] = [],
+    grants: MemberExtraToolGrantsArg = [],
   ): void {
     const bindings = this.members.get(member.memberId)?.bindings ?? this.mountMemberToolBindings(agentCtx, member.memberId)
     this.installMemberToolPolicy(agentCtx, member, workerEnabled, grants, bindings)
@@ -205,7 +283,10 @@ export class MemberToolPolicy {
         this.failTurn(memberId, `could not read the Member tool policy: ${failureMessage(error)}`)
         return
       }
-      snapshot = { ...previous, grants: [] }
+      snapshot = { ...previous, grants: { legacyShared: [], scoped: [] } }
+    }
+    if (snapshot.member.state !== 'enabled') {
+      snapshot = { ...snapshot, grants: { legacyShared: [], scoped: [] } }
     }
     const bindings = this.members.get(memberId)?.bindings
     if (bindings === undefined) {
@@ -244,8 +325,12 @@ export class MemberToolPolicy {
         agentCtx,
         accepted.member,
         accepted.workerEnabled,
-        [...grants],
+        {
+          legacyShared: [...(state?.turnLegacyGrants ?? [])],
+          scoped: [...(state?.turnScopedGrants ?? [])],
+        },
         bindings,
+        true,
       )
     } catch (error) {
       this.failTurn(memberId, `could not refresh the Member tool baseline: ${failureMessage(error)}`)
@@ -255,6 +340,8 @@ export class MemberToolPolicy {
   private failTurn(memberId: AgentTeamMemberId, detail: string): void {
     const state = this.stateFor(memberId)
     state.turnGrants = new Set()
+    state.turnLegacyGrants = new Set()
+    state.turnScopedGrants = new Set()
     state.turnFailure = detail
   }
 
@@ -268,8 +355,9 @@ export class MemberToolPolicy {
     agentCtx: Context,
     member: AgentTeamAgentMember,
     workerEnabled: boolean,
-    grants: readonly string[],
+    grants: MemberExtraToolGrantsArg,
     bindings: ReadonlyMap<string, ToolDefinition>,
+    refresh = false,
   ): void {
     const configured = member.capabilities?.tools?.allow
     // Drop unknown names instead of failing activation: a Harness upgrade renaming a tool must not make the Member unavailable. The warning carries the known-name digest for diagnosing drift.
@@ -283,16 +371,34 @@ export class MemberToolPolicy {
       ...(configured ?? known).filter(name => knownSet.has(name) && (workerEnabled || name !== WORKER_TOOL_NAME)),
       ...AGENT_TEAM_TOOL_NAMES.filter(name => workerEnabled || name !== WORKER_TOOL_NAME),
     ])]
-    const inherited = this.inheritedToolNames(agentCtx)
-    const grantNames = sanitizeExtraToolGrants(grants)
-      .filter(isExtraToolGrantCandidate)
+    const inherited = this.inheritedTools(agentCtx)
+    const input = normalizeGrantsInput(grants)
+    const legacyNames = member.state === 'enabled'
+      ? sanitizeExtraToolGrants(input.legacyShared).filter(isExtraToolGrantCandidate)
+      : []
+    const scopedNames = member.state === 'enabled'
+      ? sanitizeExtraToolGrants(input.scoped).filter(name => isScopedExtraToolGrantCandidate(name, knownSet))
+      : []
+    let derivedLoaders: readonly string[] = []
+    if (member.state === 'enabled') {
+      derivedLoaders = (this.deps.syncMemberTurn?.(member.memberId, agentCtx, { legacyNames, scopedNames, refresh }) ?? [])
+        .filter(name => isExtraToolGrantCandidate(name) || name === MCP_CATALOG_QUERY_TOOL_NAME)
+    } else {
+      this.deps.onMemberReleased?.(member.memberId)
+    }
+    const derivedSet = new Set(derivedLoaders)
+    // Raw MCP loader names never create an entry on their own; they enter only when derived for assigned verified sub-tools.
+    const directGrantNames = [...legacyNames, ...scopedNames].filter(name =>
+      derivedSet.has(name) || !isMcpLoaderNameOrDefinition(name, inherited.get(name)),
+    )
+    const grantNames = [...new Set([...directGrantNames, ...derivedLoaders])]
     const desired = [...new Set([
       ...baseline,
       ...grantNames.filter(name => inherited.has(name)),
     ])]
     state.lastIntent = Object.freeze({ member, workerEnabled })
     try {
-      this.installRestriction(agentCtx, member.memberId, desired, grantNames)
+      this.installRestriction(agentCtx, member.memberId, desired, grantNames, legacyNames, scopedNames)
       return
     } catch (error) {
       // Only a grant-bearing surface has a no-grant fallback. A failed baseline
@@ -302,15 +408,18 @@ export class MemberToolPolicy {
       // when it fails. Remove it before tightening, so a revoked grant cannot
       // survive by rolling back to that old restriction.
       this.dropRestriction(state)
+      this.deps.onMemberReleased?.(member.memberId)
       let fallbackError: unknown
       try {
-        this.installRestriction(agentCtx, member.memberId, baseline, [])
+        this.installRestriction(agentCtx, member.memberId, baseline, [], [], [])
       } catch (next) {
         fallbackError = next
       }
       if (fallbackError !== undefined) {
         this.dropRestriction(state)
         state.turnGrants = new Set()
+        state.turnLegacyGrants = new Set()
+        state.turnScopedGrants = new Set()
         throw new AggregateError(
           [error, fallbackError],
           `failed to establish the Team Member tool baseline for '${member.memberId}'`,
@@ -332,6 +441,8 @@ export class MemberToolPolicy {
     memberId: AgentTeamMemberId,
     allow: readonly string[],
     grants: readonly string[],
+    legacyGrants: readonly string[],
+    scopedGrants: readonly string[],
   ): void {
     // `tools.restrict()` requires a scoped context and rejects names outside the
     // inherited surface; either error fails this installation, never widens it.
@@ -341,16 +452,18 @@ export class MemberToolPolicy {
     state.disposeRestriction = dispose
     state.enforcedAllow = new Set(allow)
     state.turnGrants = new Set(grants)
+    state.turnLegacyGrants = new Set(legacyGrants)
+    state.turnScopedGrants = new Set(scopedGrants)
     delete state.turnFailure
     previous?.()
   }
 
-  /** The names `tools.restrict()` can mask: inherited global and ancestor registrations. */
-  private inheritedToolNames(agentCtx: Context): ReadonlySet<string> {
+  /** The inherited global and ancestor registrations `tools.restrict()` can mask. */
+  private inheritedTools(agentCtx: Context): ReadonlyMap<string, ToolDefinition> {
     const scope = scopeOf(agentCtx)
     const presetScope = scope === undefined ? undefined : scopeParentOf(scope)
     if (presetScope === undefined) throw new Error('Member tool policy requires a mounted preset scope')
-    return new Set(this.deps.ctx.tools.getAll(presetScope).map(tool => tool.name))
+    return new Map(this.deps.ctx.tools.getAll(presetScope).map(tool => [tool.name, tool] as const))
   }
 
   private mountMemberToolBindings(agentCtx: Context, memberId: AgentTeamMemberId): ReadonlyMap<string, ToolDefinition> {
@@ -359,13 +472,43 @@ export class MemberToolPolicy {
     const presetScope = scopeParentOf(scope)
     if (presetScope === undefined) throw new Error('Member tool policy requires a mounted preset scope')
     const bindings = presetDefinitions(this.deps.ctx, presetScope)
-    this.stateFor(memberId).bindings = bindings
+    const state = this.stateFor(memberId)
+    state.bindings = bindings
+    // Resident member-scoped NativeToolRegistry view: filters both inherited and
+    // own-scope registrations through the same declaration authority, and offers
+    // the single declaration seam for future on-demand loaders (e.g. MCP).
+    const native = new NativeToolRegistry()
+    const isDeclaredForMember = (def: ToolDefinition | undefined): def is ToolDefinition => {
+      if (def === undefined) return false
+      const liveState = this.members.get(memberId)
+      if (liveState === undefined) return false
+      if (this.deps.isMemberEnabled !== undefined && !this.deps.isMemberEnabled(memberId)) return false
+      if (liveState.lastIntent !== undefined && liveState.lastIntent.member.state !== 'enabled') return false
+      const name = def.name
+      if (liveState.turnGrants?.has(name) && (!isReservedToolName(name) || name === MCP_CATALOG_QUERY_TOOL_NAME)) {
+        return this.deps.shouldDeclareTool?.(memberId, def) ?? true
+      }
+      return liveState.enforcedAllow?.has(name) === true && bindings.get(name) === def
+    }
+    state.disposeRoot = agentCtx.tools.setRoot({
+      register: native.register.bind(native),
+      include: native.include.bind(native),
+      get(name, queryScope) {
+        const def = native.get(name, queryScope)
+        return isDeclaredForMember(def) ? def : undefined
+      },
+      getAll(queryScope) {
+        return native.getAll(queryScope).filter(isDeclaredForMember)
+      },
+    })
     // DSH pins definition identity. Removing and re-registering the very
     // same object must still retire its declaration for the current step.
     let current: ToolStep | undefined
+    const retired = new WeakSet<ToolStep>()
     const withdrawn = new Set<string>()
     agentCtx.on('system-prompt/assemble', (_presentation, context, next) => {
-      if (context.toolStep?.agent === scope && current !== context.toolStep) {
+      if (context.toolStep?.agent === scope && current !== context.toolStep && !retired.has(context.toolStep)) {
+        if (current !== undefined) retired.add(current)
         current = context.toolStep
         withdrawn.clear()
       }
@@ -387,10 +530,15 @@ export class MemberToolPolicy {
     agentCtx.tools.guard(execution => {
       if (execution.agent !== scope) return undefined
       const name = execution.name
+      if (this.deps.isMemberEnabled !== undefined && !this.deps.isMemberEnabled(memberId)) {
+        return `Tool "${name}" is not available because this Team Member is not enabled`
+      }
       const grants = this.members.get(memberId)?.turnGrants
-      if (grants?.has(name) && !isReservedToolName(name)) {
+      if (grants?.has(name) && (!isReservedToolName(name) || name === MCP_CATALOG_QUERY_TOOL_NAME)) {
         if (execution.toolStep?.agent !== scope) return `Tool "${name}" requires step admission for this Team Member`
-        return (execution.toolStep === current && withdrawn.has(name)) || execution.definition === undefined || !execution.toolStep.declares(execution.definition)
+        return retired.has(execution.toolStep) || (execution.toolStep === current && withdrawn.has(name))
+          || execution.definition === undefined || !execution.toolStep.declares(execution.definition)
+          || (this.deps.shouldDeclareTool !== undefined && !this.deps.shouldDeclareTool(memberId, execution.definition))
           ? `Tool "${name}" is not admitted for this Team Member`
           : undefined
       }
@@ -420,12 +568,28 @@ export class MemberToolPolicy {
     return applied !== undefined && isDeepStrictEqual(applied.capabilities, capabilities)
   }
 
-  /** Record the capability intent the live surface now reflects; callers invoke it only after every effect of the apply succeeded. */
-  recordAppliedCapabilities(memberId: AgentTeamMemberId, capabilities: AgentTeamMemberCapabilities | undefined): void {
-    this.stateFor(memberId).applied = { capabilities }
+  /** Whether the live surface is known to reflect exactly these resolved extra tool grants; independent of standard capabilities. */
+  appliedExtraGrantsMatch(memberId: AgentTeamMemberId, extraGrants: MemberExtraToolGrantsInput): boolean {
+    const applied = this.members.get(memberId)?.applied
+    return applied?.extraGrants !== undefined && isDeepStrictEqual(applied.extraGrants, extraGrants)
   }
 
-  reapplyMemberToolPolicy(member: AgentTeamAgentMember, workerEnabled: boolean, grants: readonly string[] = []): void {
+  /** Record the capability and extra-grant intent the live surface now reflects; callers invoke it only after every effect of the apply succeeded. */
+  recordAppliedCapabilities(
+    memberId: AgentTeamMemberId,
+    capabilities: AgentTeamMemberCapabilities | undefined,
+    extraGrants?: MemberExtraToolGrantsInput,
+  ): void {
+    const state = this.stateFor(memberId)
+    state.applied = {
+      capabilities,
+      ...(extraGrants === undefined
+        ? (state.applied?.extraGrants === undefined ? {} : { extraGrants: state.applied.extraGrants })
+        : { extraGrants }),
+    }
+  }
+
+  reapplyMemberToolPolicy(member: AgentTeamAgentMember, workerEnabled: boolean, grants: MemberExtraToolGrantsArg = []): void {
     const agentCtx = this.deps.liveMemberContext(member.memberId)
     this.applyMemberToolPolicy(agentCtx, member, workerEnabled, grants)
   }
@@ -436,8 +600,12 @@ export class MemberToolPolicy {
     const dispose = state.disposeRestriction
     delete state.disposeRestriction
     dispose?.()
-    // The captured bindings belong to the Agent and survive a failed turn.
-    this.members.set(memberId, state.bindings === undefined ? {} : { bindings: state.bindings })
+    this.deps.onMemberReleased?.(memberId)
+    // The captured bindings and filtering root belong to the Agent and survive a failed turn.
+    this.members.set(memberId, {
+      ...(state.bindings === undefined ? {} : { bindings: state.bindings }),
+      ...(state.disposeRoot === undefined ? {} : { disposeRoot: state.disposeRoot }),
+    })
   }
 
   memberIds(): Iterable<AgentTeamMemberId> {
@@ -445,7 +613,10 @@ export class MemberToolPolicy {
   }
 
   forgetMember(memberId: AgentTeamMemberId): void {
+    const disposeRoot = this.members.get(memberId)?.disposeRoot
     this.release(memberId)
+    disposeRoot?.()
     this.members.delete(memberId)
+    this.deps.onMemberForgotten?.(memberId)
   }
 }

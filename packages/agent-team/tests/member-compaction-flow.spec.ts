@@ -8,7 +8,7 @@ import { estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { afterEach, describe, expect, it } from 'vitest'
 import MemberCompactionEngine from '../src/member-compaction-engine.ts'
-import { DEFAULT_MEMBER_COMPACTION, installMemberCompaction, MEMBER_SUMMARY_INSTRUCTION_TOKENS, MEMBER_SUMMARY_TOKENS, type MemberCompactionConfig } from '../src/member-compaction.ts'
+import { DEFAULT_MEMBER_COMPACTION, installMemberCompaction, MEMBER_SUMMARY_INSTRUCTION_TOKENS, MEMBER_SUMMARY_TOKENS, type MemberBudgetDiagnostic, type MemberCompactionConfig } from '../src/member-compaction.ts'
 
 class BudgetAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
@@ -23,11 +23,17 @@ class BudgetAdapter extends LlmAdapter {
   readonly silentRoutes = new Set<string>()
   /** Per-model windows that override the defaults below. */
   readonly windows = new Map<string, number>()
+  /** Optional usage to emit on non-summary requests (1-based by request count). */
+  readonly usageByRequest = new Map<number, { inputTokens: number; outputTokens: number }>()
+  /** Optional per-model toolUpdate projection mode. */
+  readonly toolUpdates = new Map<string, 'addition-only' | 'in-history'>()
   beforeSummary: (() => void) | undefined
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    const toolUpdate = this.toolUpdates.get(model)
     const base: LlmResolvedModelInfo = { provider, id: model, name: model,
       context: { contextWindow: this.windows.get(model) ?? (model === 'small' ? 272_000 : model === 'tiny' ? 8_000 : 2_000_000) },
+      ...(toolUpdate === undefined ? {} : { toolUpdate }),
     }
     return Promise.resolve(this.outputLimit === undefined ? base : { ...base, defaultMaxTokens: this.outputLimit })
   }
@@ -53,6 +59,8 @@ class BudgetAdapter extends LlmAdapter {
     }
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: summarizing ? this.summary : 'Acknowledged.' } }
+    const usage = summarizing ? undefined : this.usageByRequest.get(this.requests.length)
+    if (usage !== undefined) yield { type: 'usage', usage }
     yield { type: 'finish', reason: { kind: 'stop' } }
   }
 }
@@ -61,7 +69,7 @@ const contexts: Context[] = []
 afterEach(async () => { await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose())) })
 
 async function fixture(model = 'large', settings: MemberCompactionConfig = { ...DEFAULT_MEMBER_COMPACTION }, maxTokens?: number, engineConfig: BasicCompactionConfig = { maxTokens: MEMBER_SUMMARY_TOKENS }): Promise<{
-  ctx: Context; agent: Agent; adapter: BudgetAdapter; engine: MemberCompactionEngine; escalations: LlmFailure[]; clears: string[];
+  ctx: Context; agent: Agent; adapter: BudgetAdapter; engine: MemberCompactionEngine; escalations: LlmFailure[]; clears: string[]; budgetDiagnostics: MemberBudgetDiagnostic[];
 }> {
   const ctx = new Context()
   contexts.push(ctx)
@@ -79,11 +87,13 @@ async function fixture(model = 'large', settings: MemberCompactionConfig = { ...
   installModelSelection(agent.ctx)
   const escalations: LlmFailure[] = []
   const clears: string[] = []
+  const budgetDiagnostics: MemberBudgetDiagnostic[] = []
   installMemberCompaction(agent.ctx, agent, () => settings, () => engine, () => false, {
     escalate: failure => escalations.push(failure),
     clear: () => clears.push('clear'),
+    reportBudgetBlocked: diagnostic => budgetDiagnostics.push(diagnostic),
   })
-  return { ctx, agent, adapter, engine, escalations, clears }
+  return { ctx, agent, adapter, engine, escalations, clears, budgetDiagnostics }
 }
 
 async function send(agent: Agent, tokens: number): Promise<void> {
@@ -767,5 +777,122 @@ describe('Unreachable compaction escalation', () => {
     expect(engine.degraded(agent, { provider: 'budget-test', model: 'large' })).toBe(false)
     expect(engine.degraded(agent, { provider: 'budget-test', model: 'middle' })).toBe(true)
     expect(escalations).toHaveLength(0)
+  })
+})
+
+describe('Narrowed existing sessions preflight outcomes', () => {
+  const lastTurn = (agent: Agent) => agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')?.data.reason
+
+  function registerSyntheticTools(ctx: Context, count: number, descriptionChars = 3_150) {
+    return Array.from({ length: count }, (_, index) => ctx.tools.register({
+      name: `mcp__demo__tool_${String(index).padStart(3, '0')}`,
+      description: 'x'.repeat(descriptionChars),
+      parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+      execute: async () => 'ok',
+    }))
+  }
+
+  it('distinguishes direct-send after narrowing 160 tools to 2 without summarizing', async () => {
+    const { ctx, agent, adapter, budgetDiagnostics } = await fixture('large')
+    const unregs = registerSyntheticTools(ctx, 160)
+    // Turn 1: 160 tools (~130K) + ~110K body -> settled usage 250K (next 10K turn would exceed 256K).
+    adapter.usageByRequest.set(1, { inputTokens: 250_000, outputTokens: 4 })
+    await send(agent, 110_000)
+    expect(adapter.requests[0]!.tools?.length).toBe(160)
+    expect(adapter.summaries).toHaveLength(0)
+
+    // Narrow to 2 tools on the same Session.
+    for (const dispose of unregs.slice(2)) dispose()
+    await send(agent, 10_000)
+
+    expect(adapter.summaries).toHaveLength(0)
+    expect(adapter.requests).toHaveLength(2)
+    expect(adapter.requests[1]!.tools?.length).toBe(2)
+    expect(lastTurn(agent)?.kind).toBe('completed')
+    expect(budgetDiagnostics).toHaveLength(0)
+  })
+
+  it('distinguishes compact-and-send when body still exceeds budget and old header fits summary window', async () => {
+    const { ctx, agent, adapter, budgetDiagnostics } = await fixture('large', { enabled: true, tokens: 180_000 })
+    const unregs = registerSyntheticTools(ctx, 160)
+    // Turn 1: 160 tools (~130K) + 40K body (~170K < 180K).
+    await send(agent, 40_000)
+    expect(adapter.requests[0]!.tools?.length).toBe(160)
+    expect(adapter.summaries).toHaveLength(0)
+
+    // Narrow to 2 tools, but send a 150K pending message so total (~192K) still exceeds 180K.
+    // The 2M window easily fits the summary request even though DSH replays the old 160-tool header.
+    for (const dispose of unregs.slice(2)) dispose()
+    await send(agent, 150_000)
+
+    expect(adapter.summaries).toHaveLength(1)
+    expect(adapter.summaries[0]!.tools?.length).toBe(160)
+    expect(adapter.requests).toHaveLength(2)
+    expect(adapter.requests[1]!.tools?.length).toBe(2)
+    expect(lastTurn(agent)?.kind).toBe('completed')
+    expect(budgetDiagnostics).toHaveLength(0)
+  })
+
+  it('distinguishes old-header-blocks-summary without looping compaction or losing queued input', async () => {
+    const { ctx, agent, adapter, engine, budgetDiagnostics, clears } = await fixture('large', { enabled: true, tokens: 256_000 })
+    const unregs = registerSyntheticTools(ctx, 160)
+    // Turn 1 on a 2M window establishes a 160-tool (~130K) request/header.
+    await send(agent, 20_000)
+    expect(adapter.requests[0]!.tools?.length).toBe(160)
+    const originalHistoryCount = agent.session.surface.nodes.length
+
+    // Narrow to 2 tools (~1.6K) and tighten the model window to 140K:
+    // threshold = floor(min(256K, 140K * 0.8, 140K - 16384)) = 112,000.
+    // Summary input budget on 140K window = 140,000 - ceil(16384 * 4 / 3) - 2048 = 116,106 < 130K old header!
+    for (const dispose of unregs.slice(2)) dispose()
+    adapter.windows.set('large', 140_000)
+    await send(agent, 100_000)
+
+    // Preflight proves the old 160-tool header cannot fit the summary window:
+    // 0 summary calls, 0 overflowing normal requests, circuit stays closed, history & inbox preserved.
+    expect(adapter.summaries).toHaveLength(0)
+    expect(adapter.requests).toHaveLength(1)
+    expect(engine.degraded(agent, { provider: 'budget-test', model: 'large' })).toBe(false)
+    expect(lastTurn(agent)?.kind).toBe('error')
+    expect(agent.session.surface.nodes.length).toBe(originalHistoryCount)
+    expect(agent.inbox.nextTurn).toHaveLength(1)
+    expect(budgetDiagnostics).toHaveLength(1)
+    expect(budgetDiagnostics[0]!.kind).toBe('old-header-blocks-summary')
+    expect(budgetDiagnostics[0]!.detail).toContain('Confirmed:')
+    expect(budgetDiagnostics[0]!.detail).toContain('Estimates (tokens):')
+    expect(budgetDiagnostics[0]!.detail).toContain('recycleMember')
+
+    // Once the operator switches to a larger window and sends a fitting message, the diagnostic clears.
+    agent.inbox.splice('next-turn', 0, agent.inbox.nextTurn.length, [])
+    adapter.windows.set('large', 2_000_000)
+    await send(agent, 1_000)
+    expect(lastTurn(agent)?.kind).toBe('completed')
+    expect(clears).toEqual(['clear'])
+  })
+
+  it('reports a single oversized remaining tool after compaction with confirmed cause and recovery options', async () => {
+    const { ctx, agent, adapter, budgetDiagnostics } = await fixture('large', { enabled: true, tokens: 120_000 })
+    // One massive tool (~125K tokens) exceeds the 120K budget on its own.
+    const dispose = ctx.tools.register({
+      name: 'mcp__demo__giant_schema',
+      description: 'z'.repeat(500_000),
+      parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+      execute: async () => 'ok',
+    })
+    try {
+      await send(agent, 1_000)
+      expect(adapter.requests).toHaveLength(0)
+      expect(lastTurn(agent)?.kind).toBe('error')
+      expect(budgetDiagnostics).toHaveLength(1)
+      expect(budgetDiagnostics[0]!.kind).toBe('post-compaction-over-budget')
+      expect(budgetDiagnostics[0]!.detail).toContain('mcp__demo__giant_schema')
+      expect(budgetDiagnostics[0]!.detail).toContain('Confirmed:')
+      expect(budgetDiagnostics[0]!.detail).toContain('Estimates (tokens):')
+      expect(budgetDiagnostics[0]!.detail).toContain('Manual recovery options:')
+    } finally {
+      dispose()
+    }
   })
 })

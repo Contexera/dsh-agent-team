@@ -168,6 +168,8 @@ export async function createClientBench(options?: ClientTestBenchOptions) {
         leaveWorkspace: projectsAndMembers.leaveWorkspace,
         addMember: projectsAndMembers.addMember,
         toolCatalog: settingsAndSubscriptions.toolCatalog,
+        extraToolGrants: settingsAndSubscriptions.extraToolGrants,
+        mutateExtraToolGrants: settingsAndSubscriptions.mutateExtraToolGrants,
         managerSession,
         newManagerSession,
         sessionOwnership,

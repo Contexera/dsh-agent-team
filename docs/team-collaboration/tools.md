@@ -88,5 +88,6 @@ The same Member Session keeps its creation Workspace. Relative paths and reposit
 
 ## Team manager surface
 
-- Mounted exclusively on `team-manager` (never declared to Members): `team_overview`, `team_models`, `member_create`, `project_create`, `project_owner`, `project_update`, `member_update`, `member_state`, `member_workspace`.
-- Parameters, exact current-manager authorization, and committed-retry rules live in [Team manager preset](../architecture/tools-and-preset.md#team-manager-preset); never infer optional-field semantics from Member tools.
+- Only on `team-manager`: `team_overview`, `team_models`, `member_create`, `project_create`, `project_owner`, `project_update`, `member_update`, `member_state`, `member_workspace`.
+- Use `team_overview.extraTools` to diagnose access or preview assignments. Confirm fixed lists or ongoing service subscriptions before writing with a fresh `previewVersion`. Only Humans approve, revoke or share in Web settings.
+- See [Team manager preset](../architecture/tools-and-preset.md#team-manager-preset) for authorization and retries.

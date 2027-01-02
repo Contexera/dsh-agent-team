@@ -647,7 +647,7 @@ async function verifyPerWorkspaceManagersAndHeroSwitch({ page, devWorkspace, vid
 async function verifyCrossWorkspaceImportCopyAndEditor(
   { page, consoleWatch, devWorkspace, videoWorkspace }: MultiWorkspaceContext,
   devManagerId: string,
-  _videoManagerId: string,
+  videoManagerId: string,
 ) {
   const devManager = scaffold!.ctx.agents.get(devManagerId as SessionId)!
   const callManagerTool = async (name: string, callId: string, args: Record<string, unknown>) => {
@@ -783,7 +783,17 @@ async function verifyCrossWorkspaceImportCopyAndEditor(
   await leaveConfirm.getByRole('button', { name: '取消', exact: true }).click()
   await leaveConfirm.waitFor({ state: 'detached' })
 
-  await editDialog.getByRole('button', { name: '取消', exact: true }).click()
+  // A shared Member opens the Manager of the current Workspace. Only a
+  // draft is prepared, even when its creation Workspace has another Manager.
+  const reviewer = allMembers.find(entry => entry.member.handle === 'Reviewer')!.member
+  await editDialog.getByRole('button', { name: '让 Manager 调整' }).click()
+  await waitForSession(page, videoManagerId)
+  const draft = page.locator('[data-composer-input][contenteditable="true"]')
+  await expect.poll(() => draft.textContent()).toContain(reviewer.memberId)
+  expect(await draft.textContent()).toContain('@Reviewer')
+  await settleLayout(page)
+  await page.screenshot({ path: join(MANAGER_SHOTS, 'manager-adjust-tools-draft.png'), animations: 'disabled' })
+  await draft.fill('')
 
   // A populated Workspace keeps the template entry without showing the entire gallery.
   await page.getByRole('button', { name: '收件箱' }).click()

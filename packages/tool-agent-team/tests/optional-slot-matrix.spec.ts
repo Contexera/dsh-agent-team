@@ -210,8 +210,10 @@ const CASES: readonly MatrixCase[] = [
   // model that fills all of them must reach the same Host request as a clean
   // call. A blank `capabilities` names no capability intent and a blank
   // `requestId` names no retry key, so both drop from the forwarded request.
+  // `extraTools` carries required sub-properties (`mode`, `previewVersion`), so
+  // `{}` is not schema-valid and the baseline names a real change.
   { tool: 'member_create', action: 'create', baseline: { workspaceId: WORKSPACE, handle: 'Iris', description: 'global standing',
-    model: { provider: 'provider:a', model: 'model:a' } }, hostMethod: 'managerCreateMemberForAgent' },
+    model: { provider: 'provider:a', model: 'model:a' }, extraTools: { mode: 'clear', previewVersion: 'v1' } }, hostMethod: 'managerCreateMemberForAgent' },
   { tool: 'project_create', action: 'create', baseline: { workspaceId: WORKSPACE, name: 'Parser', description: 'shared goal' },
     hostMethod: 'managerCreateProjectForAgent' },
   // A blank responsibility names no standing and `false` names no clearing, so
@@ -234,12 +236,11 @@ const CASES: readonly MatrixCase[] = [
   // `capabilities` names no replacement, `clearCapabilities: false` is the same
   // as leaving it out, and a blank `workspaceId` names no participation — while
   // `recover` alone requires one, which is why it carries a real id.
-  // `model` is the one slot with no neutral fill: its own members are required,
-  // so `{}` is not schema-valid and any schema-valid value is a real route
-  // change. The row therefore names a route in its baseline, exactly as the
-  // member_create row does.
+  // `model` and `extraTools` have no neutral fill: their own members are
+  // required, so `{}` is not schema-valid and any schema-valid value is a real
+  // change. The row therefore names both in its baseline, matching member_create.
   { tool: 'member_update', action: 'update', baseline: { memberRef: MEMBER,
-    model: { provider: 'provider:a', model: 'model:a' } }, hostMethod: 'managerUpdateMemberForAgent' },
+    model: { provider: 'provider:a', model: 'model:a' }, extraTools: { mode: 'clear', previewVersion: 'v1' } }, hostMethod: 'managerUpdateMemberForAgent' },
   { tool: 'member_state', action: 'suspend', baseline: { action: 'suspend', memberRef: MEMBER }, hostMethod: 'managerSetMemberStateForAgent' },
   { tool: 'member_state', action: 'resume', baseline: { action: 'resume', memberRef: MEMBER }, hostMethod: 'managerSetMemberStateForAgent' },
   { tool: 'member_state', action: 'archive', baseline: { action: 'archive', memberRef: MEMBER }, hostMethod: 'managerSetMemberStateForAgent' },

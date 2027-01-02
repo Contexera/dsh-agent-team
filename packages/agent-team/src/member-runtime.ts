@@ -35,6 +35,20 @@ interface MemberRuntimeDeps {
   readonly liveMemberContext: (memberId: AgentTeamMemberId) => Context
   /** Agent ids with a turn in flight; shared by reference with the service. */
   readonly runningAgents: ReadonlySet<SessionId>
+  /** Single declaration seam for on-demand loaders (e.g. MCP). */
+  readonly shouldDeclareTool?: (memberId: AgentTeamMemberId, definition: import('@deepseek-ai/dsh-tools').ToolDefinition) => boolean
+  /** Synchronize per-Member on-demand loaders for the resolved turn grants; returns derived loader tool names. */
+  readonly syncMemberTurn?: (
+    memberId: AgentTeamMemberId,
+    agentCtx: Context,
+    resolved: { readonly legacyNames: readonly string[]; readonly scopedNames: readonly string[]; readonly refresh: boolean },
+  ) => readonly string[]
+  /** Called when a Member's grants are released or tightened to the no-grant baseline. */
+  readonly onMemberReleased?: (memberId: AgentTeamMemberId) => void
+  /** Called when a Member's live policy state is disposed/forgotten. */
+  readonly onMemberForgotten?: (memberId: AgentTeamMemberId) => void
+  /** Live-state check so suspended/archived Members cannot invoke tools through stale sessions. */
+  readonly isMemberEnabled?: (memberId: AgentTeamMemberId) => boolean
 }
 
 export class MemberRuntime {

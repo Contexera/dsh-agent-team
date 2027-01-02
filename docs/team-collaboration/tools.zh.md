@@ -87,5 +87,6 @@
 
 ## Team manager 工具面
 
-- 仅挂载于 `team-manager`（绝不向 Member 声明）：`team_overview`、`team_models`、`member_create`、`project_create`、`project_owner`、`project_update`、`member_update`、`member_state`、`member_workspace`。
-- 参数、当前 manager 精确鉴权与已提交重试规则见 [Team manager preset](../architecture/tools-and-preset.zh.md#team-manager-preset)；切勿按 Member 工具类推其可选字段语义。
+- 仅 `team-manager` 挂载以下工具。`team_overview`、`team_models`、`member_create`、`project_create`、`project_owner`、`project_update`、`member_update`、`member_state`、`member_workspace`。
+- 用 `team_overview.extraTools` 诊断权限。确认固定清单或持续订阅后，凭最新 `previewVersion` 写入。仅 Human 可在 Web 批准、撤销或共享。
+- 鉴权与重试见 [Team manager preset](../architecture/tools-and-preset.zh.md#team-manager-preset)。

@@ -1,8 +1,8 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import type { SettingsDescribeValue, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { Page } from 'playwright'
 import {
@@ -23,7 +23,7 @@ import {
   settleLayout,
 } from './__external-agent-team-support.ts'
 
-afterEach(async () => { await closeScenario() })
+afterEach(async () => { vi.restoreAllMocks(); await closeScenario() })
 
 const NAMESPACE = 'contexera-agent-team-host'
 const FIELD = 'extraToolGrants'
@@ -45,11 +45,6 @@ type SettingsProvider = {
   mutate(ns: string, ops: SettingsPathOpView[], expectedRevision: number | undefined): Promise<unknown>
 }
 
-type SettingsControllerHost = {
-  describe(): SettingsDescribeValue | Promise<SettingsDescribeValue>
-  mutate(ns: string, ops: SettingsPathOpView[], expectedRevision: number | undefined): Promise<SettingsNamespaceView>
-}
-
 function settingsHost(): SettingsProvider {
   return scaffold!.ctx.settings as unknown as SettingsProvider
 }
@@ -60,12 +55,11 @@ function namespaceView(): ReturnType<SettingsProvider['describe']>[number] {
   return view
 }
 
-function grantedNames(): readonly string[] {
-  const value = namespaceView().value as { readonly [FIELD]?: readonly string[] }
-  return value[FIELD] ?? []
+function hostGrants() {
+  return scaffold!.ctx.agentTeam.extraToolGrantsForClient({})
 }
 
-async function setGrantedNames(names: readonly string[]): Promise<void> {
+async function setLegacyGrantedNames(names: readonly string[]): Promise<void> {
   const view = namespaceView()
   await settingsHost().mutate(
     NAMESPACE,
@@ -372,14 +366,14 @@ async function inspectIdentityInTeamAndOrdinaryShell(
 }
 
 it('grants, revokes, and reconciles profile extra tools in the assembled Web surface', async () => {
-  const { choiceRing, page, firstChoice, search, second, group, first, consoleWatch } = await openExtraToolsAndInspectChoices()
-  await grantToolsAndInspectProfile(page, choiceRing, firstChoice, search, second, group, first, consoleWatch)
-  await preserveGrantWhenCatalogIsUnavailable(page, consoleWatch, first)
-  const { failed, settings, originalDescribe } = await reconcileStaleSettingsAndFailedMutations(page, first, consoleWatch)
-  await inspectToolLayoutAndReopenSettings(page, failed, first, second, settings, originalDescribe, consoleWatch)
+  const { page, group, first, second, consoleWatch } = await openExtraToolsAndApproveViaHostRemote()
+  await exerciseMemberCreateAndEditAssignment(page, first, second)
+  await convertSharedToMemberAndVerifyReloadAndOffline(page, first, second, consoleWatch)
+  await reconcileReadFailureRejectionNarrowAndConflict(page, first, second, consoleWatch)
+  void group
 }, 240_000)
 
-async function openExtraToolsAndInspectChoices() {
+async function openExtraToolsAndApproveViaHostRemote() {
   const { page, consoleWatch } = await openTeamPage({ stayInOrdinaryMode: true })
   await page.getByRole('button', { name: '团队', exact: true }).click()
   await page.getByRole('button', { name: '添加 Agent' }).click()
@@ -399,201 +393,259 @@ async function openExtraToolsAndInspectChoices() {
   }
   const catalog = scaffold!.ctx.agentTeam.toolCatalogForClient({}).names
   for (const name of DSH_INTERNAL_TOOLS) expect(catalog).not.toContain(name)
-  expect(catalog.length).toBeGreaterThanOrEqual(2)
-  const first = catalog[0]!
-  const second = catalog[1]!
+  expect(catalog).toContain('e2e_external_alpha')
+  expect(catalog).toContain('e2e_external_beta')
+  const first = 'e2e_external_alpha'
+  const second = 'e2e_external_beta'
   const { group } = await openGrants(page)
 
-  await group.getByRole('checkbox', { name: first, exact: true }).waitFor()
-  expect(await group.getByRole('checkbox', { name: 'team_worker' }).count()).toBe(0)
-  expect(await group.getByRole('checkbox', { name: 'working_directory' }).count()).toBe(0)
-  expect(await group.getByRole('checkbox', { name: 'bash', exact: true }).count()).toBe(0)
-  expect(await group.getByRole('checkbox', { name: 'read', exact: true }).count()).toBe(0)
-  expect(await group.getByRole('checkbox', { name: 'web_fetch', exact: true }).count()).toBe(0)
+  const catalogList = group.locator('[data-extra-tool-catalog]')
+  await catalogList.getByText(first, { exact: true }).waitFor()
+  expect(await catalogList.getByText('team_worker', { exact: true }).count()).toBe(0)
+  expect(await catalogList.getByText('working_directory', { exact: true }).count()).toBe(0)
+  expect(await catalogList.getByText('bash', { exact: true }).count()).toBe(0)
+  expect(await catalogList.getByText('read', { exact: true }).count()).toBe(0)
+  expect(await catalogList.getByText('web_fetch', { exact: true }).count()).toBe(0)
   expect(await group.textContent()).toContain('不安装插件')
   expect(await group.textContent()).toContain('从下一轮生效')
 
+  // Keyboard navigation + focus ring: search -> Tab -> primary Approve button -> Enter
   const search = group.getByLabel('搜索工具名')
   await search.fill(first)
-  const firstChoice = group.getByRole('checkbox', { name: first, exact: true })
+  const firstRow = catalogList.locator('li').filter({ hasText: first })
+  const approveButton = firstRow.getByRole('button', { name: '批准', exact: true })
   await search.focus()
   await page.keyboard.press('Tab')
-  expect(await firstChoice.evaluate(choice => choice === document.activeElement)).toBe(true)
-  const choiceRing = await page.evaluate((selector) => {
-    const node = document.querySelector(selector)
-    if (node === null) return null
+  expect(await approveButton.evaluate(button => button === document.activeElement)).toBe(true)
+  const buttonRing = await approveButton.evaluate((node) => {
     const style = getComputedStyle(node)
-    const probe = document.createElement('span')
-    probe.style.color = 'var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))'
-    document.body.append(probe)
-    const tokenColor = getComputedStyle(probe).color
-    probe.remove()
     return {
       focusVisible: node.matches(':focus-visible'),
       outlineStyle: style.outlineStyle,
       outlineWidth: style.outlineWidth,
-      outlineColor: style.outlineColor,
-      outlineOffset: style.outlineOffset,
-      tokenColor,
     }
-  }, `${GROUP} input[type="checkbox"]:focus`)
-  expect(choiceRing).not.toBeNull()
-  expect(choiceRing?.focusVisible).toBe(true)
-  expect(choiceRing?.outlineStyle).toBe('solid')
-  expect(choiceRing?.outlineWidth).toBe('2px')
-  expect(choiceRing?.outlineColor).toBe(choiceRing?.tokenColor)
-  return { choiceRing, page, firstChoice, search, second, group, first, consoleWatch }
-}
+  })
+  expect(buttonRing.focusVisible).toBe(true)
+  expect(buttonRing.outlineStyle).not.toBe('none')
 
-async function grantToolsAndInspectProfile(
-  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
-  choiceRing: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['choiceRing'],
-  firstChoice: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['firstChoice'],
-  search: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['search'],
-  second: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['second'],
-  group: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['group'],
-  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
-  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
-) {
-  expect(choiceRing?.outlineOffset).toBe('2px')
-  await page.keyboard.press('Space')
-  await expect.poll(async () => await firstChoice.isChecked()).toBe(true)
+  const operationsBeforeApprove = scaffold!.ctx.agentTeam.status().operationCount
+  const workerBeforeApprove = scaffold!.ctx.agentTeam.config.worker.get()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => hostGrants().grants.find(g => g.name === first)).toMatchObject({
+    name: first,
+    source: 'pool-member',
+    registered: true,
+    assignedMemberIds: [],
+  })
+  expect(scaffold!.ctx.agentTeam.status().operationCount).toBe(operationsBeforeApprove)
+  expect(scaffold!.ctx.agentTeam.config.worker.get()).toEqual(workerBeforeApprove)
+  await group.getByText('已保存，从下一轮生效。').waitFor()
+  expect(await group.locator(`[data-extra-tool-grant="${first}"]`).textContent()).toContain('按成员 · 已分给 0 人')
 
-  await search.fill(second)
-  const secondChoice = group.getByRole('checkbox', { name: second, exact: true })
-  await secondChoice.click()
-  await expect.poll(async () => await group.getByText('已选 2 个工具').count()).toBe(1)
+  await search.fill('pr83-no-such-tool')
+  await group.getByText('没有匹配的工具名。').waitFor()
   await search.fill('')
 
+  // Explicit all-Member sharing on second tool
+  const secondRow = catalogList.locator('li').filter({ hasText: second })
+  await secondRow.getByRole('button', { name: '全员共享', exact: true }).click()
+  await expect.poll(() => hostGrants().grants.find(g => g.name === second)).toMatchObject({
+    name: second,
+    source: 'pool-shared',
+    registered: true,
+  })
+  expect(await group.locator(`[data-extra-tool-grant="${second}"]`).textContent()).toContain('全员共享')
+  await settleLayout(page)
   await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-desktop.png') })
-  await group.getByRole('button', { name: '取消', exact: true }).click()
-  await expect.poll(async () => await firstChoice.isChecked()).toBe(false)
-  await expect.poll(async () => await secondChoice.isChecked()).toBe(false)
-
-  await group.getByRole('checkbox', { name: first, exact: true }).click()
-  const operationsBeforeSave = scaffold!.ctx.agentTeam.status().operationCount
-  const workerBeforeSave = scaffold!.ctx.agentTeam.config.worker.get()
-  await group.getByRole('button', { name: '保存', exact: true }).click()
-  await expect.poll(() => grantedNames()).toEqual([first])
-  expect(scaffold!.ctx.agentTeam.status().operationCount).toBe(operationsBeforeSave)
-  expect(scaffold!.ctx.agentTeam.config.worker.get()).toEqual(workerBeforeSave)
-  expect((namespaceView().user as Record<string, unknown>)[FIELD]).toEqual([first])
-  await group.getByText('已保存，从下一轮生效。').waitFor()
-
-  await group.getByLabel('搜索工具名').fill('pr83-no-such-tool')
-  await group.getByText('没有匹配的工具名。').waitFor()
-  await group.getByLabel('搜索工具名').fill('')
-
-  await setGrantedNames(['pr83_unregistered_tool', first])
-  await reload(page, consoleWatch)
-  const missing = await openGrants(page)
-  expect(await missing.group.locator('[data-extra-tool-missing]').textContent()).toContain('pr83_unregistered_tool')
-  expect(await missing.group.locator('[data-extra-tool-missing]')
-    .evaluate(node => getComputedStyle(node).borderLeftWidth)).toBe('0px')
-  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-not-grantable.png') })
-  await missing.group.getByRole('checkbox', { name: /pr83_unregistered_tool/ }).click()
-  await missing.group.getByRole('button', { name: '保存', exact: true }).click()
-  await expect.poll(() => grantedNames()).toEqual([first])
+  return { page, group, first, second, consoleWatch }
 }
 
-async function preserveGrantWhenCatalogIsUnavailable(
-  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
-  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
-  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
+async function exerciseMemberCreateAndEditAssignment(
+  page: Page,
+  first: string,
+  second: string,
+) {
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect.poll(async () => await page.getByRole('dialog').count()).toBe(0)
+
+  // Create a new Member and assign the per-Member pool tool
+  await page.getByRole('button', { name: '添加 Agent' }).click()
+  const createDialog = page.getByRole('dialog', { name: '添加 Agent' })
+  await createDialog.getByLabel('名称').fill('tools-member-a')
+  await createDialog.getByLabel('说明').fill('Assigned alpha')
+  await chooseMemberModel(page, createDialog)
+  const createGrants = createDialog.locator('[data-team-create-extra-tools]')
+  await createGrants.waitFor()
+  expect(await createGrants.textContent()).toContain(first)
+  expect(await createGrants.textContent()).not.toContain(second)
+  await createGrants.getByRole('checkbox', { name: new RegExp(first) }).click()
+  // A concurrent profile change must reject this draft. Reopening with the
+  // same selections uses the new fence and must not loop on the old request.
+  await setLegacyGrantedNames(['pr83_concurrent'])
+  await setLegacyGrantedNames([])
+  await createDialog.getByRole('button', { name: '创建 Agent' }).click()
+  await createDialog.getByText(/preview is stale/).waitFor()
+  expect(hostGrants().members.some(m => m.handle === 'tools-member-a')).toBe(false)
+  await page.keyboard.press('Escape')
+  await createDialog.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: '添加 Agent' }).click()
+  await createGrants.waitFor()
+  await settleLayout(page)
+  await createDialog.getByRole('button', { name: '创建 Agent' }).click()
+  await page.getByText('tools-member-a', { exact: true }).waitFor({ timeout: 20_000 })
+
+  const firstGrantId = hostGrants().grants.find(g => g.name === first)!.grantId!
+  await expect.poll(() => hostGrants().members.find(m => m.handle === 'tools-member-a')?.personalGrantIds).toEqual([firstGrantId])
+
+  // Open Edit Agent: verify summary is shown by default and details are collapsed
+  const memberARow = page.locator('[class*="agentRow"]').filter({ hasText: 'tools-member-a' }).first()
+  await memberARow.hover()
+  await memberARow.getByRole('button', { name: 'tools-member-a 的操作' }).click()
+  await page.getByRole('menuitem', { name: '编辑 Agent' }).click()
+  let editDialog = page.getByRole('dialog', { name: '编辑 Agent' })
+  const summary = editDialog.locator('[data-team-member-extra-tools-summary]')
+  await summary.waitFor()
+  expect(await summary.textContent()).toContain('单独分配 1 项 · 全员共享 1 项')
+  expect(await editDialog.locator('[data-team-member-extra-tools-details]').count()).toBe(0)
+
+  // Normal profile edit must NOT overwrite personal extra tool grants
+  await editDialog.getByLabel('说明').fill('Assigned alpha updated')
+  await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect.poll(async () => await page.getByRole('dialog', { name: '编辑 Agent' }).count()).toBe(0)
+  expect(hostGrants().members.find(m => m.handle === 'tools-member-a')?.personalGrantIds).toEqual([firstGrantId])
+
+  // Reopen Edit Agent, expand details, inspect read-only shared tool, and clear personal grants
+  await memberARow.hover()
+  await memberARow.getByRole('button', { name: 'tools-member-a 的操作' }).click()
+  await page.getByRole('menuitem', { name: '编辑 Agent' }).click()
+  editDialog = page.getByRole('dialog', { name: '编辑 Agent' })
+  await editDialog.locator('[data-team-member-extra-tools-summary]').waitFor()
+  await editDialog.getByRole('button', { name: '详情', exact: true }).click()
+  const details = editDialog.locator('[data-team-member-extra-tools-details]')
+  await details.waitFor()
+  const sharedCheckbox = details.getByRole('checkbox', { name: new RegExp(second) })
+  expect(await sharedCheckbox.isChecked()).toBe(true)
+  expect(await sharedCheckbox.isDisabled()).toBe(true)
+  const personalCheckbox = details.getByRole('checkbox', { name: new RegExp(first) })
+  expect(await personalCheckbox.isChecked()).toBe(true)
+  expect(await personalCheckbox.isDisabled()).toBe(false)
+  await settleLayout(page)
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-member-editor.png') })
+
+  await details.getByRole('button', { name: '清空个人分配', exact: true }).click()
+  await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect.poll(async () => await page.getByRole('dialog', { name: '编辑 Agent' }).count()).toBe(0)
+  await expect.poll(() => hostGrants().members.find(m => m.handle === 'tools-member-a')?.personalGrantIds).toEqual([])
+}
+
+async function convertSharedToMemberAndVerifyReloadAndOffline(
+  page: Page,
+  first: string,
+  second: string,
+  consoleWatch: { warnings: string[]; pageErrors: string[] },
+) {
+  const { group } = await openGrants(page)
+  const secondRow = group.locator(`[data-extra-tool-grant="${second}"]`)
+  await secondRow.getByRole('button', { name: '改为按成员', exact: true }).click()
+
+  const preview = group.locator('[data-extra-tool-convert-preview]')
+  await preview.waitFor()
+  const impact = preview.locator('[data-extra-tool-convert-impact]')
+  expect(await impact.textContent()).toContain('保留 0 人，2 人将失去此工具')
+  const memberACheckbox = preview.getByRole('checkbox', { name: /@tools-member-a/ })
+  expect(await memberACheckbox.isChecked()).toBe(false)
+  await memberACheckbox.click()
+  expect(await impact.textContent()).toContain('保留 1 人，1 人将失去此工具')
+  await settleLayout(page)
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-convert-preview.png') })
+
+  await preview.getByRole('button', { name: '确认改为按成员', exact: true }).click()
+  await expect.poll(async () => await group.locator('[data-extra-tool-convert-preview]').count()).toBe(0)
+  const memberAId = hostGrants().members.find(m => m.handle === 'tools-member-a')!.memberId
+  await expect.poll(() => hostGrants().grants.find(g => g.name === second)).toMatchObject({
+    name: second,
+    source: 'pool-member',
+    assignedMemberIds: [memberAId],
+  })
+  expect(await secondRow.textContent()).toContain('按成员 · 已分给 1 人')
+
+  // Reload read-back + offline (unregistered) legacy grant badge & revoke
+  await setLegacyGrantedNames(['pr83_unregistered_tool'])
+  await reload(page, consoleWatch)
+  const reloaded = await openGrants(page)
+  await reloaded.group.locator(`[data-extra-tool-grant="${first}"]`).waitFor()
+  expect(await reloaded.group.locator(`[data-extra-tool-grant="${second}"]`).textContent()).toContain('按成员 · 已分给 1 人')
+  const offlineRow = reloaded.group.locator('[data-extra-tool-grant="pr83_unregistered_tool"]')
+  await offlineRow.waitFor()
+  expect(await offlineRow.textContent()).toContain('旧全员共享')
+  expect(await offlineRow.textContent()).toContain('暂不可用')
+  await settleLayout(page)
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-not-grantable.png') })
+
+  await offlineRow.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect.poll(() => hostGrants().grants.some(g => g.name === 'pr83_unregistered_tool')).toBe(false)
+  await reloaded.group.getByText('已保存，从下一轮生效。').waitFor()
+}
+
+async function reconcileReadFailureRejectionNarrowAndConflict(
+  page: Page,
+  first: string,
+  second: string,
+  consoleWatch: { warnings: string[]; pageErrors: string[] },
 ) {
   const team = scaffold!.ctx.agentTeam as unknown as {
     humanProfileForClient: (...args: never[]) => unknown
-    toolCatalogForClient: (...args: never[]) => unknown
+    extraToolGrantsForClient: (...args: never[]) => unknown
+    mutateExtraToolGrants: (...args: never[]) => Promise<unknown>
   }
   const originalProfile = team.humanProfileForClient
-  const originalCatalog = team.toolCatalogForClient
+  const originalGrants = team.extraToolGrantsForClient
+  const originalMutate = team.mutateExtraToolGrants
+
+  // Read failure must never mask with empty list and must recover on retry
   team.humanProfileForClient = () => { throw new Error('pr83 identity unavailable') }
-  team.toolCatalogForClient = () => { throw new Error('pr83 catalog unavailable') }
+  team.extraToolGrantsForClient = () => { throw new Error('pr83 grants unavailable') }
+  let activeGroup: Awaited<ReturnType<typeof openGrants>>['group']
   try {
     await reload(page, consoleWatch)
     const degraded = await openGrants(page)
+    activeGroup = degraded.group
     await degraded.panel.getByText('资料读不出来：pr83 identity unavailable').waitFor()
-    await degraded.group.getByText(/工具目录读取失败：pr83 catalog unavailable/).waitFor()
-    await degraded.group.getByText('已保存的选择').waitFor()
-    expect(await degraded.group.locator('[data-extra-tool-selected]')
-      .evaluate(node => getComputedStyle(node).borderLeftWidth)).toBe('0px')
-    await degraded.group.getByRole('checkbox', { name: first, exact: true }).click()
-    await degraded.group.getByRole('button', { name: '保存', exact: true }).click()
-    await expect.poll(() => grantedNames()).toEqual([])
-    await degraded.group.getByText('已保存，从下一轮生效。').waitFor()
+    await degraded.group.getByText(/额外工具读取失败：pr83 grants unavailable/).waitFor()
+    expect(await degraded.group.getByText(/已批准 \d+ 个工具/).count()).toBe(0)
     await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-identity-catalog-failure.png') })
+    team.humanProfileForClient = originalProfile
+    team.extraToolGrantsForClient = originalGrants
+    await degraded.group.getByRole('button', { name: '重试' }).first().click()
+    await degraded.group.locator(`[data-extra-tool-grant="${first}"]`).waitFor()
+    await degraded.group.locator(`[data-extra-tool-grant="${second}"]`).waitFor()
   } finally {
     team.humanProfileForClient = originalProfile
-    team.toolCatalogForClient = originalCatalog
-  }
-}
-
-async function reconcileStaleSettingsAndFailedMutations(
-  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
-  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
-  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
-) {
-  await setGrantedNames([first])
-  const settings = scaffold!.ctx.settingsController as unknown as SettingsControllerHost
-  const originalDescribe = settings.describe
-  settings.describe = async () => {
-    const value = await originalDescribe.call(settings)
-    return {
-      ...value,
-      namespaces: value.namespaces.map((view) => view.ns === NAMESPACE
-        ? { ...view, value: { ...(view.value as object), [FIELD]: undefined } }
-        : view),
-    }
-  }
-  let failed: Awaited<ReturnType<typeof openGrants>>
-  try {
-    await reload(page, consoleWatch)
-    failed = await openGrants(page)
-    await failed.group.getByText(/额外工具名单读取失败/).waitFor()
-    expect(await failed.group.getByText(/已选 \d+ 个工具/).count()).toBe(0)
-    expect((await failed.group.getByRole('button', { name: '保存', exact: true }).isDisabled())).toBe(true)
-    settings.describe = originalDescribe
-    await failed.group.getByRole('button', { name: '重试' }).first().click()
-    await expect.poll(async () => await failed.group.getByRole('checkbox', { name: first, exact: true }).isChecked()).toBe(true)
-  } finally {
-    settings.describe = originalDescribe
+    team.extraToolGrantsForClient = originalGrants
   }
 
-  const originalMutate = settings.mutate
-  settings.mutate = async (ns, ops, expectedRevision) => {
-    if (ns === NAMESPACE && ops.some(op => op.path[0] === FIELD)) {
-      throw new RemoteError('settings/rejected', 'pr83 write rejected', { ns })
-    }
-    return originalMutate.call(settings, ns, ops, expectedRevision)
+  // Mutation rejection keeps the approved grant intact
+  team.mutateExtraToolGrants = async () => {
+    throw new RemoteError('settings/rejected', 'pr83 write rejected', { ns: NAMESPACE })
   }
   try {
-    await failed.group.getByRole('button', { name: '清空名单' }).click()
-    await failed.group.getByRole('button', { name: '保存', exact: true }).click()
-    await failed.group.getByText(/设置写入被拒绝：pr83 write rejected/).waitFor()
-    expect(await failed.group.getByText('已选 0 个工具').count()).toBe(1)
+    await activeGroup.locator(`[data-extra-tool-grant="${first}"]`).getByRole('button', { name: '撤销', exact: true }).click()
+    await activeGroup.getByText(/设置写入被拒绝：pr83 write rejected/).waitFor()
+    expect(hostGrants().grants.some(g => g.name === first)).toBe(true)
   } finally {
-    settings.mutate = originalMutate
+    team.mutateExtraToolGrants = originalMutate
   }
-  await failed.group.getByRole('button', { name: '保存', exact: true }).click()
-  await expect.poll(() => grantedNames()).toEqual([])
-  await failed.group.getByText('已保存，从下一轮生效。').waitFor()
-  expect((namespaceView().user as Record<string, unknown>)[FIELD]).toEqual([])
-  return { failed, settings, originalDescribe }
-}
 
-async function inspectToolLayoutAndReopenSettings(
-  page: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['page'],
-  failed: Awaited<ReturnType<typeof reconcileStaleSettingsAndFailedMutations>>['failed'],
-  first: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['first'],
-  second: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['second'],
-  settings: Awaited<ReturnType<typeof reconcileStaleSettingsAndFailedMutations>>['settings'],
-  originalDescribe: Awaited<ReturnType<typeof reconcileStaleSettingsAndFailedMutations>>['originalDescribe'],
-  consoleWatch: Awaited<ReturnType<typeof openExtraToolsAndInspectChoices>>['consoleWatch'],
-) {
+  // Retry revoke succeeds
+  await activeGroup.locator(`[data-extra-tool-grant="${first}"]`).getByRole('button', { name: '撤销', exact: true }).click()
+  await expect.poll(() => hostGrants().grants.some(g => g.name === first)).toBe(false)
+  await activeGroup.getByText('已保存，从下一轮生效。').waitFor()
+
+  // Narrow viewport (390x844) layout check
   await page.setViewportSize({ width: 390, height: 844 })
   await settleLayout(page)
-  await failed.group.scrollIntoViewIfNeeded()
-  await failed.group.getByLabel('搜索工具名').fill(first)
+  await activeGroup.scrollIntoViewIfNeeded()
+  await activeGroup.getByLabel('搜索工具名').fill(first)
   await settleLayout(page)
   await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-narrow.png') })
   const narrow = await page.evaluate(() => ({
@@ -602,7 +654,7 @@ async function inspectToolLayoutAndReopenSettings(
   }))
   expect(narrow.scrollWidth).toBeLessThanOrEqual(narrow.clientWidth)
   expect(await maxHorizontalScroll(page, GROUP)).toBe(0)
-  const boxes = await failed.group.evaluate((element) => {
+  const boxes = await activeGroup.evaluate((element) => {
     const group = element.getBoundingClientRect()
     const search = element.querySelector('input[type="search"]')!.getBoundingClientRect()
     return { groupRight: group.right, searchRight: search.right }
@@ -611,42 +663,43 @@ async function inspectToolLayoutAndReopenSettings(
   await page.setViewportSize({ width: 1440, height: 960 })
   await settleLayout(page)
 
+  // Two-page settings revision conflict & keyboard focus management
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   const firstPage = await openGrants(page)
+  await expect.poll(() => firstPage.group.getByLabel('搜索工具名').inputValue()).toBe('')
   const secondPage = await browserPage()
   const secondSettings = await openGrants(secondPage)
-  await firstPage.group.getByRole('checkbox', { name: first, exact: true }).click()
-  await firstPage.group.getByRole('button', { name: '保存', exact: true }).click()
-  await expect.poll(() => grantedNames()).toEqual([first])
 
-  await secondSettings.group.getByRole('checkbox', { name: second, exact: true }).click()
+  await firstPage.group.locator('[data-extra-tool-catalog] li').filter({ hasText: first })
+    .getByRole('button', { name: '批准', exact: true }).click()
+  await expect.poll(() => hostGrants().grants.some(g => g.name === first)).toBe(true)
+  await firstPage.group.locator(`[data-extra-tool-grant="${first}"]`).waitFor()
+
   const conflictReload = Promise.withResolvers<void>()
-  settings.describe = async () => {
+  team.extraToolGrantsForClient = async (...args: never[]) => {
     await conflictReload.promise
-    return originalDescribe.call(settings)
+    return originalGrants.apply(team, args)
   }
   try {
-    const conflictSave = secondSettings.group.getByRole('button', { name: '保存', exact: true })
-    await conflictSave.focus()
+    const staleApprove = secondSettings.group.locator('[data-extra-tool-catalog] li').filter({ hasText: first })
+      .getByRole('button', { name: '批准', exact: true })
+    await staleApprove.focus()
     await secondPage.keyboard.press('Enter')
     await secondSettings.group.getByText('正在重新读取…', { exact: true }).waitFor()
     await expect.poll(async () => await secondSettings.group
       .evaluate(group => group.contains(document.activeElement))).toBe(true)
-    const cancel = secondSettings.group.getByRole('button', { name: '取消', exact: true })
-    expect(await cancel.isDisabled()).toBe(true)
-    await cancel.evaluate((button: HTMLButtonElement) => { button.click() })
     expect(await secondSettings.group.getByRole('button', { name: '我已核对，继续编辑' }).isDisabled()).toBe(true)
-    await cancel.scrollIntoViewIfNeeded()
+    await secondSettings.group.locator('[data-extra-tool-conflict]').scrollIntoViewIfNeeded()
     await secondPage.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-conflict-loading.png') })
   } finally {
     conflictReload.resolve()
-    settings.describe = originalDescribe
+    team.extraToolGrantsForClient = originalGrants
   }
   await expect.poll(async () => await secondSettings.group.getByRole('button', { name: '我已核对，继续编辑' }).isDisabled()).toBe(false)
   await secondSettings.group.getByText('设置版本冲突').waitFor()
-  expect(await secondSettings.group.textContent()).toContain(first)
-  expect((await secondSettings.group.getByRole('checkbox', { name: second, exact: true }).isChecked())).toBe(true)
-  expect(await secondSettings.group.getByRole('button', { name: '保存', exact: true }).isDisabled()).toBe(true)
+  expect(await secondSettings.group.locator('[data-extra-tool-conflict]').textContent()).toContain(first)
+  expect(await secondSettings.group.locator(`[data-extra-tool-grant="${second}"]`)
+    .getByRole('button', { name: '撤销', exact: true }).isDisabled()).toBe(true)
   await expect.poll(async () => await secondSettings.group
     .getByRole('button', { name: '我已核对，继续编辑' })
     .evaluate(button => button === document.activeElement)).toBe(true)
@@ -655,14 +708,118 @@ async function inspectToolLayoutAndReopenSettings(
   await secondPage.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-conflict.png') })
   const revisionBeforeReview = namespaceView().revision
   await secondSettings.group.getByRole('button', { name: '我已核对，继续编辑' }).click()
-  expect(await secondSettings.group.getByRole('button', { name: '保存', exact: true }).isDisabled()).toBe(false)
+  expect(await secondSettings.group.locator(`[data-extra-tool-grant="${second}"]`)
+    .getByRole('button', { name: '撤销', exact: true }).isDisabled()).toBe(false)
   expect(namespaceView().revision).toBe(revisionBeforeReview)
   await secondPage.close()
 
-  await setGrantedNames([])
+  // Clean up grants & verify ordinary DSH restore
+  await firstPage.group.locator(`[data-extra-tool-grant="${first}"]`).getByRole('button', { name: '撤销', exact: true }).click()
+  await expect.poll(() => hostGrants().grants.some(g => g.name === first)).toBe(false)
+  await firstPage.group.locator(`[data-extra-tool-grant="${second}"]`).getByRole('button', { name: '撤销', exact: true }).click()
+  await expect.poll(() => hostGrants().grants.some(g => g.name === second)).toBe(false)
+
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await expect.poll(async () => await page.getByRole('dialog').count()).toBe(0)
   await page.getByRole('button', { name: '对话', exact: true }).click()
   expect(await page.getByRole('button', { name: '团队', exact: true }).count()).toBeGreaterThan(0)
   expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
 }
+
+it('probes a managed MCP server only on explicit click and approves an unloaded special-name tool in Web Settings', async () => {
+  const { page, consoleWatch } = await openTeamPage({ stayInOrdinaryMode: true })
+  let probeCalls = 0
+  const manager = scaffold!.ctx.get('mcpManager') as unknown as {
+    list(): unknown[]
+    probe(): Promise<unknown>
+  }
+  vi.spyOn(manager, 'list').mockReturnValue([{ name: 'local.demo', configured: true, status: { state: 'ready' } }])
+  vi.spyOn(manager, 'probe').mockImplementation(async () => {
+    probeCalls += 1
+    return { ok: true, truncated: true, toolNames: ['admin.reset', 'issues.create', 'load_tools'] }
+  })
+
+  const { group } = await openGrants(page)
+  const serverCard = group.locator('[data-extra-tool-mcp-server="local.demo"]')
+  await serverCard.waitFor()
+  expect(probeCalls).toBe(0)
+
+  await serverCard.getByRole('button', { name: '探测工具', exact: true }).click()
+  const resetRow = serverCard.locator('[data-extra-tool-mcp-tool="admin.reset"]')
+  await resetRow.waitFor()
+  expect(probeCalls).toBe(1)
+  expect(await serverCard.textContent()).toContain('列表已截断')
+  const filter = group.getByLabel('搜索工具名')
+  await filter.fill('admin.reset')
+  await expect.poll(() => serverCard.locator('[data-extra-tool-mcp-tool]').count()).toBe(1)
+  expect(await resetRow.isVisible()).toBe(true)
+  await filter.fill('')
+  await expect.poll(() => serverCard.locator('[data-extra-tool-mcp-tool]').count()).toBe(2)
+  expect(probeCalls).toBe(1)
+
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-mcp-probe.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settleLayout(page)
+  await resetRow.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-mcp-probe-mobile.png') })
+  await resetRow.getByRole('button', { name: '批准', exact: true }).click()
+  await expect.poll(() => hostGrants().grants.some(g => g.serverName === 'local.demo' && g.rawName === 'admin.reset')).toBe(true)
+
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await settleLayout(page)
+  await page.getByRole('button', { name: '团队', exact: true }).click()
+  await page.getByRole('button', { name: '添加 Agent' }).click()
+  const create = page.getByRole('dialog', { name: '添加 Agent' })
+  await create.getByLabel('名称').fill('subscriber')
+  await create.getByLabel('说明').fill('MCP subscription test')
+  await chooseMemberModel(page, create)
+  await create.getByRole('button', { name: '创建 Agent' }).click()
+  const row = page.locator('[class*="agentRow"]').filter({ hasText: 'subscriber' }).first()
+  await row.hover()
+  await row.getByRole('button', { name: 'subscriber 的操作' }).click()
+  await page.getByRole('menuitem', { name: '编辑 Agent' }).click()
+  const edit = page.getByRole('dialog', { name: '编辑 Agent' })
+  await edit.getByRole('button', { name: '详情', exact: true }).click()
+  const approved = hostGrants().grants.find(g => g.rawName === 'admin.reset')!
+  const serviceId = approved.serviceId!
+  await edit.locator(`[data-team-member-subscribe="${serviceId}"]`).click()
+  const member = () => hostGrants().members.find(m => m.handle === 'subscriber')!
+  expect(member().serviceSubscriptions ?? []).toHaveLength(0)
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-subscription-draft.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await edit.locator(`[data-team-member-service="${serviceId}"]`).scrollIntoViewIfNeeded()
+  expect(await edit.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-subscription-mobile.png') })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await edit.getByRole('button', { name: '保存', exact: true }).click()
+  await edit.waitFor({ state: 'hidden' })
+  await expect.poll(() => member().subscribedGrantIds).toEqual([approved.grantId])
+
+  const reloaded = await openGrants(page)
+  const card = reloaded.group.locator('[data-extra-tool-mcp-server="local.demo"]')
+  const createRow = card.locator('[data-extra-tool-mcp-tool="issues.create"]')
+  const impact = createRow.locator('[data-extra-tool-subscriber-impact="issues.create"]')
+  await impact.scrollIntoViewIfNeeded()
+  expect(await impact.textContent()).toContain('1 位订阅者')
+  expect(await impact.textContent()).toContain('subscriber')
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-subscription-impact.png') })
+  await createRow.getByRole('button', { name: '批准', exact: true }).click()
+  await expect.poll(() => member().subscribedGrantIds?.length).toBe(2)
+  await reloaded.group.locator(`[data-extra-tool-grant="${approved.name}"]`).getByRole('button', { name: '撤销', exact: true }).click()
+  await expect.poll(() => member().subscribedGrantIds?.length).toBe(1)
+  await card.locator('[data-extra-tool-reapproval-notice="admin.reset"]').waitFor()
+  await card.locator('[data-extra-tool-mcp-tool="admin.reset"]').getByRole('button', { name: '批准', exact: true }).click()
+  await expect.poll(() => member().pendingReapprovalGrantIds?.length).toBe(1)
+  expect(member().subscribedGrantIds).toHaveLength(1)
+  await card.locator(`[data-extra-tool-retire-service="${serviceId}"]`).click()
+  expect(hostGrants().mcpServices?.find(s => s.serviceId === serviceId)?.active).toBe(true)
+  const confirmRetirement = card.getByRole('group', { name: '确认停用' })
+  expect(await confirmRetirement.textContent()).toContain('@subscriber')
+  await page.screenshot({ path: join(EXTRA_TOOL_SHOTS, 'extra-tools-retire-preview.png') })
+  await confirmRetirement.getByRole('button', { name: '确认停用' }).click()
+  await expect.poll(() => hostGrants().mcpServices?.find(s => s.serviceId === serviceId)?.active).toBe(false)
+  expect(member().subscribedGrantIds ?? []).toHaveLength(0)
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  expect(consoleWatch).toEqual({ warnings: [], pageErrors: [] })
+}, 120_000)

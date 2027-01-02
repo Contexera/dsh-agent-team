@@ -50,9 +50,13 @@ preset 适配器使用 Harness 的 `BasicCompactionEngine`，保留当前代与�
 
 `B` 是 `memberCompaction.tokens`（默认 256000），`W` 是路由的上下文窗口。没有声明窗口时仍使用 `B`。因此 1M／2M 模型默认在 256000 触发，272000 窗口在 217600 触发。该阈值不扣除模型最大输出。
 
-计量使用上次可比较的 provider prompt 数，加上 surface 增长、待输入消息、工具变化与 system prompt 增长。没有可比较 usage 时才退回 token meter 估算，不会把失败／中止请求的 header 误当成有 usage 的请求。
+计量使用上次可比较的 provider prompt 数，加上 surface 增长、待输入消息、工具变化与 system prompt 增长。没有可比较 usage 时才退回 token meter 估算，不会把失败／中止请求的 header 误当成有 usage 的请求。工具定义相对 provider usage 锚点的缩减，仅在已解析路由明确回收旧定义（普通 `replace` 或 `addition-only`）时才计入抵扣，且结果不低于当前可见 surface、路由投影后的实际工具定义、待输入消息与 system 更新的完整启发式估算；在 `in-history` 路由（未重置序列或同名换 schema 前历史定义仍在请求中发送）和未知路由（缺少模型元数据）上不做缩减抵扣。
 
-达到阈值后，Team 先裁剪工具结果，仍有需要才强制压缩，保留尾部预算为零；上游仍可能保留最近的平衡块。summary 输出默认 32768 token，与输入阈值独立，可按模型覆盖。
+收窄工具后，若下一次请求低于阈值，成员可在原会话继续。达到阈值时，Team 先裁剪工具结果。若仍需摘要，Team 会检查候选摘要路由能否容纳固定前缀。DSH 为复用前缀缓存，沿用最近落盘的 `session.requestHeader()`，因此旧工具定义仍可能阻塞摘要。
+
+前缀能装下时，Team 强制压缩，保留尾部预算为零。DSH 仍可能保留最近的平衡块。摘要输出默认 32768 token，与输入阈值独立，可按模型覆盖。
+
+若旧请求头阻塞摘要或压缩后仍超限，可查看 Host 状态或 Manager 的 `team_overview`。诊断区分已确认的事实与 token 估计，提示排查超大工具、已加载的 MCP 定义或待处理输入。可缩短输入、切换模型路由或手动回收成员。Team 不会自动清空历史或回收成员。
 
 summary 路由有明确优先级：
 

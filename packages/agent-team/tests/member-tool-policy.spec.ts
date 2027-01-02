@@ -327,7 +327,7 @@ describe('Agent Team member tool policy', () => {
     expect(toolNames(ctx, agent)).toEqual(expect.arrayContaining(['team_message', 'team_task', 'ordinary_tool']))
   })
 
-  it('declares a late own-scope registration to the model but still denies its direct and nested calls', async () => {
+  it('hides a late own-scope registration from Member declarations and denies its direct and nested calls', async () => {
     const adapter = new ScriptedAdapter()
     useAdapter(adapter)
     const { ctx, workspaceId } = shared
@@ -357,21 +357,19 @@ describe('Agent Team member tool policy', () => {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'run' }], source: { kind: 'user' } }))
     await idle
     expect(adapter.requests).toHaveLength(2)
-    // A restriction has always filtered global tools only and left scoped registrations alone; what changed is that the Team no longer has an assembly-time hook that hid a Member's own late row from the declarations. It is declared now, and the guard below is what refuses to run it.
-    const declaredTools = [...MEMBER_TOOL_NAMES, 'ordinary_tool', 'spare_tool', 'foreign_late'].sort()
+    // The member-scoped NativeToolRegistry view masks own-scope ungranted
+    // registrations out of get/getAll, while independent discovery still sees
+    // them and the guard still refuses direct and nested execution.
+    const declaredTools = [...MEMBER_TOOL_NAMES, 'ordinary_tool', 'spare_tool'].sort()
     for (const request of adapter.requests) {
       expect(request.tools?.map(tool => tool.name).sort()).toEqual(declaredTools)
     }
     expect(agent.session.requestHeader()?.tools?.map(tool => tool.name).sort())
       .toEqual(adapter.requests.at(-1)?.tools?.map(tool => tool.name).sort())
-    // The prompt section names exactly the visible rows the guard still denies. The
-    // official Team tools used to be that carrier; on this Host they register
-    // globally instead, so a scoped registration like this one is the reachable case.
+    expect(ctx.agentTeam.toolCatalogForClient({}).names).toContain('foreign_late')
     const lateAssembly = await agent.ctx.systemPrompt.assemble({ scope: agent })
     const lateGuidance = lateAssembly.sections.find(section => section.name === TOOL_AVAILABILITY_SECTION)?.text ?? ''
-    expect(lateGuidance).toContain('"foreign_late"')
-    expect(lateGuidance).toContain('Do not invoke them.')
-    expect(lateGuidance).toContain('Schema visibility is not execution permission')
+    expect(lateGuidance).not.toContain('"foreign_late"')
     expect(body).not.toHaveBeenCalled()
     const ordinary = await ctx.agents.create({ sessionId: SessionId('t17-ordinary') })
     testCleanups.push(async () => { await ordinary.dispose() })
@@ -392,16 +390,14 @@ describe('Agent Team member tool policy', () => {
       requestId: requestId('t18-edit'), memberId: member.memberId, handle: 't18-shadow', description: 'Policy member',
       capabilities: { tools: { allow: ['ordinary_tool'] } },
     })
-    // Without the assembly-time filter the Team used to run, a same-name replacement reaches the request's declarations and surfaces where the Member's guard runs it — at the call, not while the prompt is assembled.
+    // The member-scoped filtering view hides the same-name replacement from
+    // declarations too, and the execution guard still rejects it by identity.
+    expect(toolNames(ctx, agent)).not.toContain('ordinary_tool')
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal, agent, name: 'ordinary_tool', arguments: {}, callId: ToolCallId('t18-call'),
     })
     expect(result.isError).toBe(true)
     expect(JSON.stringify(result)).toMatch(/replaced.*ordinary_tool/)
-    const assembly = await agent.ctx.systemPrompt.assemble({ scope: agent })
-    const guidance = assembly.sections.find(section => section.name === TOOL_AVAILABILITY_SECTION)?.text ?? ''
-    expect(guidance).toContain('"ordinary_tool"')
-    expect(guidance).toContain('Team does not admit')
     expect(body).not.toHaveBeenCalled()
   })
 
@@ -1638,6 +1634,10 @@ describe('profile extra tool-name grants', () => {
 
       const freshSet = ToolStep.capture(ctx.tools, agent)
       await ctx.systemPrompt.assemble({ scope: agent, toolStep: freshSet })
+      const retried = await executeModelToolFixture(ctx, {
+        signal, callId: ToolCallId(`t26-retry-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolStep: staleSet,
+      })
+      expect(retried.isError).toBe(true)
       const fresh = await executeModelToolFixture(ctx, {
         signal, callId: ToolCallId(`t26-fresh-${kind}`), name: 't26_replaceable', arguments: {}, agent, toolStep: freshSet,
       })
@@ -1932,7 +1932,10 @@ describe('a production plugin behind a profile grant', () => {
     })
     testCleanups.push(async () => { await plugin.dispose() })
     useExtraToolGrants(host.ctx, ['write'])
-    expect(host.ctx.agentTeam.toolCatalogForClient({}).names).toContain('write')
+    // Known shipped preset baseline names are excluded from discovery even when
+    // the minimal test preset does not mount ToolFs, while legacy #82 grants keep
+    // honoring an explicit exact name.
+    expect(host.ctx.agentTeam.toolCatalogForClient({}).names).not.toContain('write')
 
     const checkout = join(host.root, 'checkout')
     const target = 'pr83-production.txt'

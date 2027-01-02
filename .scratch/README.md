@@ -25,6 +25,7 @@
 
 | 月 | 工作项 | 一句话结论 | 链接 |
 | --- | --- | --- | --- |
+| 2027-01 | member-extra-tools | #163 按成员分配额外工具五票：Web 按人分配与安全升级（账本 v13）、Manager 分配与诊断、复用 DSH 原生按需加载（160 项工具场景成员首轮仅见 1 个入口 vs 普通会话 160 份定义）、服务订阅与撤销重批、存量会话收窄恢复；集成审查通过，Chrome 验收 25/25（147 截图）。归档时 Human 体验验收未完成，改在其他环境继续评审，票据保持历史 review 状态。 | [README](archive/2027-01/member-extra-tools/README.md) |
 | 2026-12 | dsh-040-rc1-adaptation | DSH `0.4.0-rc.1` 适配与认证：55 个直接 peers 与 `engines.dsh` 移至 `>=0.4.0-rc.1 <0.4.1`、`cordis ^4.3.0`，适配 Workspace v3 环境模型、`remote:*`、`agent/request-finish` 与新版压缩引擎，删除手动 `OutputClamp` 与未使用 `dsh-client-ui-input-trigger`，加固 Manager 冷重载返回竞态；全套单测、9/9 `--deep` 浏览器（24/24、238 截图）、381 包单代安装及 `0.3.0-rc.1`→`0.4.0-rc.1` 升级/回退全绿。 | [README](archive/2026-12/dsh-040-rc1-adaptation/README.md) |
 | 2026-12 | team-collaboration-and-workspaces | 分区保存团队管理会话与记忆，保留全局收件箱和看板。支持模板复用队友、从原话追踪任务、独立验收和离队交接。含两版界面、设计取舍与规则 12 升级说明。 | [README](archive/2026-12/team-collaboration-and-workspaces/README.md) |
 | 2026-12 | dsh-030-rc1-adaptation | DSH `0.3.0-rc.1` 适配与认证：56 个 peers 原子移到 `>=0.3.0-rc.1 <0.3.0-rc.2`，新增 `team_switch_workspace`、删除冷启动重放等绕行实现并修复两条丢输入路径，3222 单测与 21/21 双浏览器验收、380 包单代安装、升级回退双向通过，随下一版 Team 发到 `next`。 | [README](archive/2026-12/dsh-030-rc1-adaptation/README.md) |

@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { AgentTeamClientMemberStatus, AgentTeamModelSelection, AgentTeamRequestId } from '@contexera/dsh-agent-team/types'
+import type { AgentTeamClientMemberStatus, AgentTeamExtraToolGrantsResult, AgentTeamMemberServiceSubscription, AgentTeamModelSelection, AgentTeamRequestId } from '@contexera/dsh-agent-team/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MemberToolChoices } from './MemberToolChoices.tsx'
+import { isGrantUnavailable } from './extra-tool-grants.ts'
 import type { TeamSidebarProps } from './slots.ts'
 import { TeamMemberImpactNotice } from './TeamMemberImpactNotice.tsx'
 import type { TeamWorkspaceChoice } from './TeamWorkspaceSelector.tsx'
@@ -294,7 +296,26 @@ function MemberWorkspacesSection({
   )
 }
 
-export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWorkspace, leaveWorkspace, loadMemberImpact, updateMember, recycleMember, loadModels, loadMemberReminders, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, onCommitted, onClose, t }: {
+function sameGrantIds(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false
+  const a = [...left].sort()
+  const b = [...right].sort()
+  return a.every((id, index) => id === b[index])
+}
+
+function sameServiceSubscriptions(
+  left: readonly AgentTeamMemberServiceSubscription[],
+  right: readonly AgentTeamMemberServiceSubscription[],
+): boolean {
+  if (left.length !== right.length) return false
+  const sort = (list: readonly AgentTeamMemberServiceSubscription[]) =>
+    [...list].sort((a, b) => (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : 0))
+  const a = sort(left)
+  const b = sort(right)
+  return a.every((sub, index) => sub.serviceId === b[index]!.serviceId && sub.confirmedRevision === b[index]!.confirmedRevision)
+}
+
+export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWorkspace, leaveWorkspace, loadMemberImpact, updateMember, recycleMember, loadModels, loadMemberReminders, loadExtraToolGrants, cancelMemberReminder, loadWorkerRuns, stopWorker, inspectWorker, askManager, onCommitted, onClose, t }: {
   readonly status: AgentTeamClientMemberStatus
   readonly workspaces?: readonly TeamWorkspaceChoice[]
   readonly loadMembers?: TeamSidebarProps['loadMembers'] | undefined
@@ -305,25 +326,69 @@ export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWo
   readonly recycleMember: TeamSidebarProps['recycleMember']
   readonly loadModels: TeamSidebarProps['loadModels']
   readonly loadMemberReminders: TeamSidebarProps['loadMemberReminders']
+  readonly loadExtraToolGrants?: TeamSidebarProps['loadExtraToolGrants'] | undefined
   readonly cancelMemberReminder: TeamSidebarProps['cancelMemberReminder']
   readonly loadWorkerRuns: TeamSidebarProps['loadWorkerRuns']
   readonly stopWorker: TeamSidebarProps['stopWorker']
   readonly inspectWorker: TeamSidebarProps['inspectWorker']
+  readonly askManager?: ((draftPrompt: string) => void) | undefined
   readonly onCommitted: () => Promise<void> | void
   readonly onClose: () => void
   readonly t: TeamSidebarProps['t']
 }) {
   const memberId = status.member.memberId
+  const extraToolsHeadingId = useId()
   const [handle, setHandle] = useState(status.member.handle)
   const [description, setDescription] = useState(status.member.description)
   const [model, setModel] = useState<AgentTeamModelSelection | undefined>(status.member.model)
+  const [extraGrantsData, setExtraGrantsData] = useState<AgentTeamExtraToolGrantsResult>()
+  const [extraGrantsError, setExtraGrantsError] = useState<string>()
+  const [extraGrantsAttempt, setExtraGrantsAttempt] = useState(0)
+  const [initialGrantIds, setInitialGrantIds] = useState<readonly string[]>([])
+  const [selectedGrantIds, setSelectedGrantIds] = useState<readonly string[]>([])
+  const [initialServiceSubs, setInitialServiceSubs] = useState<readonly AgentTeamMemberServiceSubscription[]>([])
+  const [selectedServiceSubs, setSelectedServiceSubs] = useState<readonly AgentTeamMemberServiceSubscription[]>([])
+  const [extraToolsExpanded, setExtraToolsExpanded] = useState(false)
   const { saving, error, save, invalidate } = useEditDialogSave({
     save: updateMember,
     onCommitted,
     onClose,
   })
+
+  useEffect(() => {
+    if (loadExtraToolGrants === undefined) return
+    let mounted = true
+    setExtraGrantsError(undefined)
+    void Promise.resolve()
+      .then(() => loadExtraToolGrants({}))
+      .then(
+        result => {
+          if (!mounted) return
+          if (!result.ok) {
+            setExtraGrantsError(result.error.message)
+            return
+          }
+          setExtraGrantsData(result.value)
+          const currentMember = result.value.members.find(entry => entry.memberId === memberId)
+          const currentIds = [...(currentMember?.personalGrantIds ?? [])].sort()
+          const currentSubs = [...(currentMember?.serviceSubscriptions ?? [])].sort((a, b) => (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : 0))
+          setInitialGrantIds(currentIds)
+          setSelectedGrantIds(currentIds)
+          setInitialServiceSubs(currentSubs)
+          setSelectedServiceSubs(currentSubs)
+        },
+        (cause: unknown) => {
+          if (!mounted) return
+          setExtraGrantsError(cause instanceof Error ? cause.message : String(cause))
+        },
+      )
+    return () => { mounted = false }
+  }, [loadExtraToolGrants, memberId, extraGrantsAttempt])
+
+  const extraGrantsDirty = extraGrantsData !== undefined && !sameGrantIds(selectedGrantIds, initialGrantIds)
+  const serviceSubsDirty = extraGrantsData !== undefined && !sameServiceSubscriptions(selectedServiceSubs, initialServiceSubs)
   const dirty = handle.trim() !== status.member.handle || description.trim() !== status.member.description
-    || !sameModel(model, status.member.model)
+    || !sameModel(model, status.member.model) || extraGrantsDirty || serviceSubsDirty
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const normalizedHandle = handle.trim()
@@ -335,13 +400,101 @@ export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWo
       description: normalizedDescription,
       // A profile-only edit must still work if the stored model is no longer listed.
       ...(model === undefined || sameModel(model, status.member.model) ? {} : { model }),
+      ...((extraGrantsDirty || serviceSubsDirty) && extraGrantsData?.settingsFence !== undefined
+        ? { extraToolSettingsFence: extraGrantsData.settingsFence } : {}),
+      ...(extraGrantsDirty ? { extraToolGrantIds: [...selectedGrantIds].sort() } : {}),
+      ...(serviceSubsDirty ? { extraToolServiceSubscriptions: [...selectedServiceSubs].sort((a, b) => (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : 0)) } : {}),
     }
     await save(previous => previous !== undefined && previous.memberId === payload.memberId
       && previous.handle === payload.handle && previous.description === payload.description
-      && sameModel(previous.model, payload.model) ? previous : {
+      && sameModel(previous.model, payload.model)
+      && previous.extraToolSettingsFence === payload.extraToolSettingsFence
+      && sameGrantIds(previous.extraToolGrantIds ?? [], payload.extraToolGrantIds ?? [])
+      && (previous.extraToolGrantIds !== undefined) === (payload.extraToolGrantIds !== undefined)
+      && sameServiceSubscriptions(previous.extraToolServiceSubscriptions ?? [], payload.extraToolServiceSubscriptions ?? [])
+      && (previous.extraToolServiceSubscriptions !== undefined) === (payload.extraToolServiceSubscriptions !== undefined) ? previous : {
       requestId: mintRequestId(),
       ...payload,
     })
+  }
+
+  const currentMemberSummary = useMemo(
+    () => extraGrantsData?.members.find(entry => entry.memberId === memberId),
+    [extraGrantsData, memberId],
+  )
+  const sharedGrants = useMemo(
+    () => (extraGrantsData?.grants ?? []).filter(grant => grant.source === 'legacy-shared' || grant.source === 'pool-shared'),
+    [extraGrantsData],
+  )
+  const assignableGrants = useMemo(
+    () => (extraGrantsData?.grants ?? []).filter(grant => grant.source === 'pool-member' && !grant.serviceRetired && grant.grantId !== undefined),
+    [extraGrantsData],
+  )
+  const visibleServices = useMemo(() => {
+    const subscribedIds = new Set(selectedServiceSubs.map(sub => sub.serviceId))
+    return (extraGrantsData?.mcpServices ?? []).filter(svc => svc.active || subscribedIds.has(svc.serviceId))
+  }, [extraGrantsData, selectedServiceSubs])
+  // Existing subscriptions use the Host's evaluated set. A new confirmation
+  // covers the current preview, including offline tools. Nothing is saved yet.
+  const { subscribedIds, pendingIds } = useMemo(() => {
+    const subscribedIds = new Set<string>()
+    const pendingIds = new Set<string>()
+    const selected = new Map(selectedServiceSubs.map(sub => [sub.serviceId, sub.confirmedRevision]))
+    const confirmed = new Set(currentMemberSummary?.subscribedGrantIds)
+    const pending = new Set(currentMemberSummary?.pendingReapprovalGrantIds)
+    for (const grant of assignableGrants) {
+      if (!grant.serviceId || !grant.grantId || grant.serviceRetired || !selected.has(grant.serviceId)) continue
+      if (selected.get(grant.serviceId) === extraGrantsData?.poolRevision || confirmed.has(grant.grantId)) {
+        subscribedIds.add(grant.grantId)
+      } else if (pending.has(grant.grantId) && !selectedGrantIds.includes(grant.grantId)) {
+        pendingIds.add(grant.grantId)
+      }
+    }
+    return { subscribedIds, pendingIds }
+  }, [assignableGrants, currentMemberSummary, extraGrantsData, selectedGrantIds, selectedServiceSubs])
+  const pendingReapprovalCount = pendingIds.size
+  const viaSubscription = [...subscribedIds].filter(id => !selectedGrantIds.includes(id)).length
+  const offlineCount = useMemo(() => {
+    const selectedSet = new Set([...selectedGrantIds, ...subscribedIds])
+    return sharedGrants.filter(isGrantUnavailable).length
+      + assignableGrants.filter(grant => grant.grantId !== undefined && selectedSet.has(grant.grantId) && isGrantUnavailable(grant)).length
+  }, [sharedGrants, assignableGrants, selectedGrantIds, subscribedIds])
+
+  const toggleExtraGrant = (grantId: string): void => {
+    invalidate()
+    setSelectedGrantIds(current => current.includes(grantId)
+      ? current.filter(id => id !== grantId)
+      : [...current, grantId].sort())
+  }
+
+  const subscribeService = (serviceId: string): void => {
+    const rev = extraGrantsData?.poolRevision ?? 0
+    if (rev < 1) return
+    invalidate()
+    setSelectedServiceSubs(current => [
+      ...current.filter(sub => sub.serviceId !== serviceId),
+      { serviceId, confirmedRevision: rev },
+    ].sort((a, b) => (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : 0)))
+  }
+
+  const stopAndKeepService = (serviceId: string): void => {
+    invalidate()
+    const serviceMatchedIds = assignableGrants
+      .filter(grant => grant.serviceId === serviceId && grant.grantId !== undefined && subscribedIds.has(grant.grantId))
+      .map(grant => grant.grantId!)
+    setSelectedServiceSubs(current => current.filter(sub => sub.serviceId !== serviceId))
+    setSelectedGrantIds(current => [...new Set([...current, ...serviceMatchedIds])].sort())
+  }
+
+  const removeServiceGroup = (serviceId: string): void => {
+    invalidate()
+    const serviceGrantIds = new Set(
+      assignableGrants
+        .filter(grant => grant.serviceId === serviceId && grant.grantId !== undefined)
+        .map(grant => grant.grantId!),
+    )
+    setSelectedServiceSubs(current => current.filter(sub => sub.serviceId !== serviceId))
+    setSelectedGrantIds(current => current.filter(id => !serviceGrantIds.has(id)))
   }
 
   return (
@@ -361,6 +514,162 @@ export function AgentEditorDialog({ status, workspaces = [], loadMembers, joinWo
           onNameChange={value => { setHandle(value); invalidate() }}
           onDescriptionChange={value => { setDescription(value); invalidate() }} />
         <ModelPickerField model={model} onModelChange={choice => { invalidate(); setModel(choice) }} loadModels={loadModels} disabled={saving} t={t} />
+        {extraGrantsError !== undefined && extraGrantsData === undefined && (
+          <div className={createCss.section} role="group" aria-labelledby={extraToolsHeadingId} data-team-member-extra-tools>
+            <div className={createCss.sectionHead}>
+              <h3 className={createCss.groupHeading} id={extraToolsHeadingId}>{t('memberExtraToolsTitle')}</h3>
+              <Button size="sm" variant="outline" type="button" disabled={saving} onClick={() => { setExtraGrantsAttempt(attempt => attempt + 1) }}>
+                {t('retry')}
+              </Button>
+            </div>
+            <p className={createCss.error} role="alert">{t('extraToolsListFailed', { message: extraGrantsError })}</p>
+          </div>
+        )}
+        {extraGrantsData !== undefined && (
+          <div className={createCss.section} role="group" aria-labelledby={extraToolsHeadingId} data-team-member-extra-tools>
+            <div className={createCss.sectionHead}>
+              <h3 className={createCss.groupHeading} id={extraToolsHeadingId}>{t('memberExtraToolsTitle')}</h3>
+              <div className={createCss.recycleActions}>
+                {askManager !== undefined && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    disabled={saving}
+                    data-team-member-ask-manager
+                    onClick={() => {
+                      const cleanHandle = status.member.handle.replace(/^@/, '')
+                      const draftPrompt = t('managerAdjustMemberToolsPrompt', { handle: cleanHandle, memberRef: memberId })
+                      onClose()
+                      askManager(draftPrompt)
+                    }}
+                  >
+                    {t('managerAdjustMemberTools')}
+                  </Button>
+                )}
+                {(sharedGrants.length > 0 || assignableGrants.length > 0 || visibleServices.length > 0) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    aria-expanded={extraToolsExpanded}
+                    onClick={() => { setExtraToolsExpanded(open => !open) }}
+                  >
+                    {extraToolsExpanded ? t('memberExtraToolsHideDetails') : t('memberExtraToolsDetails')}
+                  </Button>
+                )}
+              </div>
+            </div>
+            <p className={createCss.notice} role="status" data-team-member-extra-tools-summary>
+              {sharedGrants.length === 0 && assignableGrants.length === 0 && visibleServices.length === 0
+                ? t('memberExtraToolsEmpty')
+                : [
+                    ...(viaSubscription > 0 ? [t('memberToolsFromSubscriptions', { count: viaSubscription })] : []),
+                    ...(viaSubscription > 0 && selectedGrantIds.length + sharedGrants.length === 0 ? []
+                      : [t('memberExtraToolsSummary', { personal: selectedGrantIds.length, shared: sharedGrants.length })]),
+                    ...(selectedServiceSubs.length > 0 ? [t('memberExtraToolsSubscriptionsSummary', { count: selectedServiceSubs.length })] : []),
+                    ...(pendingReapprovalCount > 0 ? [t('memberExtraToolsPendingReapprovalSummary', { count: pendingReapprovalCount })] : []),
+                    ...(offlineCount > 0 ? [t('memberExtraToolsOfflineSummary', { count: offlineCount })] : []),
+                  ].join(' · ')}
+            </p>
+            {(extraGrantsDirty || serviceSubsDirty) && <p className={createCss.notice}>{t('memberToolDraft')}</p>}
+            {extraToolsExpanded && (sharedGrants.length > 0 || assignableGrants.length > 0 || visibleServices.length > 0) && (
+              <div className={createCss.toolChoices} data-team-member-extra-tools-details>
+                {!extraGrantsData.profileScopeAvailable && (
+                  <p className={createCss.notice} role="status">{t('extraToolsProfileScopeUnavailable')}</p>
+                )}
+                {visibleServices.length > 0 && (
+                  <div data-team-member-service-subscriptions>
+                    <div className={createCss.toolHeading}>{t('memberExtraToolsSubscriptionsHeading')}</div>
+                    <p className={createCss.notice}>{t('memberToolFollowHint')}</p>
+                    <ul className={createCss.serviceList}>
+                      {visibleServices.map(service => {
+                        const sub = selectedServiceSubs.find(entry => entry.serviceId === service.serviceId)
+                        const servicePendingCount = sub === undefined
+                          ? 0
+                          : assignableGrants.filter(
+                            grant => grant.serviceId === service.serviceId
+                              && grant.grantId !== undefined
+                              && pendingIds.has(grant.grantId),
+                          ).length
+                        return (
+                          <li key={service.serviceId} className={createCss.serviceRow} data-team-member-service={service.serviceId}>
+                            <span>
+                              <code>{service.serverName}</code>
+                              {sub !== undefined && <span className={createCss.subscribed}>{t('memberExtraToolsSubscribedBadge')}</span>}
+                              {!service.active && <span> ({t('extraToolsMcpServiceRetired')})</span>}
+                            </span>
+                            <div className={createCss.toolActions}>
+                              {sub === undefined && service.active && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  type="button"
+                                  disabled={saving || !extraGrantsData.profileScopeAvailable}
+                                  data-team-member-subscribe={service.serviceId}
+                                  onClick={() => { subscribeService(service.serviceId) }}
+                                >
+                                  {t('memberExtraToolsSubscribe')}
+                                </Button>
+                              )}
+                              {sub !== undefined && service.active && servicePendingCount > 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  type="button"
+                                  disabled={saving || !extraGrantsData.profileScopeAvailable}
+                                  data-team-member-reconfirm={service.serviceId}
+                                  onClick={() => { subscribeService(service.serviceId) }}
+                                >
+                                  {t('memberExtraToolsReconfirm', { count: servicePendingCount })}
+                                </Button>
+                              )}
+                              {sub !== undefined && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    type="button"
+                                    disabled={saving || !extraGrantsData.profileScopeAvailable}
+                                    data-team-member-stop-keep={service.serviceId}
+                                    onClick={() => { stopAndKeepService(service.serviceId) }}
+                                  >
+                                    {t('memberExtraToolsStopKeep')}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    type="button"
+                                    disabled={saving || !extraGrantsData.profileScopeAvailable}
+                                    data-team-member-remove-group={service.serviceId}
+                                    onClick={() => { removeServiceGroup(service.serviceId) }}
+                                  >
+                                    {t('memberExtraToolsRemoveGroup')}
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )}
+                {(assignableGrants.length > 0 || sharedGrants.length > 0) && (
+                  <MemberToolChoices grants={[...assignableGrants, ...sharedGrants]} selected={selectedGrantIds}
+                    subscribed={subscribedIds} pending={pendingIds} disabled={saving || !extraGrantsData.profileScopeAvailable}
+                    toggle={toggleExtraGrant} t={t} />
+                )}
+                {selectedGrantIds.length > 0 && (
+                  <div><Button size="sm" variant="outline" type="button"
+                    disabled={saving || !extraGrantsData.profileScopeAvailable}
+                    onClick={() => { invalidate(); setSelectedGrantIds([]) }}
+                  >{t('extraToolsClear')}</Button></div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </form>
       {/* Outside the form: participating Workspaces are ledger relations, shown and controlled non-optimistically. */}
       <MemberWorkspacesSection

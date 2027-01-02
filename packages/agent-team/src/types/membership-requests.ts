@@ -6,6 +6,7 @@ import type {
   AgentTeamClaim,
   AgentTeamMemberCapabilities,
   AgentTeamMemberId,
+  AgentTeamMemberServiceSubscription,
   AgentTeamModelSelection,
   AgentTeamProject,
   AgentTeamProjectRef,
@@ -67,6 +68,12 @@ export interface AgentTeamAddMemberRequest {
   readonly model?: AgentTeamModelSelection
   /** Durable capability intent; see AgentTeamMemberCapabilities. */
   readonly capabilities?: AgentTeamMemberCapabilities
+  /** Approval IDs (`grantId`) in the current profile's grant pool to assign to this Member at creation. */
+  readonly extraToolGrantIds?: readonly string[]
+  /** Verified MCP service subscriptions in the current profile's grant pool to assign at creation. */
+  readonly extraToolServiceSubscriptions?: readonly AgentTeamMemberServiceSubscription[]
+  /** The grant preview seen in the editor. Required when changing service subscriptions. */
+  readonly extraToolSettingsFence?: string
   /** Existing Projects in this Workspace; may be empty — the Member joins Projects later and stays reachable through its DM view. */
   readonly projectRefs: readonly AgentTeamProjectRef[]
 }
@@ -149,6 +156,12 @@ export interface AgentTeamUpdateMemberRequest {
   readonly model?: AgentTeamModelSelection | null
   /** Absent keeps the current override; `null` clears it back to the full surface. */
   readonly capabilities?: AgentTeamMemberCapabilities | null
+  /** Absent keeps the current profile's personal extra tool grants; an explicit list (including `[]`) replaces only the current profile scope. */
+  readonly extraToolGrantIds?: readonly string[]
+  /** Absent keeps the current profile's service subscriptions; an explicit list (including `[]`) replaces only the current profile scope. */
+  readonly extraToolServiceSubscriptions?: readonly AgentTeamMemberServiceSubscription[]
+  /** The grant preview seen in the editor. Required when changing service subscriptions. */
+  readonly extraToolSettingsFence?: string
 }
 
 /** Human intent to suspend or resume one Agent Member. */

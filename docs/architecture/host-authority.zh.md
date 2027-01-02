@@ -12,8 +12,9 @@
 
 - 所有变更通过 Host 权威提交单条持久化操作；投影、Inbox、工具、Remote 响应与 UI 严格派生自已提交操作，绝不维护并行权威。
 - 只有显式读取提交已读状态。当前 Session 可见性可满足[变更围栏](../team-collaboration/boundaries.zh.md#mutation-fences)并决定[上下文感知展示](../team-collaboration/tools.zh.md#team_thread)（`selectedThroughSequence`），但重放绝不依赖 Session。
-- 重放逐条精确重算期望 Inbox 增量。校验规则通过单调递增的 `team/rules-version-adopted` 标记演进（当前为版本 12，见 `ledger.ts`/`spec.ts`）。各段按其前序标记重放，不改写旧记录。旧构建遇到更高版本标记会拒绝加载。
+- 重放逐条精确重算期望 Inbox 增量。校验规则通过单调递增的 `team/rules-version-adopted` 标记演进（当前为版本 13，见 `ledger.ts`/`spec.ts`）。各段按其前序标记重放，不改写旧记录。旧构建遇到更高版本标记会拒绝加载。
 
+- 版本 13 按 profile 和授权配置标识保存 Member 的工具分配。将共享工具改为按人分配时，Host 先在账本中写入保留名单和新的批准标识。只有 profile 设置接受该标识后，分配才生效。
 - 版本 12 让离队成员同时交回推进责任和执行工作时，Task 状态仍由剩余 Claim 决定。采用此版本时，Host 按认领记录校正仍处于 `in_progress` 的未结任务，让早先离队后遗漏的安排和验收重新出现在待办里。
 - 重放时校验每个 Task 来源都在创建前已经存在、属于同一 Project 且类型正确。Host 根据 Task 创建记录重建反向索引。变更只刷新相关视图，不向来源 Thread 追加事实，也不推进它的 revision。
 
@@ -99,7 +100,7 @@ Member 状态上的 `diagnostic` 仅由运行时派生（不落盘），Host 重
 ### 持久意图与回合边界效果
 
 - Member `capabilities`（`tools.allow`、`skills.allow`）原样落账以保证跨版本重放，偏差以非持久化 `capabilityWarnings` 与 `capabilityState`（`applied` | `pending`）暴露。编辑为局部更新（`null` 清除，省略保留）。
-- 激活执行 `mount → restrict → validate`（`member-tool-policy.ts`）。`tools.allow` 仅收窄 preset 基线（保留 Team 工具）。profile 级 `extraToolGrants`（`member-tool-grants.ts`）在 `turn/start` 同步冻结，不得重开 Team 工具、`working_directory` 或 `team_worker`。
+- 激活执行 `mount → restrict → validate`（`member-tool-policy.ts`），并在成员作用域挂接常驻 `NativeToolRegistry` 视图按同一权威过滤 own-scope 注册（保留 `shouldDeclareTool` 单点）。旧 `extraToolGrants` 与新 `extraToolGrantPool` 在 `turn/start` 同步冻结，新授权不得重开基线或受保护项。
 - Host 侧工具守卫直接校验实际能力：`team_subscription` 写入需持有 `bash`/`pwsh`；Agent 通过 `team_message` 发送 `attachments` 需持有读文件/shell 能力，且路径经词法与 `realpath` 双重校验限定在工作目录内。
 - 活体编辑在单 Member 生命周期队列的回合边界生效（记录 `wait-turn`/`wait-external` 耗时）；关机释放等待且不改动已退上下文。实时生效失败绝不放宽权限（授权策略失败收紧回无额外授权基线，再失败则步前拒绝）。
 - Remote `updateMember` 返回 `effect`（`applied`、`already-applied`、`deferred:*`），失败抛出并附 `model-apply`/`capability-apply` 诊断；manager `member_update` 保留已提交回执并返回 `failed:*` 避免模型重复重试。生命周期重放收敛至行当前持久状态。
@@ -189,8 +190,11 @@ Member 状态上的 `diagnostic` 仅由运行时派生（不落盘），Host 重
 
 ### 设置读取与写入
 
-- 5 个类型化 Remote 服务团队设置页：`humanProfile`（含版本写令牌）、`putHumanAvatar`/`getHumanAvatar`/`removeHumanAvatar`（限图片 ≤ 10 MB；移除写显式空值防回退）、`toolCatalog`（仅扫描 Host 全局与活 Member 作用域）。
-- `extraToolGrants` 通过带 revision 的单次 `set` 写入（绝不用 `unset`，确保 `[]` 为显式撤销），复用 `member-tool-grants.ts` 无 transform 结构 schema；目录与身份读取互不阻断。
+- 8 个类型化 Remote 服务团队设置页：`probeMcpServer`、`humanProfile`、`put/get/removeHumanAvatar`、`toolCatalog`（独立发现视图），以及 `extraToolGrants`/`mutateExtraToolGrants`（带 revision fence，含规则版本 13 的 `team/member-extra-tool-grants-staged` 两阶段转按人）。
+- 用 `team_overview.extraTools` 查询授权来源和受阻原因，翻页时沿用原查询与游标。确认固定清单（`grantRefs` 或 `previewRef`）或明确确认 `previewSubscription` 后，携当前 `previewVersion` 调用 `member_create` 或 `member_update`。预览过期须重查。Manager 不能调用获配工具。
+- 订阅跟随后续首次获批的工具，包括写操作。重批后须单独分配或重新确认订阅。排除单项前应确认改用固定清单。全员共享项须由 Human 在 Web 改范围。DSH 不提供稳定实例 ID，复用同名服务前须先停用旧服务，再探测并确认新服务。
+- 旧 `extraToolGrants` 仍经带 revision 的 `set` 更新（绝不用 `unset`，确保 `[]` 为显式撤销）；`extraToolGrantPool` 仅在首次池写入时生成 profile `configId`，撤销与重试绝不复用批准 ID。
+- 撤销历史（含 `#82` 旧共享撤销）确保仅已核验活跃 `serviceId` 的首次批准自动跟随成员 `serviceSubscriptions`；重批、共享转换与补归属均受 `confirmedRevision` 约束。上游缺实例身份时经显式 `retire-service` 防止同名重建服务继承旧订阅。
 
 ### 安装版本与更新检查
 

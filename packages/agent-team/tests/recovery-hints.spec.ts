@@ -10,6 +10,7 @@ import {
 
 /** The situations the model-facing code can actually produce, by hand. */
 const PRODUCED_KINDS: readonly string[] = Object.freeze([
+  'mcp_already_subscribed',
   'unread_required',
   'main_unread_required',
   'project_owner_required',

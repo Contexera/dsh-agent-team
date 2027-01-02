@@ -70,6 +70,11 @@ harnessSrc['@deepseek-ai/dsh-client-locale/src/*'] = [`../${HARNESS_NAME}/packag
 // The v3→v4 migration test reads its source rewrite through this package's
 // same verified "./src/*" export, so its wildcard mirrors that export too.
 harnessSrc['@deepseek-ai/dsh-session-format-v3-to-v4/src/*'] = [`../${HARNESS_NAME}/packages/session/session-format-v3-to-v4/src/*`]
+// dsh-mcp-client exposes "./src/*" with both source and prebuilt declarations;
+// native-mcp-loader imports these two subpaths in dev/typecheck and bundles
+// them into plain-Node JS at build time.
+harnessSrc['@deepseek-ai/dsh-mcp-client/src/tool-loading.ts'] = [`../${HARNESS_NAME}/packages/mcp/mcp-client/src/tool-loading.ts`]
+harnessSrc['@deepseek-ai/dsh-mcp-client/src/tools.ts'] = [`../${HARNESS_NAME}/packages/mcp/mcp-client/src/tools.ts`]
 
 const toTypes = path => path
   .replace(/\/src\/(.+)\.ts$/, '/lib/types/$1.d.ts')
